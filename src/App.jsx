@@ -7,7 +7,7 @@ import {
   Download, Copy, Check, AlertCircle, RefreshCw, ChevronDown, ChevronUp, ZoomIn, ChevronLeft, ChevronRight,
   Sparkles, TrendingUp, Users, Ticket, Settings2, MessageCircle, Send, Eye, EyeOff,
   ArrowLeftRight, RotateCcw, MoreVertical, AlertTriangle, ArrowLeft, Loader2, Swords, Crown, Zap, Shield, Package, Link, BarChart2,
-  ShoppingCart, Bell, BellOff, Globe, Sun, Moon
+  ShoppingCart, Bell, BellOff, Globe, Sun, Moon, Calendar
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import emailjs from '@emailjs/browser';
@@ -23,6 +23,15 @@ import {
   enforceNumberInput,
   uploadToImgBB
 } from './utils/shopHelpers';
+import {
+  getInstallmentConfig,
+  isInstallmentAvailable,
+  calculateInstallmentPlan,
+  clampInstallmentMonths,
+  clampInstallmentDownPayment,
+  buildInstallmentSchedule,
+  formatVnd
+} from './utils/installmentHelpers';
 
 const WizardCardFlip = lazy(() => import('./components/WizardCardFlip'));
 const MongThienCuuShowcase = lazy(() => import('./components/MongThienCuuShowcase'));
@@ -332,6 +341,23 @@ const enforcePhoneZeroInput = (e) => {
 };
 const isValidVnPhone = (val) => /^0\d{9,10}$/.test(String(val || '').trim());
 const isValidGmail = (val) => /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(String(val || '').trim());
+const normalizeRentRequestRow = (r) => {
+  if (!r || typeof r !== 'object') return r;
+  let parsedInfo = r.info;
+  if (typeof parsedInfo === 'string') {
+    try {
+      parsedInfo = JSON.parse(parsedInfo);
+    } catch {
+      parsedInfo = {};
+    }
+  }
+  return {
+    ...r,
+    accCode: r.accCode || r.acccode || '',
+    userId: r.userId || r.userid || '',
+    info: parsedInfo && typeof parsedInfo === 'object' ? parsedInfo : {}
+  };
+};
 const ImageCarousel = ({ images, title, setFullScreenImage, index }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [failedUrls, setFailedUrls] = useState({});
@@ -684,6 +710,18 @@ const App = () => {
   useEffect(() => { currentUserRef.current = currentUser; }, [currentUser]);
   const [viewingAcc, setViewingAcc] = useState(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [selectedInstallmentMonths, setSelectedInstallmentMonths] = useState(1);
+  const [customInstallmentDownPayment, setCustomInstallmentDownPayment] = useState(null);
+  const [downPaymentDraft, setDownPaymentDraft] = useState(null);
+  const [showInstallmentSchedule, setShowInstallmentSchedule] = useState(false);
+  const [installmentModalData, setInstallmentModalData] = useState(null);
+  const viewingAccDefaultMonths = getInstallmentConfig(viewingAcc)?.maxMonths || 1;
+  useEffect(() => {
+    setSelectedInstallmentMonths(viewingAccDefaultMonths);
+    setCustomInstallmentDownPayment(null);
+    setDownPaymentDraft(null);
+    setShowInstallmentSchedule(false);
+  }, [viewingAcc?.id, viewingAccDefaultMonths]);
   const [activeTab, setActiveTab] = useState('Tất cả');
   const [dashboardSearch, setDashboardSearch] = useState('');
   const [dashboardSort, setDashboardSort] = useState('default');
@@ -938,7 +976,14 @@ const App = () => {
 
   const [transactionsDb, setTransactionsDb] = useState(() => { const saved = localStorage.getItem('shop_tx_db'); return saved ? JSON.parse(saved) : []; });
   const [depositRequests, setDepositRequests] = useState(() => { const saved = localStorage.getItem('shop_dep_db'); return saved ? JSON.parse(saved) : []; });
-  const [rentRequests, setRentRequests] = useState(() => { const saved = localStorage.getItem('shop_rent_db'); return saved ? JSON.parse(saved) : []; });
+  const [rentRequests, setRentRequests] = useState(() => {
+    try {
+      const saved = localStorage.getItem('shop_rent_db');
+      return saved ? JSON.parse(saved).map(normalizeRentRequestRow) : [];
+    } catch {
+      return [];
+    }
+  });
   const [boostingRequests, setBoostingRequests] = useState(() => { const saved = localStorage.getItem('shop_boost_db'); return saved ? JSON.parse(saved) : []; });
   const [approveDepositModal, setApproveDepositModal] = useState(null);
 
@@ -1530,12 +1575,21 @@ const App = () => {
   const [adminAccGameAvatar, setAdminAccGameAvatar] = useState(null);
 
   const getGameInfo = (gameStr) => {
-    if (!gameStr) return { name: '', avatar: null, isFeatured: false, allowQuantity: false, maxQuantityPerOrder: 0 };
+    if (!gameStr) return { name: '', avatar: null, isFeatured: false, allowQuantity: false, maxQuantityPerOrder: 0, installment: null };
     try {
       const parsed = JSON.parse(gameStr);
-      if (parsed && typeof parsed === 'object') return { name: parsed.name || gameStr, avatar: parsed.avatar || null, isFeatured: parsed.isFeatured || false, allowQuantity: parsed.allowQuantity || false, maxQuantityPerOrder: parsed.maxQuantityPerOrder || 0 };
+      if (parsed && typeof parsed === 'object') {
+        return {
+          name: parsed.name || gameStr,
+          avatar: parsed.avatar || null,
+          isFeatured: parsed.isFeatured || false,
+          allowQuantity: parsed.allowQuantity || false,
+          maxQuantityPerOrder: parsed.maxQuantityPerOrder || 0,
+          installment: parsed.installment || null
+        };
+      }
     } catch { /* ignore */ }
-    return { name: gameStr, avatar: null, isFeatured: false, allowQuantity: false, maxQuantityPerOrder: 0 };
+    return { name: gameStr, avatar: null, isFeatured: false, allowQuantity: false, maxQuantityPerOrder: 0, installment: null };
   };
   const [adminBoostingPriceUnit, setAdminBoostingPriceUnit] = useState('');
   const [showWheelModal, setShowWheelModal] = useState(false);
@@ -1882,11 +1936,7 @@ const App = () => {
                 try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
               }
               if (rentRes.data) {
-                const fixedRentReqs = rentRes.data.map(r => ({
-                  ...r,
-                  accCode: r.accCode || r.acccode || '',
-                  userId: r.userId || r.userid || ''
-                }));
+                const fixedRentReqs = rentRes.data.map(normalizeRentRequestRow);
                 setRentRequests(fixedRentReqs);
                 try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
               }
@@ -1906,11 +1956,7 @@ const App = () => {
               if (myMsg.data) { setMessagesDb(myMsg.data); try { localStorage.setItem('shop_msg_db', JSON.stringify(myMsg.data)); } catch { /* ignore */ } }
               if (adminRes.data) { setUsersDb([adminRes.data]); try { localStorage.setItem('shop_users_db', JSON.stringify([adminRes.data])); } catch { /* ignore */ } }
               if (myRent.data) {
-                const fixedRentReqs = myRent.data.map(r => ({
-                  ...r,
-                  accCode: r.accCode || r.acccode || '',
-                  userId: r.userId || r.userid || ''
-                }));
+                const fixedRentReqs = myRent.data.map(normalizeRentRequestRow);
                 setRentRequests(fixedRentReqs);
                 try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
               }
@@ -1943,6 +1989,7 @@ const App = () => {
             localStorage.removeItem('shop_users_db');
             localStorage.removeItem('shop_msg_db');
             localStorage.removeItem('shop_comments_db');
+            setRentRequests([]);
             setCurrentUser(null);
             if (initialDeepLinkRef.current?.isDepositDeepLink) {
               sessionStorage.setItem('post_login_view', 'naptien');
@@ -2169,19 +2216,28 @@ const App = () => {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rent_requests' }, (payload) => {
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
-        const payloadUserId = payload.new.userId || payload.new.userid;
-        if (!isAdmin && payloadUserId !== me?.id) return;
+        const normalized = normalizeRentRequestRow(payload.new);
+        if (!isAdmin && normalized.userId !== me?.id) return;
         setRentRequests(prev => {
-          if (prev.find(r => r.id === payload.new.id)) return prev;
-          return [payload.new, ...prev];
+          if (prev.find(r => r.id === normalized.id)) return prev;
+          const next = [normalized, ...prev];
+          try { localStorage.setItem('shop_rent_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
         });
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rent_requests' }, (payload) => {
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
-        const payloadUserId = payload.new.userId || payload.new.userid;
-        if (!isAdmin && payloadUserId !== me?.id) return;
-        setRentRequests(prev => prev.map(req => req.id === payload.new.id ? payload.new : req));
+        const normalized = normalizeRentRequestRow(payload.new);
+        if (!isAdmin && normalized.userId !== me?.id) return;
+        setRentRequests(prev => {
+          const exists = prev.some(req => req.id === normalized.id);
+          const next = exists
+            ? prev.map(req => (req.id === normalized.id ? { ...req, ...normalized } : req))
+            : [normalized, ...prev];
+          try { localStorage.setItem('shop_rent_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'boosting_requests' }, (payload) => {
         const me = currentUserRef.current;
@@ -2649,12 +2705,8 @@ const App = () => {
           if (txRes.data) { setTransactionsDb(txRes.data); try { localStorage.setItem('shop_tx_db', JSON.stringify(txRes.data)); } catch { /* ignore */ } }
           if (depRes.data) { setDepositRequests(depRes.data); try { localStorage.setItem('shop_dep_db', JSON.stringify(depRes.data)); } catch { /* ignore */ } }
           if (rentRes.data) {
-            // Nhớ lọc chữ hoa/thường cho bảng Thuê Nick
-            const fixedRentReqs = rentRes.data.map(r => ({
-              ...r,
-              accCode: r.accCode || r.acccode || '',
-              userId: r.userId || r.userid || ''
-            }));
+            // Nhớ lọc chữ hoa/thường cho bảng Thuê Nick & parse info trả góp
+            const fixedRentReqs = rentRes.data.map(normalizeRentRequestRow);
             setRentRequests(fixedRentReqs);
             try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
           }
@@ -2668,6 +2720,16 @@ const App = () => {
             setBoostingRequests(fixedBoostReqs);
             try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
           }
+        } else {
+          const { data: myRentData } = await supabase
+            .from('rent_requests')
+            .select('*')
+            .eq('userId', userData.id)
+            .order('created_at', { ascending: false })
+            .limit(100);
+          const fixedRentReqs = (myRentData || []).map(normalizeRentRequestRow);
+          setRentRequests(fixedRentReqs);
+          try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
         }
 
         const postLoginView = sessionStorage.getItem('post_login_view');
@@ -3038,8 +3100,9 @@ const App = () => {
         let refundAmount = 0;
         let paidPrice = 0;
 
-        if (activeRentReqs && activeRentReqs.length > 0) {
-          const currentReq = activeRentReqs[0];
+        const regularActiveReqs = (activeRentReqs || []).filter(r => r.info?.orderType !== 'installment');
+        if (regularActiveReqs.length > 0) {
+          const currentReq = regularActiveReqs[0];
           refundAmount = currentReq.info?.depositAmount || 0;
 
           // Dò tìm lại gói thuê khách đã chọn để lấy số tiền thực tế khách đã trả (VD: 50.000đ)
@@ -3370,10 +3433,12 @@ const App = () => {
                     await supabase.auth.signOut();
                     localStorage.removeItem('shop_cached_user');
                     localStorage.removeItem('shop_user_id');
+                    localStorage.removeItem('shop_rent_db');
                     localStorage.removeItem('shop_boss_target_id');
                     localStorage.removeItem('shop_linked_game_player');
                     sessionStorage.removeItem('post_login_view');
                     sessionStorage.removeItem('post_login_deposit_method');
+                    setRentRequests([]);
                     setBossPlayerSummary(null);
                     setBossTargetId('');
                     setCurrentUser(null);
@@ -3722,7 +3787,7 @@ const App = () => {
                         )}
 
                         <div className={`border-t my-1 ${isCinemaView ? 'border-white/[0.09]' : 'border-[#E2E6ED]'}`}></div>
-                        <button type="button" onClick={() => { setShowUserDropdown(false); setConfirmDialog({ title: 'Đăng xuất', message: 'Bạn có chắc muốn đăng xuất?', onConfirm: async () => { await supabase.auth.signOut(); localStorage.removeItem('shop_cached_user'); localStorage.removeItem('shop_user_id'); localStorage.removeItem('shop_boss_target_id'); localStorage.removeItem('shop_linked_game_player'); sessionStorage.removeItem('post_login_view'); sessionStorage.removeItem('post_login_deposit_method'); setBossPlayerSummary(null); setBossTargetId(''); setCurrentUser(null); setCurrentView('dashboard'); showToast('Đã đăng xuất an toàn!'); } }); }} className={`w-full px-3.5 py-2 text-left text-[13px] font-semibold transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#FDA4AF] hover:bg-[#C81B3A]/20' : 'text-[#C81B3A] hover:bg-[#FEF2F2]'}`}>
+                        <button type="button" onClick={() => { setShowUserDropdown(false); setConfirmDialog({ title: 'Đăng xuất', message: 'Bạn có chắc muốn đăng xuất?', onConfirm: async () => { await supabase.auth.signOut(); localStorage.removeItem('shop_cached_user'); localStorage.removeItem('shop_user_id'); localStorage.removeItem('shop_rent_db'); localStorage.removeItem('shop_boss_target_id'); localStorage.removeItem('shop_linked_game_player'); sessionStorage.removeItem('post_login_view'); sessionStorage.removeItem('post_login_deposit_method'); setRentRequests([]); setBossPlayerSummary(null); setBossTargetId(''); setCurrentUser(null); setCurrentView('dashboard'); showToast('Đã đăng xuất an toàn!'); } }); }} className={`w-full px-3.5 py-2 text-left text-[13px] font-semibold transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#FDA4AF] hover:bg-[#C81B3A]/20' : 'text-[#C81B3A] hover:bg-[#FEF2F2]'}`}>
                           <LogOut size={15} aria-hidden="true" /> Đăng xuất
                         </button>
                       </div>
@@ -5274,6 +5339,9 @@ const App = () => {
                 const packageRentDiscount = acc.rentDiscountPercent || 0;
                 const maxDiscount = Math.max(buyDiscount, rentDiscount, packageRentDiscount);
                 const gameInfo = getGameInfo(acc.game);
+                const cardInsCfg = isInstallmentAvailable(acc) ? getInstallmentConfig(acc) : null;
+                const cardInsPlan = cardInsCfg ? calculateInstallmentPlan(acc, cardInsCfg.maxMonths) : null;
+                const hasCardInstallment = Boolean(cardInsPlan?.valid);
 
                 return (
                   <div key={acc.id} className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
@@ -5316,6 +5384,15 @@ const App = () => {
                           </span>
                         </div>
                       ) : null}
+
+                      {!isRented && hasCardInstallment && (
+                        <div className="absolute bottom-2 left-2 z-20 pointer-events-none">
+                          <span className="inline-flex items-center gap-1 bg-[#F5A623] text-[#0D1117] text-[11px] font-bold px-2.5 py-1 rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.35)]">
+                            <Zap size={12} className="shrink-0 fill-current" aria-hidden="true" />
+                            <span>{cardInsPlan.monthlyInterestRate === 0 ? 'Trả góp 0% lãi' : 'Hỗ trợ trả góp'}</span>
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="px-1.5 pt-3 pb-1 flex flex-col flex-1 gap-2">
@@ -5358,10 +5435,39 @@ const App = () => {
                           )}
                         </div>
 
+                        {hasCardInstallment && (
+                          <div
+                            data-testid={`card-installment-${acc.code}`}
+                            onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}
+                            className="bg-[#FEF6E6] border border-[#F5A623]/75 hover:border-[#D9820B] rounded-xl px-2.5 py-2 space-y-1.5 cursor-pointer transition-colors duration-150"
+                          >
+                            <p className="text-[11.5px] sm:text-[12px] font-semibold text-[#0D1117] leading-snug tabular-nums flex flex-wrap items-baseline gap-x-1">
+                              <span className="inline-flex items-center gap-1 font-semibold text-[#4B5563]">
+                                <Zap size={12} className="text-[#D9820B] shrink-0 fill-current self-center" aria-hidden="true" />
+                                <span>Trả trước</span>
+                              </span>
+                              <strong className="text-[14.5px] sm:text-[15px] font-extrabold text-[#8A4B00] whitespace-nowrap">
+                                {formatVnd(cardInsPlan.downPayment)}
+                              </strong>
+                              <span className="font-semibold text-[#0D1117] whitespace-nowrap">nhận acc ngay</span>
+                            </p>
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#FDE68A] text-[11px] tabular-nums leading-tight">
+                              <span className="text-[#4B5563] whitespace-nowrap">
+                                Còn lại <strong className="font-bold text-[#0A58CA]">{formatVnd(cardInsPlan.monthlyPayment)}</strong>/tháng
+                              </span>
+                              <span className="tabular-nums text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#F5A623] text-[#0D1117] shrink-0 whitespace-nowrap leading-tight">
+                                {cardInsPlan.monthlyInterestRate === 0
+                                  ? `0% lãi · ${cardInsPlan.maxMonths}T`
+                                  : `Góp ${cardInsPlan.maxMonths}T`}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
                         <div className="w-full">
                           {isRented && currentUser?.id === acc.currentRenterId ? (
                             (() => {
-                              const activeReq = rentRequests.find(r => r.accCode === acc.code && r.status === 'Đã giao acc');
+                              const activeReq = rentRequests.find(r => r.accCode === acc.code && r.status === 'Đã giao acc' && r.info?.orderType !== 'installment');
                               const isCombo = activeReq && (activeReq.time.toLowerCase().includes('combo đêm') || activeReq.time.toLowerCase().includes('combo ngày'));
 
                               return isCombo ? (
@@ -5492,6 +5598,7 @@ const App = () => {
               messagesDb={messagesDb} setMessagesDb={setMessagesDb} messagesEndRef={messagesEndRef}
               unreadCount={unreadCount} sendAdminAlert={sendAdminAlert}
               setConfirmDialog={setConfirmDialog} renderNavbar={renderNavbar}
+              setRentRequests={setRentRequests}
             />
           )}
           {currentView === 'admin' && (
@@ -5589,7 +5696,7 @@ const App = () => {
             <LichsuScreen
               renderNavbar={renderNavbar} renderFooter={renderFooter} currentUser={currentUser}
               transactionsDb={transactionsDb} boostingRequests={boostingRequests}
-              depositRequests={depositRequests} historyTab={historyTab} setHistoryTab={setHistoryTab}
+              depositRequests={depositRequests} rentRequests={rentRequests} historyTab={historyTab} setHistoryTab={setHistoryTab}
               visibleHistoryCount={visibleHistoryCount} setVisibleHistoryCount={setVisibleHistoryCount}
               expandedTx={expandedTx} setExpandedTx={setExpandedTx}
               copyToClipboard={copyToClipboard} copiedText={copiedText}
@@ -6270,6 +6377,173 @@ const App = () => {
         {viewingAcc && (() => {
           const viewingAllImages = [viewingAcc.coverImage, ...(viewingAcc.detailImages || [])].filter(Boolean);
           const isCurrentlyRented = viewingAcc.rentedUntil && viewingAcc.rentedUntil > Date.now();
+          const installmentAvailable = isInstallmentAvailable(viewingAcc);
+          const installmentCfg = installmentAvailable ? getInstallmentConfig(viewingAcc) : null;
+          const clampedMonths = installmentCfg
+            ? clampInstallmentMonths(selectedInstallmentMonths, installmentCfg.maxMonths)
+            : 1;
+          const baseInstallmentPlan = installmentAvailable
+            ? calculateInstallmentPlan(viewingAcc, clampedMonths)
+            : null;
+          const installmentPlan = installmentAvailable
+            ? calculateInstallmentPlan(viewingAcc, clampedMonths, customInstallmentDownPayment)
+            : null;
+          const installmentSchedule = installmentPlan?.valid
+            ? buildInstallmentSchedule(installmentPlan)
+            : [];
+          const interestSaved = (baseInstallmentPlan?.valid && installmentPlan?.valid)
+            ? Math.max(0, baseInstallmentPlan.totalInterest - installmentPlan.totalInterest)
+            : 0;
+
+          const hasRentOptions = Boolean(viewingAcc.rentOptions && viewingAcc.rentOptions.length > 0);
+          const hasInstallmentPanel = Boolean(installmentAvailable && installmentPlan?.valid);
+          const hasLeftSecondary = hasInstallmentPanel || hasRentOptions;
+
+          const rentOptionsSection = hasRentOptions ? (
+            <div className={hasInstallmentPanel ? 'pt-3 mt-1 mb-4 border-t border-[#E2E6ED]' : 'pt-3 mt-1 border-t border-[#E2E6ED]'}>
+              <div className="bg-[#EAF8F2] border border-[#A7F3D0] rounded-xl p-3.5 mb-3 text-center">
+                <p className="text-[#065F46] font-semibold text-sm leading-relaxed flex items-center justify-center gap-2">
+                  <Gift size={15} className="shrink-0" aria-hidden="true" />
+                  <span>Tất cả gói thuê từ 2H đều được bảo lưu giờ dư khi chơi không hết</span>
+                </p>
+                <p className="text-[#4B5563] text-xs mt-1">Ngừng thuê bất cứ lúc nào - Giờ dư được lưu lại cho lần sau.</p>
+              </div>
+              {currentUser && (currentUser.rentFund || 0) > 0 && (
+                <div className="bg-white border border-[#E2E6ED] p-3.5 rounded-xl mb-3">
+                  <div className="flex justify-between items-center mb-1">
+                    <p className="text-xs text-[#8A4B00] font-semibold flex items-center gap-1.5"><Clock size={14} aria-hidden="true" /> Quỹ thuê bảo lưu</p>
+                    <p className="tabular-nums text-base font-bold text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ</p>
+                  </div>
+                  <p className="text-[11px] text-[#6B7280]">Hệ thống ưu tiên trừ tiền từ Quỹ này trước khi trừ Ví chính.</p>
+                </div>
+              )}
+              <p className="text-xs text-[#4B5563] font-semibold mb-2.5 flex items-center gap-1.5"><Clock size={13} className="text-[#0A58CA]" aria-hidden="true" /> Các gói thuê trải nghiệm</p>
+              {isCurrentlyRented && <div className="text-xs text-[#8A4B00] mb-3 bg-[#FEF6E6] p-2.5 rounded-xl border border-[#FDE68A]">Nick đang được thuê bởi khách khác, tạm thời không thể thuê. Bạn vẫn có thể mua đứt ngay.</div>}
+              {isCurrentlyRented && currentUser?.id === viewingAcc.currentRenterId && (
+                <div className="bg-[#FEF2F2] border border-[#FECACA] p-3.5 rounded-xl mb-3">
+                  <div className="flex items-center gap-2 text-[#C81B3A] mb-2">
+                    <Clock size={15} aria-hidden="true" />
+                    <span className="font-semibold text-xs">Bạn đang trong phiên thuê</span>
+                  </div>
+
+                  {(() => {
+                    const activeReqLeft = rentRequests.find(r => r.accCode === viewingAcc.code && r.status === 'Đã giao acc' && r.info?.orderType !== 'installment');
+                    const isComboLeft = activeReqLeft && (activeReqLeft.time.toLowerCase().includes('combo đêm') || activeReqLeft.time.toLowerCase().includes('combo ngày'));
+
+                    return isComboLeft ? (
+                      <p className="text-[11px] text-[#4B5563]">Gói Combo không hỗ trợ ngừng thuê. Acc sẽ hết hạn tự động.</p>
+                    ) : (
+                      <button type="button" onClick={async () => {
+                        const activeReq = rentRequests.find(r => r.accCode === viewingAcc.code && r.status === 'Đã giao acc' && r.info?.orderType !== 'installment');
+                        if (!activeReq) return showToast('Không tìm thấy phiên thuê đang hoạt động!', 'error');
+                        setConfirmDialog({
+                          title: 'Ngừng thuê nick', message: `Bạn muốn ngừng thuê nick ${viewingAcc.code}? Thời gian thuê dư sẽ được quy đổi thành tiền vào Quỹ thuê.`, onConfirm: async () => {
+                            setIsGlobalProcessing(true);
+                            try {
+                              const { data: currentReq } = await supabase.from('rent_requests').select('*').eq('id', activeReq.id).single();
+                              const { data: acc } = await supabase.from('accounts').select('*').eq('id', viewingAcc.id).single();
+                              if (!currentReq || currentReq.status !== 'Đã giao acc' || !acc || acc.currentRenterId !== currentUser.id) {
+                                return showToast('Phiên thuê không hợp lệ hoặc đã kết thúc!', 'error');
+                              }
+
+                              const timeStr = currentReq.time.toLowerCase();
+                              const match = timeStr.match(/(\d+)\s*giờ/);
+                              const totalHours = match ? parseInt(match[1]) : 0;
+
+                              const rentStartTime = new Date(currentReq.created_at).getTime();
+                              const diffHours = (Date.now() - rentStartTime) / (1000 * 60 * 60);
+                              const usedHours = Math.ceil(diffHours);
+
+                              const deducted = Math.max(2, usedHours); // Khấu trừ tối thiểu 2h
+                              let savedHours = totalHours - deducted;
+                              if (savedHours < 0) savedHours = 0;
+
+                              const refundAmount = currentReq.info?.depositAmount || 0;
+                              const selectedOption = acc.rentOptions?.find(opt => opt.time === currentReq.time);
+                              const paidPrice = selectedOption ? selectedOption.price : (acc.rentPricePerHour * totalHours);
+                              const effectiveHourlyRate = totalHours > 0 ? (paidPrice / totalHours) : 0;
+                              const savedMoney = Math.floor(savedHours * effectiveHourlyRate);
+
+                              await supabase.from('accounts').update({ rentedUntil: null, rentStartedAt: null, currentRenterId: null }).eq('id', acc.id);
+                              await supabase.from('rent_requests').update({ status: 'Đã trả acc' }).eq('id', currentReq.id);
+
+                              const { data: liveUser } = await supabase.from('users').select('balance, rentFund').eq('id', currentUser.id).single();
+                              const newFund = (liveUser?.rentFund || 0) + savedMoney;
+                              const newBalance = (liveUser?.balance || 0) + refundAmount;
+                              await supabase.from('users').update({ rentFund: newFund, balance: newBalance }).eq('id', currentUser.id);
+
+                              const newTxs = [];
+                              if (refundAmount > 0) {
+                                newTxs.push({ id: `TX${Date.now()}1`, user: currentUser.name, action: `Hoàn cọc nick ${acc.code}`, amount: refundAmount, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'), status: 'Thành công', type: 'deposit_refund' });
+                              }
+                              if (savedMoney > 0) {
+                                newTxs.push({ id: `TX${Date.now()}2`, user: currentUser.name, action: `Quy đổi ${savedHours.toFixed(1)}h dư (Nick ${acc.code}) vào Quỹ Thuê`, amount: savedMoney, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'), status: 'Thành công', type: 'fund_add' });
+                              }
+                              if (newTxs.length > 0) {
+                                await supabase.from('transactions').insert(newTxs);
+                              }
+
+                              showToast(`Đã ngừng thuê! ${savedMoney > 0 ? `Được hoàn ${new Intl.NumberFormat('vi-VN').format(savedMoney)}đ vào Quỹ Thuê.` : ''}`);
+                              const u = { ...currentUser, balance: newBalance, rentFund: newFund };
+                              setCurrentUser(u);
+                              localStorage.setItem('shop_cached_user', JSON.stringify(u));
+                              setViewingAcc(null);
+                            } catch (err) {
+                              showToast('Lỗi: ' + err.message, 'error');
+                            } finally {
+                              setIsGlobalProcessing(false);
+                            }
+                          }
+                        });
+                      }} className="w-full btn-crimson-danger rounded-full text-xs py-2"><RotateCcw size={14} aria-hidden="true" /> Ngừng thuê ngay</button>
+                    );
+                  })()}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2.5">
+                {viewingAcc.rentOptions.map((opt, idx) => {
+                  const activePrice = viewingAcc.rentDiscountPercent > 0
+                    ? opt.price - Math.floor(opt.price * (viewingAcc.rentDiscountPercent / 100))
+                    : opt.price;
+
+                  return (
+                    <button
+                      type="button"
+                      key={idx}
+                      disabled={isCurrentlyRented}
+                      onClick={() => initiateRent(viewingAcc, { ...opt, price: activePrice, originalPrice: opt.price })}
+                      className={`p-3 rounded-xl border transition-colors duration-150 flex flex-col items-center justify-center text-center gap-1 w-full ${isCurrentlyRented ? 'border-[#E2E6ED] bg-[#EEF1F5] opacity-50 cursor-not-allowed' : 'border-[#E2E6ED] bg-white hover:border-[#0A58CA] hover:bg-[#EFF6FF] cursor-pointer'}`}
+                    >
+                      <div className="flex flex-col items-center gap-1 w-full mb-1">
+                        <p className="font-bold text-sm sm:text-base text-[#0D1117]">Thuê {opt.time}</p>
+                        {opt.bonusTime && (
+                          <span className="text-[10px] bg-[#EAF8F2] text-[#065F46] px-2 py-0.5 rounded-full border border-[#A7F3D0] whitespace-nowrap font-semibold">
+                            + Tặng {opt.bonusTime}
+                          </span>
+                        )}
+                      </div>
+                      <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-lg flex items-center justify-center gap-1.5 text-[#0A58CA] mt-1 w-full py-2 px-2 relative">
+                        {viewingAcc.rentDiscountPercent > 0 && (
+                          <div className="absolute -top-2 right-1 bg-[#C83717] text-white tabular-nums text-[9px] font-bold px-1.5 py-0.5 rounded-full">
+                            -{viewingAcc.rentDiscountPercent}%
+                          </div>
+                        )}
+                        <Wallet size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                        <div className="flex flex-col items-start leading-tight">
+                          {viewingAcc.rentDiscountPercent > 0 && (
+                            <p className="tabular-nums text-[10px] text-[#6B7280] line-through">{new Intl.NumberFormat('vi-VN').format(opt.price)}đ</p>
+                          )}
+                          <p className="tabular-nums font-bold text-sm">
+                            {new Intl.NumberFormat('vi-VN').format(activePrice)}đ
+                          </p>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null;
 
           return (
             <>
@@ -6283,272 +6557,491 @@ const App = () => {
               </button>
 
               <div className="fixed inset-0 z-40 flex items-start md:items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70 overflow-y-auto">
-                <div className="w-full max-w-4xl bg-white border border-[#E2E6ED] rounded-2xl modal-enter mt-2 mb-28 md:my-auto md:max-h-[90vh] flex flex-col md:flex-row overflow-visible md:overflow-hidden shadow-2xl text-[#0D1117]">
+                <div className="w-full max-w-5xl bg-white border border-[#E2E6ED] rounded-2xl modal-enter mt-2 mb-28 md:my-auto md:max-h-[90vh] flex flex-col md:overflow-y-auto md:custom-scrollbar overflow-visible shadow-2xl text-[#0D1117]">
+                  <div className="grid grid-cols-1 md:grid-cols-2 md:grid-rows-[auto_1fr] md:items-stretch">
+                    {/* Cột Trái (Hàng 1 trên cả Mobile & Desktop): Thư viện ảnh */}
+                    <div className={`bg-[#F6F7F9] md:border-r border-[#E2E6ED] p-3 md:p-4 flex flex-col gap-2.5 md:col-start-1 md:row-start-1 ${hasLeftSecondary ? 'border-b md:border-b-0 md:pb-2.5' : 'border-b md:border-b-0 md:row-span-2'}`}>
+                      <div
+                        className="relative w-full shrink-0 rounded-xl overflow-hidden img-outline-light bg-white cursor-zoom-in group select-none"
+                        onClick={() => setFullScreenImage({ images: viewingAllImages, index: selectedImageIndex, title: viewingAcc.title })}
+                        onTouchStart={handleModalTouchStart}
+                        onTouchEnd={(e) => handleModalTouchEnd(e, viewingAllImages.length)}
+                      >
+                        <img src={viewingAllImages[selectedImageIndex] || viewingAllImages[0]} className="w-full h-auto block select-none pointer-events-none" alt="Main View" />
+                        
+                        {/* Lớp phủ hover với icon phóng to */}
+                        <div className="absolute inset-0 bg-[#0D1117]/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-150 pointer-events-none">
+                          <div className="bg-white border border-[#E2E6ED] p-2.5 rounded-full text-[#0A58CA] shadow-md"><ZoomIn size={20} aria-hidden="true" /></div>
+                        </div>
 
-                  <div className="w-full md:w-1/2 bg-[#F6F7F9] border-b md:border-b-0 md:border-r border-[#E2E6ED] p-3 md:p-4 flex flex-col gap-3 md:overflow-y-auto md:custom-scrollbar">
-                    <div
-                      className="relative w-full shrink-0 rounded-xl overflow-hidden img-outline-light bg-white cursor-zoom-in group select-none"
-                      onClick={() => setFullScreenImage({ images: viewingAllImages, index: selectedImageIndex, title: viewingAcc.title })}
-                      onTouchStart={handleModalTouchStart}
-                      onTouchEnd={(e) => handleModalTouchEnd(e, viewingAllImages.length)}
-                    >
-                      <img src={viewingAllImages[selectedImageIndex] || viewingAllImages[0]} className="w-full h-auto block select-none pointer-events-none" alt="Main View" />
-                      
-                      {/* Lớp phủ hover với icon phóng to */}
-                      <div className="absolute inset-0 bg-[#0D1117]/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-150 pointer-events-none">
-                        <div className="bg-white border border-[#E2E6ED] p-2.5 rounded-full text-[#0A58CA] shadow-md"><ZoomIn size={20} aria-hidden="true" /></div>
+                        {/* Nút chuyển ảnh Trái/Phải và Huy hiệu đếm số ảnh trực tiếp trên khung xem chi tiết */}
+                        {viewingAllImages.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedImageIndex(prev => (prev - 1 + viewingAllImages.length) % viewingAllImages.length);
+                              }}
+                              aria-label="Ảnh trước"
+                              className="absolute left-2 top-1/2 -translate-y-1/2 p-2 bg-white hover:bg-[#EEF1F5] text-[#0D1117] rounded-full transition-colors duration-150 border border-[#E2E6ED] shadow-sm z-10"
+                              title="Ảnh trước"
+                            >
+                              <ChevronLeft size={18} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedImageIndex(prev => (prev + 1) % viewingAllImages.length);
+                              }}
+                              aria-label="Ảnh tiếp"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-white hover:bg-[#EEF1F5] text-[#0D1117] rounded-full transition-colors duration-150 border border-[#E2E6ED] shadow-sm z-10"
+                              title="Ảnh tiếp"
+                            >
+                              <ChevronRight size={18} aria-hidden="true" />
+                            </button>
+                            <div className="absolute bottom-2 right-2 bg-[#0B0D11]/90 text-white tabular-nums text-[11px] font-semibold px-2.5 py-0.5 rounded-full pointer-events-none z-10">
+                              {selectedImageIndex + 1} / {viewingAllImages.length}
+                            </div>
+                          </>
+                        )}
                       </div>
-
-                      {/* Nút chuyển ảnh Trái/Phải và Huy hiệu đếm số ảnh trực tiếp trên khung xem chi tiết */}
                       {viewingAllImages.length > 1 && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedImageIndex(prev => (prev - 1 + viewingAllImages.length) % viewingAllImages.length);
-                            }}
-                            aria-label="Ảnh trước"
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-2 bg-white hover:bg-[#EEF1F5] text-[#0D1117] rounded-full transition-colors duration-150 border border-[#E2E6ED] shadow-sm z-10"
-                            title="Ảnh trước"
-                          >
-                            <ChevronLeft size={18} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedImageIndex(prev => (prev + 1) % viewingAllImages.length);
-                            }}
-                            aria-label="Ảnh tiếp"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-white hover:bg-[#EEF1F5] text-[#0D1117] rounded-full transition-colors duration-150 border border-[#E2E6ED] shadow-sm z-10"
-                            title="Ảnh tiếp"
-                          >
-                            <ChevronRight size={18} aria-hidden="true" />
-                          </button>
-                          <div className="absolute bottom-2 right-2 bg-[#0B0D11]/90 text-white tabular-nums text-[11px] font-semibold px-2.5 py-0.5 rounded-full pointer-events-none z-10">
-                            {selectedImageIndex + 1} / {viewingAllImages.length}
-                          </div>
-                        </>
+                        <div className="flex gap-2 overflow-x-auto custom-scrollbar py-1 shrink-0">
+                          {viewingAllImages.map((img, idx) => (
+                            <button type="button" key={idx} onClick={() => setSelectedImageIndex(idx)} className={`flex-shrink-0 w-20 h-14 rounded-lg overflow-hidden border-2 transition-opacity duration-150 ${selectedImageIndex === idx ? 'border-[#0A58CA] opacity-100' : 'border-transparent opacity-60 hover:opacity-100'}`}>
+                              <img src={img} className="w-full h-full object-cover" alt="" />
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </div>
-                    {viewingAllImages.length > 1 && (
-                      <div className="flex gap-2 overflow-x-auto custom-scrollbar py-1 shrink-0">
-                        {viewingAllImages.map((img, idx) => (
-                          <button type="button" key={idx} onClick={() => setSelectedImageIndex(idx)} className={`flex-shrink-0 w-20 h-14 rounded-lg overflow-hidden border-2 transition-opacity duration-150 ${selectedImageIndex === idx ? 'border-[#0A58CA] opacity-100' : 'border-transparent opacity-60 hover:opacity-100'}`}>
-                            <img src={img} className="w-full h-full object-cover" alt="" />
-                          </button>
+
+                    {/* Cột Phải (Mobile Hàng 2 | Desktop Cột 2, Hàng 1-2): Thông tin & Nút Mua Đứt */}
+                    <div className="p-4 md:p-6 flex flex-col bg-white md:col-start-2 md:row-start-1 md:row-span-2 md:sticky md:top-0 md:self-start md:max-h-[90vh] md:overflow-y-auto md:custom-scrollbar">
+                      <div className="flex justify-between items-start gap-3 mb-4 pb-3.5 border-b border-[#E2E6ED]">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap gap-1.5 items-center mb-2">
+                            <span className="tabular-nums bg-[#EEF1F5] text-[#0D1117] border border-[#E2E6ED] text-xs font-semibold px-2.5 py-0.5 rounded-full">#{viewingAcc.code}</span>
+                            <span className="tabular-nums bg-[#EAF8F2] text-[#065F46] border border-[#A7F3D0] text-xs font-semibold px-2.5 py-0.5 rounded-full">Kho: {viewingAcc.stock !== undefined ? viewingAcc.stock : 1}</span>
+                            <span className="text-xs font-medium px-2.5 py-0.5 rounded-full border border-[#E2E6ED] bg-[#F6F7F9] text-[#4B5563] flex items-center gap-1.5">
+                              {getGameInfo(viewingAcc.game).avatar && <img src={getGameInfo(viewingAcc.game).avatar} className="w-3.5 h-3.5 rounded object-cover" alt="Game Avatar" />}
+                              {getGameInfo(viewingAcc.game).name}
+                            </span>
+                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full uppercase ${viewingAcc.tier === 'ULVIP' ? 'bg-[#C81B3A] text-white' : viewingAcc.tier === 'SVIP' ? 'bg-[#F5A623] text-[#0D1117]' : 'bg-[#0A58CA] text-white'}`}>
+                              {viewingAcc.tier || 'VIP'}
+                            </span>
+                          </div>
+                          <h2 className="text-lg md:text-xl font-bold text-[#0D1117] leading-snug whitespace-pre-line">{viewingAcc.title}</h2>
+                        </div>
+                        <button type="button" onClick={() => setViewingAcc(null)} aria-label="Đóng" className="hidden md:flex w-8 h-8 items-center justify-center bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150 shrink-0"><X size={16} aria-hidden="true" /></button>
+                      </div>
+
+                      {/* SỐ DƯ VÍ - HIỂN THỊ NGAY TRÊN ĐẦU */}
+                      {currentUser && (
+                        <div className="bg-[#EAF8F2] border border-[#A7F3D0] flex items-center justify-between rounded-xl px-3.5 py-2.5 mb-4">
+                          <div className="flex items-center gap-2">
+                            <Wallet size={15} className="text-[#0D8A5E]" aria-hidden="true" />
+                            <span className="text-xs sm:text-sm text-[#065F46] font-semibold">Số dư ví của bạn:</span>
+                          </div>
+                          <span className="tabular-nums text-[#065F46] font-bold text-sm sm:text-base">{new Intl.NumberFormat('vi-VN').format(currentUser.balance)}đ</span>
+                        </div>
+                      )}
+
+                      <p className="text-sm text-[#4B5563] mb-4 bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl leading-relaxed whitespace-pre-wrap">{viewingAcc.description}</p>
+
+                      <div className="grid grid-cols-2 gap-2 mb-4">
+                        {viewingAcc.tags.map((tag, i) => (
+                          <div key={i} className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-xl text-xs text-[#0D1117] font-medium flex items-center gap-2">
+                            <CheckCircle2 size={14} className="text-[#0D8A5E] shrink-0" aria-hidden="true" /> <span className="line-clamp-1">{tag}</span>
+                          </div>
                         ))}
                       </div>
-                    )}
-                    {/* === GÓI THUÊ TRẢI NGHIỆM === */}
-                    {viewingAcc.rentOptions && viewingAcc.rentOptions.length > 0 && (
-                      <div className="pt-3 mt-1 border-t border-[#E2E6ED]">
-                        <div className="bg-[#EAF8F2] border border-[#A7F3D0] rounded-xl p-3.5 mb-3 text-center">
-                          <p className="text-[#065F46] font-semibold text-sm leading-relaxed flex items-center justify-center gap-2">
-                            <Gift size={15} className="shrink-0" aria-hidden="true" />
-                            <span>Tất cả gói thuê từ 2H đều được bảo lưu giờ dư khi chơi không hết</span>
-                          </p>
-                          <p className="text-[#4B5563] text-xs mt-1">Ngừng thuê bất cứ lúc nào - Giờ dư được lưu lại cho lần sau.</p>
-                        </div>
-                        {currentUser && (currentUser.rentFund || 0) > 0 && (
-                          <div className="bg-white border border-[#E2E6ED] p-3.5 rounded-xl mb-3">
-                            <div className="flex justify-between items-center mb-1">
-                              <p className="text-xs text-[#8A4B00] font-semibold flex items-center gap-1.5"><Clock size={14} aria-hidden="true" /> Quỹ thuê bảo lưu</p>
-                              <p className="tabular-nums text-base font-bold text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ</p>
-                            </div>
-                            <p className="text-[11px] text-[#6B7280]">Hệ thống ưu tiên trừ tiền từ Quỹ này trước khi trừ Ví chính.</p>
+
+                      {hasInstallmentPanel && rentOptionsSection}
+
+                      <div className="hidden md:block mt-auto pt-4">
+                        <button type="button" onClick={() => handleBuyAccount(viewingAcc)} className="w-full btn-ember-commerce rounded-full p-3.5 px-5 justify-between">
+                          <div className="text-left">
+                            <p className="font-bold text-sm">Mua đứt tài khoản</p>
+                            <p className="text-xs text-white/85 font-normal">Giao acc ngay, có thông tin TK/MK</p>
                           </div>
-                        )}
-                        <p className="text-xs text-[#4B5563] font-semibold mb-2.5 flex items-center gap-1.5"><Clock size={13} className="text-[#0A58CA]" aria-hidden="true" /> Các gói thuê trải nghiệm</p>
-                        {isCurrentlyRented && <div className="text-xs text-[#8A4B00] mb-3 bg-[#FEF6E6] p-2.5 rounded-xl border border-[#FDE68A]">Nick đang được thuê bởi khách khác, tạm thời không thể thuê. Bạn vẫn có thể mua đứt ngay.</div>}
-                        {isCurrentlyRented && currentUser?.id === viewingAcc.currentRenterId && (
-                          <div className="bg-[#FEF2F2] border border-[#FECACA] p-3.5 rounded-xl mb-3">
-                            <div className="flex items-center gap-2 text-[#C81B3A] mb-2">
-                              <Clock size={15} aria-hidden="true" />
-                              <span className="font-semibold text-xs">Bạn đang trong phiên thuê</span>
-                            </div>
+                          <span className="tabular-nums text-lg font-bold">{new Intl.NumberFormat('vi-VN').format(viewingAcc.price)}đ</span>
+                        </button>
+                      </div>
+                    </div>
 
-                            {(() => {
-                              const activeReqLeft = rentRequests.find(r => r.accCode === viewingAcc.code && r.status === 'Đã giao acc');
-                              const isComboLeft = activeReqLeft && (activeReqLeft.time.toLowerCase().includes('combo đêm') || activeReqLeft.time.toLowerCase().includes('combo ngày'));
+                    {/* Khối Bổ Sung Cột Trái (Mobile Hàng 3 | Desktop Cột 1, Hàng 2 dưới ảnh): Mô phỏng trả góp hoặc Gói thuê */}
+                    {hasLeftSecondary && (
+                      <div className="bg-[#F6F7F9] md:border-r border-[#E2E6ED] px-3 pb-4 pt-3 md:px-4 md:pb-4 md:pt-1 flex flex-col gap-3 md:col-start-1 md:row-start-2 border-t md:border-t-0">
+                        {hasInstallmentPanel && (() => {
+                          const minD = installmentPlan.minDownPayment;
+                          const maxD = Math.max(minD, Math.floor(installmentPlan.price) - 1);
+                          const span = maxD - minD;
+                          const sliderStep = span >= 2000000 ? 100000 : span >= 500000 ? 50000 : span >= 100000 ? 10000 : 1000;
+                          const quickPercents = [40, 50, 60, 70, 80].filter((pct) => {
+                            const amt = Math.round((installmentPlan.price * pct) / 100);
+                            return amt > minD && amt <= maxD;
+                          });
+                          return (
+                            <div
+                              id="installment-panel"
+                              className="bg-white border border-[#E2E6ED] rounded-xl p-3.5 shadow-sm"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[#E2E6ED]">
+                                <h3 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
+                                  <Calendar size={16} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                                  <span>Mô phỏng &amp; Mua trả góp</span>
+                                </h3>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border tabular-nums ${
+                                    installmentPlan.monthlyInterestRate === 0
+                                      ? 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                                      : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                                  }`}
+                                >
+                                  {installmentPlan.monthlyInterestRate === 0
+                                    ? '0% lãi suất'
+                                    : `Lãi ${installmentPlan.monthlyInterestRate}%/tháng`}
+                                </span>
+                              </div>
 
-                              return isComboLeft ? (
-                                <p className="text-[11px] text-[#4B5563]">Gói Combo không hỗ trợ ngừng thuê. Acc sẽ hết hạn tự động.</p>
-                              ) : (
-                                <button type="button" onClick={async () => {
-                                  const activeReq = rentRequests.find(r => r.accCode === viewingAcc.code && r.status === 'Đã giao acc');
-                                  if (!activeReq) return showToast('Không tìm thấy phiên thuê đang hoạt động!', 'error');
-                                  setConfirmDialog({
-                                    title: 'Ngừng thuê nick', message: `Bạn muốn ngừng thuê nick ${viewingAcc.code}? Thời gian thuê dư sẽ được quy đổi thành tiền vào Quỹ thuê.`, onConfirm: async () => {
-                                      setIsGlobalProcessing(true);
-                                      try {
-                                        const { data: currentReq } = await supabase.from('rent_requests').select('*').eq('id', activeReq.id).single();
-                                        const { data: acc } = await supabase.from('accounts').select('*').eq('id', viewingAcc.id).single();
-                                        if (!currentReq || currentReq.status !== 'Đã giao acc' || !acc || acc.currentRenterId !== currentUser.id) {
-                                          return showToast('Phiên thuê không hợp lệ hoặc đã kết thúc!', 'error');
-                                        }
+                              {maxD > minD && (
+                                <div className="mb-3 pb-3 border-b border-[#E2E6ED]">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                    <label htmlFor="installment-downpayment-input" className="text-xs font-semibold text-[#4B5563]">
+                                      Mức trả trước (Tối thiểu {formatVnd(minD)})
+                                    </label>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#EFF6FF] text-[#0A58CA] border border-[#BFDBFE] tabular-nums">
+                                        {installmentPlan.downPaymentPercent}% giá nick
+                                      </span>
+                                      {installmentPlan.isCustomDownPayment && (
+                                        <button
+                                          type="button"
+                                          data-testid="reset-downpayment-btn"
+                                          onClick={() => {
+                                            setDownPaymentDraft(null);
+                                            setCustomInstallmentDownPayment(null);
+                                          }}
+                                          className="text-[11px] font-semibold text-[#0A58CA] hover:underline"
+                                        >
+                                          Về tối thiểu
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
 
-                                        const timeStr = currentReq.time.toLowerCase();
-                                        const match = timeStr.match(/(\d+)\s*giờ/);
-                                        const totalHours = match ? parseInt(match[1]) : 0;
+                                  <input
+                                    type="range"
+                                    aria-label="Thanh kéo mức trả trước"
+                                    data-testid="installment-downpayment-slider"
+                                    min={minD}
+                                    max={maxD}
+                                    step={sliderStep}
+                                    value={installmentPlan.downPayment}
+                                    onChange={(e) => {
+                                      setDownPaymentDraft(null);
+                                      const val = Number(e.target.value);
+                                      setCustomInstallmentDownPayment(val > minD ? val : null);
+                                    }}
+                                    className="w-full accent-[#0A58CA] cursor-pointer my-1"
+                                  />
 
-                                        const rentStartTime = new Date(currentReq.created_at).getTime();
-                                        const diffHours = (Date.now() - rentStartTime) / (1000 * 60 * 60);
-                                        const usedHours = Math.ceil(diffHours);
+                                  <div className="mt-1.5 space-y-1.5">
+                                    <div className="relative w-full">
+                                      <input
+                                        id="installment-downpayment-input"
+                                        data-testid="installment-downpayment-input"
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={minD}
+                                        max={maxD}
+                                        step={sliderStep}
+                                        value={downPaymentDraft !== null ? downPaymentDraft : String(installmentPlan.downPayment)}
+                                        onChange={(e) => {
+                                          const raw = e.target.value;
+                                          setDownPaymentDraft(raw);
+                                          if (raw !== '') {
+                                            const parsed = Number(raw);
+                                            if (Number.isFinite(parsed) && parsed >= minD && parsed <= maxD) {
+                                              const rounded = Math.round(parsed);
+                                              setCustomInstallmentDownPayment(rounded > minD ? rounded : null);
+                                            }
+                                          }
+                                        }}
+                                        onBlur={() => {
+                                          if (downPaymentDraft === null) return;
+                                          const clamped = clampInstallmentDownPayment(downPaymentDraft, minD, installmentPlan.price);
+                                          setCustomInstallmentDownPayment(clamped > minD ? clamped : null);
+                                          setDownPaymentDraft(null);
+                                        }}
+                                        className="input-light w-full px-3 py-1.5 pr-12 min-h-[36px] text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                      />
+                                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[#6B7280] pointer-events-none select-none">
+                                        VNĐ
+                                      </span>
+                                    </div>
 
-                                        const deducted = Math.max(2, usedHours); // Khấu trừ tối thiểu 2h
-                                        let savedHours = totalHours - deducted;
-                                        if (savedHours < 0) savedHours = 0;
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        data-testid="downpayment-preset-min"
+                                        onClick={() => {
+                                          setDownPaymentDraft(null);
+                                          setCustomInstallmentDownPayment(null);
+                                        }}
+                                        className={`min-h-[30px] px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums transition-colors duration-150 ${
+                                          !installmentPlan.isCustomDownPayment
+                                            ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                            : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA]'
+                                        }`}
+                                      >
+                                        Tối thiểu
+                                      </button>
+                                      {quickPercents.map((pct) => {
+                                        const targetAmt = Math.round((installmentPlan.price * pct) / 100);
+                                        const isActive = installmentPlan.downPayment === targetAmt;
+                                        return (
+                                          <button
+                                            key={pct}
+                                            type="button"
+                                            data-testid={`downpayment-preset-${pct}`}
+                                            onClick={() => {
+                                              setDownPaymentDraft(null);
+                                              setCustomInstallmentDownPayment(targetAmt);
+                                            }}
+                                            className={`min-h-[30px] px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums transition-colors duration-150 ${
+                                              isActive
+                                                ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                                : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA]'
+                                            }`}
+                                          >
+                                            {pct}%
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
 
-                                        const refundAmount = currentReq.info?.depositAmount || 0;
-                                        const selectedOption = acc.rentOptions?.find(opt => opt.time === currentReq.time);
-                                        const paidPrice = selectedOption ? selectedOption.price : (acc.rentPricePerHour * totalHours);
-                                        const effectiveHourlyRate = totalHours > 0 ? (paidPrice / totalHours) : 0;
-                                        const savedMoney = Math.floor(savedHours * effectiveHourlyRate);
+                                  {interestSaved > 0 && (
+                                    <p data-testid="installment-interest-saved" className="mt-2 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EAF8F2] border border-[#A7F3D0] text-[#065F46] text-[11px] font-semibold tabular-nums leading-snug">
+                                      <CheckCircle2 size={14} className="shrink-0" aria-hidden="true" />
+                                      <span>Tiết kiệm {formatVnd(interestSaved)} tiền lãi so với trả trước tối thiểu</span>
+                                    </p>
+                                  )}
+                                </div>
+                              )}
 
-                                        await supabase.from('accounts').update({ rentedUntil: null, rentStartedAt: null, currentRenterId: null }).eq('id', acc.id);
-                                        await supabase.from('rent_requests').update({ status: 'Đã trả acc' }).eq('id', currentReq.id);
-
-                                        const { data: liveUser } = await supabase.from('users').select('balance, rentFund').eq('id', currentUser.id).single();
-                                        const newFund = (liveUser?.rentFund || 0) + savedMoney;
-                                        const newBalance = (liveUser?.balance || 0) + refundAmount;
-                                        await supabase.from('users').update({ rentFund: newFund, balance: newBalance }).eq('id', currentUser.id);
-
-                                        const newTxs = [];
-                                        if (refundAmount > 0) {
-                                          newTxs.push({ id: `TX${Date.now()}1`, user: currentUser.name, action: `Hoàn cọc nick ${acc.code}`, amount: refundAmount, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'), status: 'Thành công', type: 'deposit_refund' });
-                                        }
-                                        if (savedMoney > 0) {
-                                          newTxs.push({ id: `TX${Date.now()}2`, user: currentUser.name, action: `Quy đổi ${savedHours.toFixed(1)}h dư (Nick ${acc.code}) vào Quỹ Thuê`, amount: savedMoney, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'), status: 'Thành công', type: 'fund_add' });
-                                        }
-                                        if (newTxs.length > 0) {
-                                          await supabase.from('transactions').insert(newTxs);
-                                        }
-
-                                        showToast(`Đã ngừng thuê! ${savedMoney > 0 ? `Được hoàn ${new Intl.NumberFormat('vi-VN').format(savedMoney)}đ vào Quỹ Thuê.` : ''}`);
-                                        const u = { ...currentUser, balance: newBalance, rentFund: newFund };
-                                        setCurrentUser(u);
-                                        localStorage.setItem('shop_cached_user', JSON.stringify(u));
-                                        setViewingAcc(null);
-                                      } catch (err) {
-                                        showToast('Lỗi: ' + err.message, 'error');
-                                      } finally {
-                                        setIsGlobalProcessing(false);
-                                      }
-                                    }
-                                  });
-                                }} className="w-full btn-crimson-danger rounded-full text-xs py-2"><RotateCcw size={14} aria-hidden="true" /> Ngừng thuê ngay</button>
-                              );
-                            })()}
-                          </div>
-                        )}
-                        <div className="grid grid-cols-2 gap-2.5">
-                          {viewingAcc.rentOptions.map((opt, idx) => {
-                            const activePrice = viewingAcc.rentDiscountPercent > 0
-                              ? opt.price - Math.floor(opt.price * (viewingAcc.rentDiscountPercent / 100))
-                              : opt.price;
-
-                            return (
-                              <button
-                                type="button"
-                                key={idx}
-                                disabled={isCurrentlyRented}
-                                onClick={() => initiateRent(viewingAcc, { ...opt, price: activePrice, originalPrice: opt.price })}
-                                className={`p-3 rounded-xl border transition-colors duration-150 flex flex-col items-center justify-center text-center gap-1 w-full ${isCurrentlyRented ? 'border-[#E2E6ED] bg-[#EEF1F5] opacity-50 cursor-not-allowed' : 'border-[#E2E6ED] bg-white hover:border-[#0A58CA] hover:bg-[#EFF6FF] cursor-pointer'}`}
-                              >
-                                <div className="flex flex-col items-center gap-1 w-full mb-1">
-                                  <p className="font-bold text-sm sm:text-base text-[#0D1117]">Thuê {opt.time}</p>
-                                  {opt.bonusTime && (
-                                    <span className="text-[10px] bg-[#EAF8F2] text-[#065F46] px-2 py-0.5 rounded-full border border-[#A7F3D0] whitespace-nowrap font-semibold">
-                                      + Tặng {opt.bonusTime}
+                              <div className="mb-3">
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                  <label htmlFor="installment-months-select" className="text-xs font-semibold text-[#4B5563]">
+                                    Chọn kỳ hạn góp
+                                    {installmentPlan.maxMonths <= 12 && (
+                                      <span className="font-normal text-[#6B7280] tabular-nums"> (tối đa {installmentPlan.maxMonths}T)</span>
+                                    )}
+                                  </label>
+                                  {installmentPlan.maxMonths <= 12 ? (
+                                    <select
+                                      id="installment-months-select"
+                                      aria-label="Chọn số tháng trả góp"
+                                      value={installmentPlan.months}
+                                      onChange={(e) => setSelectedInstallmentMonths(clampInstallmentMonths(e.target.value, installmentPlan.maxMonths))}
+                                      className="input-light px-2.5 py-1 min-h-[30px] text-xs font-medium tabular-nums cursor-pointer shrink-0"
+                                    >
+                                      {Array.from({ length: installmentPlan.maxMonths }, (_, i) => i + 1).map((m) => (
+                                        <option key={m} value={m}>
+                                          Góp {m} tháng
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <span className="tabular-nums text-xs text-[#6B7280]">
+                                      Tối đa {installmentPlan.maxMonths} tháng
                                     </span>
                                   )}
                                 </div>
-                                <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-lg flex items-center justify-center gap-1.5 text-[#0A58CA] mt-1 w-full py-2 px-2 relative">
-                                  {viewingAcc.rentDiscountPercent > 0 && (
-                                    <div className="absolute -top-2 right-1 bg-[#C83717] text-white tabular-nums text-[9px] font-bold px-1.5 py-0.5 rounded-full">
-                                      -{viewingAcc.rentDiscountPercent}%
-                                    </div>
-                                  )}
-                                  <Wallet size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                                  <div className="flex flex-col items-start leading-tight">
-                                    {viewingAcc.rentDiscountPercent > 0 && (
-                                      <p className="tabular-nums text-[10px] text-[#6B7280] line-through">{new Intl.NumberFormat('vi-VN').format(opt.price)}đ</p>
-                                    )}
-                                    <p className="tabular-nums font-bold text-sm">
-                                      {new Intl.NumberFormat('vi-VN').format(activePrice)}đ
+
+                                {installmentPlan.maxMonths <= 12 ? (
+                                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chọn nhanh kỳ hạn trả góp">
+                                    {Array.from({ length: installmentPlan.maxMonths }, (_, i) => i + 1).map((m) => {
+                                      const isSelected = installmentPlan.months === m;
+                                      return (
+                                        <button
+                                          key={m}
+                                          type="button"
+                                          data-testid={`installment-month-pill-${m}`}
+                                          aria-pressed={isSelected}
+                                          onClick={() => setSelectedInstallmentMonths(m)}
+                                          className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold border tabular-nums active:scale-[0.96] transition-[background-color,border-color,color,transform] duration-150 ${
+                                            isSelected
+                                              ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                              : 'bg-[#F6F7F9] text-[#0D1117] border-[#E2E6ED] hover:border-[#0A58CA]'
+                                          }`}
+                                        >
+                                          {m} tháng
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                ) : (
+                                  <select
+                                    id="installment-months-select"
+                                    aria-label="Chọn số tháng trả góp"
+                                    value={installmentPlan.months}
+                                    onChange={(e) => setSelectedInstallmentMonths(clampInstallmentMonths(e.target.value, installmentPlan.maxMonths))}
+                                    className="input-light w-full px-3 py-2 min-h-[38px] text-xs sm:text-sm font-medium tabular-nums cursor-pointer"
+                                  >
+                                    {Array.from({ length: installmentPlan.maxMonths }, (_, i) => i + 1).map((m) => (
+                                      <option key={m} value={m}>
+                                        Góp {m} tháng
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+
+                              <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl overflow-hidden tabular-nums">
+                                <div className="px-3 py-2 bg-[#EFF6FF]/60 border-b border-[#E2E6ED] flex items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-[#0D1117]">Góp mỗi tháng ({installmentPlan.months} tháng)</span>
+                                  <span data-testid="installment-monthly-payment" className="font-bold text-sm sm:text-[15px] text-[#0A58CA] whitespace-nowrap">
+                                    {formatVnd(installmentPlan.monthlyPayment)}/tháng
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 divide-x divide-[#E2E6ED] border-b border-[#E2E6ED]">
+                                  <div className="px-3 py-2 min-w-0">
+                                    <p className="text-[11px] text-[#6B7280] leading-tight">
+                                      Trả trước ({installmentPlan.isCustomDownPayment ? `${installmentPlan.downPaymentPercent}%` : (installmentPlan.downPaymentType === 'percent' ? `${installmentPlan.downPaymentValue}%` : 'Tối thiểu')})
+                                    </p>
+                                    <p data-testid="installment-downpayment-amount" className="text-xs sm:text-[13px] font-semibold text-[#0D1117] mt-0.5 truncate">
+                                      {formatVnd(installmentPlan.downPayment)}
+                                    </p>
+                                  </div>
+                                  <div className="px-3 py-2 min-w-0">
+                                    <p className="text-[11px] text-[#6B7280] leading-tight truncate">Số tiền còn lại</p>
+                                    <p className="text-xs sm:text-[13px] font-semibold text-[#0D1117] mt-0.5 truncate">
+                                      {formatVnd(installmentPlan.remainingPrincipal)}
                                     </p>
                                   </div>
                                 </div>
+                                <div className="grid grid-cols-2 divide-x divide-[#E2E6ED]">
+                                  <div className="px-3 py-2 min-w-0">
+                                    <p className="text-[11px] text-[#6B7280] leading-tight truncate">Tổng tiền lãi</p>
+                                    <p className="text-xs sm:text-[13px] font-semibold text-[#0D1117] mt-0.5 truncate">
+                                      {formatVnd(installmentPlan.totalInterest)}
+                                    </p>
+                                  </div>
+                                  <div className="px-3 py-2 min-w-0">
+                                    <p className="text-[11px] text-[#6B7280] leading-tight truncate">Tổng chi phí dự kiến</p>
+                                    <p data-testid="installment-total-payable" className="text-xs sm:text-[13px] font-bold text-[#0D1117] mt-0.5 truncate">
+                                      {formatVnd(installmentPlan.totalPayable)}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="mt-2.5">
+                                <button
+                                  type="button"
+                                  data-testid="toggle-installment-schedule"
+                                  aria-expanded={showInstallmentSchedule}
+                                  onClick={() => setShowInstallmentSchedule((prev) => !prev)}
+                                  className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-[#F6F7F9] border border-[#E2E6ED] hover:border-[#0A58CA] text-xs font-semibold text-[#0D1117] flex items-center justify-between gap-2 transition-colors duration-150"
+                                >
+                                  <span className="flex items-center gap-1.5">
+                                    <Clock size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                                    <span>Xem lịch đóng tiền từng tháng ({installmentPlan.months} kỳ)</span>
+                                  </span>
+                                  {showInstallmentSchedule ? (
+                                    <ChevronUp size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                                  ) : (
+                                    <ChevronDown size={15} className="text-[#6B7280] shrink-0" aria-hidden="true" />
+                                  )}
+                                </button>
+
+                                {showInstallmentSchedule && (
+                                  <div
+                                    data-testid="installment-schedule-table"
+                                    className="mt-2 bg-white border border-[#E2E6ED] rounded-xl overflow-hidden"
+                                  >
+                                    <div className="px-3 py-2 bg-[#EEF1F5] border-b border-[#E2E6ED] flex items-center justify-between gap-2 text-xs font-semibold text-[#0D1117] tabular-nums">
+                                      <span>Hôm nay (Trả trước)</span>
+                                      <span className="text-[#0D8A5E] shrink-0">{formatVnd(installmentPlan.downPayment)}</span>
+                                    </div>
+                                    <div className="divide-y divide-[#EEF1F5] max-h-56 overflow-y-auto custom-scrollbar">
+                                      {installmentSchedule.map((row) => (
+                                        <div
+                                          key={row.period}
+                                          data-testid="installment-schedule-row"
+                                          className="px-3 py-2 flex items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150"
+                                        >
+                                          <div className="min-w-0">
+                                            <div className="flex items-center gap-1.5 flex-wrap">
+                                              <span className="text-xs font-bold text-[#0D1117]">Kỳ {row.period}</span>
+                                              <span className="text-[11px] text-[#6B7280] tabular-nums">· {row.dueDateLabel}</span>
+                                            </div>
+                                            <div className="text-[11px] text-[#4B5563] tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                              <span>Gốc {formatVnd(row.principal)}</span>
+                                              {row.interest > 0 ? (
+                                                <span className="text-[#D9820B]">+ Lãi {formatVnd(row.interest)}</span>
+                                              ) : (
+                                                <span className="text-[#0D8A5E]">· 0đ lãi</span>
+                                              )}
+                                            </div>
+                                          </div>
+                                          <div className="text-right shrink-0 tabular-nums">
+                                            <p className="text-xs sm:text-[13px] font-bold text-[#0A58CA] leading-tight">
+                                              {formatVnd(row.total)}
+                                            </p>
+                                            <p className="text-[11px] text-[#6B7280] leading-tight mt-0.5">
+                                              {row.remainingBalance === 0 ? 'Tất toán' : `Còn ${formatVnd(row.remainingBalance)}`}
+                                            </p>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                data-testid="open-installment-order-btn"
+                                onClick={() => {
+                                  if (!currentUser) return requireAuth('login');
+                                  setInstallmentModalData({ acc: viewingAcc, plan: installmentPlan });
+                                }}
+                                className="w-full btn-royal-primary rounded-full min-h-[42px] mt-2.5 text-sm"
+                              >
+                                Đăng ký mua trả góp ({installmentPlan.months} tháng)
                               </button>
-                            );
-                          })}
-                        </div>
+                            </div>
+                          );
+                        })()}
+                        {!hasInstallmentPanel && rentOptionsSection}
                       </div>
                     )}
-                  </div>
-
-                  <div className="w-full md:w-1/2 p-4 md:p-6 flex flex-col md:overflow-y-auto md:custom-scrollbar bg-white">
-                    <div className="flex justify-between items-start gap-3 mb-4 pb-3.5 border-b border-[#E2E6ED]">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap gap-1.5 items-center mb-2">
-                          <span className="tabular-nums bg-[#EEF1F5] text-[#0D1117] border border-[#E2E6ED] text-xs font-semibold px-2.5 py-0.5 rounded-full">#{viewingAcc.code}</span>
-                          <span className="tabular-nums bg-[#EAF8F2] text-[#065F46] border border-[#A7F3D0] text-xs font-semibold px-2.5 py-0.5 rounded-full">Kho: {viewingAcc.stock !== undefined ? viewingAcc.stock : 1}</span>
-                          <span className="text-xs font-medium px-2.5 py-0.5 rounded-full border border-[#E2E6ED] bg-[#F6F7F9] text-[#4B5563] flex items-center gap-1.5">
-                            {getGameInfo(viewingAcc.game).avatar && <img src={getGameInfo(viewingAcc.game).avatar} className="w-3.5 h-3.5 rounded object-cover" alt="Game Avatar" />}
-                            {getGameInfo(viewingAcc.game).name}
-                          </span>
-                          <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full uppercase ${viewingAcc.tier === 'ULVIP' ? 'bg-[#C81B3A] text-white' : viewingAcc.tier === 'SVIP' ? 'bg-[#F5A623] text-[#0D1117]' : 'bg-[#0A58CA] text-white'}`}>
-                            {viewingAcc.tier || 'VIP'}
-                          </span>
-                        </div>
-                        <h2 className="text-lg md:text-xl font-bold text-[#0D1117] leading-snug whitespace-pre-line">{viewingAcc.title}</h2>
-                      </div>
-                      <button type="button" onClick={() => setViewingAcc(null)} aria-label="Đóng" className="hidden md:flex w-8 h-8 items-center justify-center bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150 shrink-0"><X size={16} aria-hidden="true" /></button>
-                    </div>
-
-                    {/* SỐ DƯ VÍ - HIỂN THỊ NGAY TRÊN ĐẦU */}
-                    {currentUser && (
-                      <div className="bg-[#EAF8F2] border border-[#A7F3D0] flex items-center justify-between rounded-xl px-3.5 py-2.5 mb-4">
-                        <div className="flex items-center gap-2">
-                          <Wallet size={15} className="text-[#0D8A5E]" aria-hidden="true" />
-                          <span className="text-xs sm:text-sm text-[#065F46] font-semibold">Số dư ví của bạn:</span>
-                        </div>
-                        <span className="tabular-nums text-[#065F46] font-bold text-sm sm:text-base">{new Intl.NumberFormat('vi-VN').format(currentUser.balance)}đ</span>
-                      </div>
-                    )}
-
-                    <p className="text-sm text-[#4B5563] mb-4 bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl leading-relaxed whitespace-pre-wrap">{viewingAcc.description}</p>
-
-                    <div className="grid grid-cols-2 gap-2 mb-6">
-                      {viewingAcc.tags.map((tag, i) => (
-                        <div key={i} className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-xl text-xs text-[#0D1117] font-medium flex items-center gap-2">
-                          <CheckCircle2 size={14} className="text-[#0D8A5E] shrink-0" aria-hidden="true" /> <span className="line-clamp-1">{tag}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="hidden md:block mt-auto">
-                      <button type="button" onClick={() => handleBuyAccount(viewingAcc)} className="w-full btn-ember-commerce rounded-full p-3.5 px-5 justify-between">
-                        <div className="text-left">
-                          <p className="font-bold text-sm">Mua đứt tài khoản</p>
-                          <p className="text-xs text-white/85 font-normal">Giao acc ngay, có thông tin TK/MK</p>
-                        </div>
-                        <span className="tabular-nums text-lg font-bold">{new Intl.NumberFormat('vi-VN').format(viewingAcc.price)}đ</span>
-                      </button>
-                    </div>
                   </div>
 
                   {/* Nút Mua Đứt Tự Động Dock Vào Cuối Content (Dùng Sticky) */}
-                  <div className="md:hidden sticky bottom-[64px] w-full p-3 z-40 bg-white border-t border-[#E2E6ED] rounded-b-2xl">
-                    <button type="button" onClick={() => handleBuyAccount(viewingAcc)} className="w-full btn-ember-commerce rounded-full px-5 py-3 justify-between">
-                      <div className="text-left">
-                        <p className="font-bold text-sm">Mua đứt ngay</p>
-                        <p className="text-[11px] text-white/85 font-normal">Giao ngay, có TK/MK</p>
+                  <div className="md:hidden sticky bottom-[64px] w-full p-3 z-40 bg-white border-t border-[#E2E6ED] rounded-b-2xl flex items-center gap-2">
+                    <button type="button" onClick={() => handleBuyAccount(viewingAcc)} className="flex-1 min-w-0 btn-ember-commerce rounded-full px-3.5 py-2.5 min-h-[44px] justify-between">
+                      <div className="text-left min-w-0">
+                        <p className="font-bold text-sm truncate">Mua đứt ngay</p>
+                        <p className="text-[11px] text-white/85 font-normal truncate">Giao ngay, có TK/MK</p>
                       </div>
-                      <span className="tabular-nums text-base font-bold">{new Intl.NumberFormat('vi-VN').format(viewingAcc.price)}đ</span>
+                      <span className="tabular-nums text-sm sm:text-base font-bold shrink-0">{new Intl.NumberFormat('vi-VN').format(viewingAcc.price)}đ</span>
                     </button>
+                    {installmentAvailable && installmentPlan?.valid && (
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById('installment-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                        className="shrink-0 btn-royal-primary rounded-full px-4 py-2.5 min-h-[44px] text-xs whitespace-nowrap"
+                      >
+                        Trả góp
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -6920,6 +7413,250 @@ const App = () => {
                     Thanh toán <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(totalRentCost)}đ</span>
                   </button>
                 </form>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+        {/* MODAL XÁC NHẬN ĐĂNG KÝ MUA TRẢ GÓP */}
+        {installmentModalData && (() => {
+          const { acc: modalAcc, plan: modalPlan } = installmentModalData;
+          return (
+            <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
+              <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] sm:max-h-[90vh] flex flex-col shadow-2xl text-[#0D1117]">
+                <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
+                  <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2">
+                    <Calendar size={16} className="text-[#0A58CA]" aria-hidden="true" />
+                    <span>Xác nhận đăng ký trả góp</span>
+                  </h3>
+                  <button
+                    type="button"
+                    disabled={isGlobalProcessing}
+                    onClick={() => setInstallmentModalData(null)}
+                    aria-label="Đóng"
+                    className="w-8 h-8 flex items-center justify-center text-[#4B5563] hover:text-[#0D1117] bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg transition-colors duration-150 disabled:opacity-50"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar flex-1">
+                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 mb-4 space-y-1.5 text-xs sm:text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="tabular-nums bg-[#EEF1F5] text-[#0D1117] border border-[#E2E6ED] text-xs font-semibold px-2 py-0.5 rounded-full">
+                        #{modalAcc.code}
+                      </span>
+                      <span className="font-bold text-[#0D1117] break-words">{modalAcc.title}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 pt-2 mt-2 border-t border-[#E2E6ED] text-xs tabular-nums">
+                      <div>
+                        <span className="text-[#6B7280] block">Kỳ hạn</span>
+                        <strong className="text-[#0D1117]">{modalPlan.months} tháng</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#6B7280] block">Trả trước ({modalPlan.downPaymentPercent}%)</span>
+                        <strong className="text-[#0D1117]">{formatVnd(modalPlan.downPayment)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#6B7280] block">Còn lại</span>
+                        <strong className="text-[#0D1117]">{formatVnd(modalPlan.remainingPrincipal)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[#6B7280] block">Góp mỗi tháng</span>
+                        <strong className="text-[#0A58CA] dark:text-[#60A5FA]">{formatVnd(modalPlan.monthlyPayment)}/tháng</strong>
+                      </div>
+                      <div className="col-span-2 pt-1 border-t border-[#E2E6ED] flex items-center justify-between">
+                        <span className="text-[#4B5563] font-medium">Tổng dự kiến</span>
+                        <strong className="text-[#0D1117] text-sm">{formatVnd(modalPlan.totalPayable)}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!currentUser) return requireAuth('login');
+                      if (isProcessingActionRef.current || isGlobalProcessing) return;
+
+                      const capturedPhone = (e.target.phone?.value || '').trim();
+                      const capturedContact = (e.target.contactChannel?.value || '').trim();
+                      const capturedNote = (e.target.note?.value || '').trim();
+
+                      if (!isValidVnPhone(capturedPhone)) {
+                        return showToast('Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số!', 'error');
+                      }
+
+                      const liveAcc = accountsDb.find(a => a.id === modalAcc.id);
+                      if (!liveAcc || liveAcc.is_sold || (liveAcc.stock !== undefined && Number(liveAcc.stock) <= 0) || !isInstallmentAvailable(liveAcc)) {
+                        return showToast('Tài khoản này không còn khả dụng để mua trả góp!', 'error');
+                      }
+
+                      const hasPendingDuplicate = rentRequests.some(
+                        r =>
+                          r.userId === currentUser.id &&
+                          r.info?.orderType === 'installment' &&
+                          r.status === 'Chờ xử lý' &&
+                          (r.info?.accId === liveAcc.id || r.accCode === liveAcc.code)
+                      );
+                      if (hasPendingDuplicate) {
+                        return showToast('Bạn đã gửi yêu cầu trả góp cho nick này và đơn đang chờ xử lý.', 'error');
+                      }
+
+                      const livePlan = calculateInstallmentPlan(liveAcc, modalPlan.months, modalPlan.downPayment);
+                      if (!livePlan?.valid) {
+                        return showToast(livePlan?.error || 'Cấu hình trả góp của tài khoản không hợp lệ!', 'error');
+                      }
+
+                      isProcessingActionRef.current = true;
+                      setIsGlobalProcessing(true);
+                      try {
+                        const newInstallmentReq = {
+                          id: `INS${Date.now()}`,
+                          user: currentUser.name,
+                          userId: currentUser.id,
+                          accCode: liveAcc.code,
+                          time: `Trả góp ${livePlan.months} tháng`,
+                          status: 'Chờ xử lý',
+                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                          info: {
+                            orderType: 'installment',
+                            accId: liveAcc.id,
+                            accTitle: liveAcc.title,
+                            accPrice: livePlan.price,
+                            downPaymentType: livePlan.downPaymentType,
+                            downPaymentValue: livePlan.downPaymentValue,
+                            downPaymentAmount: livePlan.downPayment,
+                            downPaymentPercent: livePlan.downPaymentPercent,
+                            isCustomDownPayment: livePlan.isCustomDownPayment,
+                            remainingAmount: livePlan.remainingPrincipal,
+                            months: livePlan.months,
+                            monthlyInterestRate: livePlan.monthlyInterestRate,
+                            monthlyPayment: livePlan.monthlyPayment,
+                            totalInterest: livePlan.totalInterest,
+                            totalInstallmentAmount: livePlan.totalInstallmentAmount,
+                            totalPayable: livePlan.totalPayable,
+                            phone: capturedPhone,
+                            contactChannel: capturedContact,
+                            note: capturedNote
+                          }
+                        };
+
+                        const { data: rentData, error: rentError } = await supabase
+                          .from('rent_requests')
+                          .insert([newInstallmentReq])
+                          .select();
+
+                        if (rentError || !rentData?.length) {
+                          showToast('Lỗi gửi đơn trả góp: ' + (rentError?.message || 'Không thể lưu đơn'), 'error');
+                          return;
+                        }
+
+                        const insertedRow = normalizeRentRequestRow(rentData[0]);
+                        setRentRequests(prev => {
+                          const next = [insertedRow, ...prev];
+                          try { localStorage.setItem('shop_rent_db', JSON.stringify(next)); } catch { /* ignore */ }
+                          return next;
+                        });
+
+                        sendAdminAlert(
+                          'ĐƠN MUA TRẢ GÓP',
+                          `Khách ${currentUser.name} (${capturedPhone}) đăng ký mua trả góp nick #${liveAcc.code} (${livePlan.months} tháng, trả trước ${formatVnd(livePlan.downPayment)}, góp ${formatVnd(livePlan.monthlyPayment)}/tháng).`
+                        );
+
+                        setInstallmentModalData(null);
+                        setViewingAcc(null);
+                        showToast('Đã gửi yêu cầu mua trả góp thành công!', 'success');
+                        setHistoryTab('installment');
+                        setCurrentView('lichsu');
+                      } finally {
+                        isProcessingActionRef.current = false;
+                        setIsGlobalProcessing(false);
+                      }
+                    }}
+                    className="space-y-4"
+                  >
+                    <div>
+                      <label htmlFor="installment-phone" className="block text-xs font-semibold text-[#0D1117] mb-1.5">
+                        Số điện thoại liên hệ *
+                      </label>
+                      <input
+                        id="installment-phone"
+                        name="phone"
+                        type="tel"
+                        inputMode="tel"
+                        pattern="0[0-9]{9,10}"
+                        maxLength={11}
+                        onInput={enforcePhoneZeroInput}
+                        defaultValue={currentUser?.phone || ''}
+                        placeholder="0912345678…"
+                        title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số"
+                        className="input-light w-full px-3 py-2.5 min-h-[44px] text-sm tabular-nums"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="installment-contact" className="block text-xs font-semibold text-[#0D1117] mb-1.5">
+                        Link Facebook / Zalo liên hệ
+                      </label>
+                      <input
+                        id="installment-contact"
+                        name="contactChannel"
+                        type="text"
+                        placeholder="Link Facebook / Zalo liên hệ"
+                        className="input-light w-full px-3 py-2.5 min-h-[44px] text-sm"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="installment-note" className="block text-xs font-semibold text-[#0D1117] mb-1.5">
+                        Ghi chú cho Admin
+                      </label>
+                      <textarea
+                        id="installment-note"
+                        name="note"
+                        rows={2}
+                        placeholder="Ghi chú cho Admin (nếu có)"
+                        className="input-light w-full px-3 py-2.5 text-sm resize-none"
+                      />
+                    </div>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F6F7F9] border border-[#E2E6ED] text-xs text-[#4B5563] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        name="confirmInstallment"
+                        required
+                        className="w-4 h-4 accent-[#0A58CA] mt-0.5 shrink-0 cursor-pointer"
+                      />
+                      <span>Tôi xác nhận thông tin và đồng ý gửi yêu cầu mua trả góp theo kỳ hạn đã chọn</span>
+                    </label>
+
+                    <div className="flex gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={isGlobalProcessing}
+                        onClick={() => setInstallmentModalData(null)}
+                        className="btn-surface-secondary rounded-full min-h-[44px] px-5 text-sm"
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="submit"
+                        data-testid="submit-installment-order-btn"
+                        disabled={isGlobalProcessing}
+                        className="flex-1 btn-royal-primary rounded-full min-h-[44px] text-sm"
+                      >
+                        {isGlobalProcessing ? (
+                          <>
+                            <RefreshCw className="animate-spin" size={16} aria-hidden="true" />
+                            <span>Đang gửi đơn…</span>
+                          </>
+                        ) : (
+                          'Gửi yêu cầu trả góp'
+                        )}
+                      </button>
+                    </div>
+                  </form>
                 </div>
               </div>
             </div>
@@ -7537,7 +8274,7 @@ const App = () => {
         )}
 
         {/* --- COMPONENT LIÊN HỆ GÓC DƯỚI --- */}
-        {currentView !== 'admin' && (
+        {currentView !== 'admin' && !viewingAcc && !installmentModalData && !rentModalData && !showRentRules && (
           <FloatingContact
             currentUser={currentUser}
             unreadCount={unreadCount}

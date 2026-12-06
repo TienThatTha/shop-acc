@@ -5,7 +5,7 @@ import {
   Image as ImageIcon, History, Target, Gift, Save, Upload, Plus, Unlock,
   QrCode, Copy, AlertCircle, RefreshCw, Sparkles, Ticket,
   Settings2, MessageCircle, Send, Eye, EyeOff, RotateCcw, ArrowLeft, Loader2,
-  Zap, Shield, Bell, Globe
+  Zap, Shield, Bell, Globe, Calendar
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
@@ -21,6 +21,56 @@ import {
   findGamePreset,
   isPresetGameAvatar,
 } from '../utils/gamePresets';
+import {
+  getInstallmentConfig,
+  validateInstallmentConfig,
+  isInstallmentAvailable,
+  calculateInstallmentPlan,
+  formatVnd,
+  resolveDownPaymentAmount,
+  toFiniteNumber,
+  toFiniteInteger,
+} from '../utils/installmentHelpers';
+
+const DEFAULT_INSTALLMENT_FORM = {
+  enabled: false,
+  downPaymentType: 'percent',
+  downPaymentValue: '30',
+  maxMonths: '6',
+  monthlyInterestRate: '0',
+};
+
+const resolveSalePriceDetails = (baseRaw, discountedRaw) => {
+  const discStr = String(discountedRaw ?? '').trim();
+  const baseStr = String(baseRaw ?? '').trim();
+  const discNum = Number(discStr);
+  const baseNum = Number(baseStr);
+  const hasDiscount = discStr !== '' && Number.isFinite(discNum) && discNum > 0;
+  const activePrice = hasDiscount
+    ? discNum
+    : (baseStr !== '' && Number.isFinite(baseNum) && baseNum > 0 ? baseNum : 0);
+  const resolvedOldPrice = hasDiscount && baseStr !== '' && Number.isFinite(baseNum) && baseNum > 0
+    ? Math.round(baseNum)
+    : null;
+  return {
+    activePrice: Math.round(activePrice),
+    oldPrice: resolvedOldPrice,
+    hasDiscount,
+  };
+};
+
+const getOrderInfo = (rawInfo) => {
+  if (!rawInfo) return {};
+  if (typeof rawInfo === 'string') {
+    try {
+      const parsed = JSON.parse(rawInfo);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof rawInfo === 'object' ? rawInfo : {};
+};
 
 const AdminScreen = ({
   renderNavbar, currentUser, setCurrentUser, setCurrentView, showToast,
@@ -61,6 +111,18 @@ const AdminScreen = ({
 }) => {
   const [accGameSelection, setAccGameSelection] = useState('');
   const [accCustomGameName, setAccCustomGameName] = useState('');
+  const [adminInstallment, setAdminInstallment] = useState(DEFAULT_INSTALLMENT_FORM);
+  const [adminBasePriceInput, setAdminBasePriceInput] = useState('');
+  const [adminDiscountedPriceInput, setAdminDiscountedPriceInput] = useState('');
+
+  const regularRentRequests = useMemo(
+    () => (rentRequests || []).filter((r) => getOrderInfo(r.info)?.orderType !== 'installment'),
+    [rentRequests]
+  );
+  const installmentRequests = useMemo(
+    () => (rentRequests || []).filter((r) => getOrderInfo(r.info)?.orderType === 'installment'),
+    [rentRequests]
+  );
 
   const accGameOptions = useMemo(
     () => buildGameOptions(accountsDb, boostingDb, getGameInfo),
@@ -98,6 +160,44 @@ const AdminScreen = ({
     } else {
       setAccGameSelection('');
       setAccCustomGameName('');
+    }
+  }, [showAccModal, editingAccount]);
+
+  useEffect(() => {
+    if (!showAccModal) return;
+    if (editingAccount) {
+      setAdminBasePriceInput(
+        editingAccount.oldPrice || editingAccount.price
+          ? String(editingAccount.oldPrice || editingAccount.price)
+          : ''
+      );
+      setAdminDiscountedPriceInput(
+        editingAccount.oldPrice && editingAccount.price !== undefined && editingAccount.price !== null
+          ? String(editingAccount.price)
+          : ''
+      );
+      const existingInstallment = getInstallmentConfig(editingAccount);
+      if (existingInstallment && existingInstallment.enabled) {
+        setAdminInstallment({
+          enabled: true,
+          downPaymentType: existingInstallment.downPaymentType === 'vnd' ? 'vnd' : 'percent',
+          downPaymentValue: Number.isFinite(existingInstallment.downPaymentValue)
+            ? String(existingInstallment.downPaymentValue)
+            : '',
+          maxMonths: Number.isFinite(existingInstallment.maxMonths)
+            ? String(existingInstallment.maxMonths)
+            : '',
+          monthlyInterestRate: Number.isFinite(existingInstallment.monthlyInterestRate)
+            ? String(existingInstallment.monthlyInterestRate)
+            : '0',
+        });
+      } else {
+        setAdminInstallment(DEFAULT_INSTALLMENT_FORM);
+      }
+    } else {
+      setAdminBasePriceInput('');
+      setAdminDiscountedPriceInput('');
+      setAdminInstallment(DEFAULT_INSTALLMENT_FORM);
     }
   }, [showAccModal, editingAccount]);
 
@@ -196,6 +296,16 @@ const AdminScreen = ({
       return;
     }
 
+    const { activePrice, oldPrice: resolvedOldPrice } = resolveSalePriceDetails(
+      e.target.basePrice?.value ?? adminBasePriceInput,
+      e.target.discountedPrice?.value ?? adminDiscountedPriceInput
+    );
+    const installmentValidation = validateInstallmentConfig(adminInstallment, activePrice);
+    if (!installmentValidation.valid) {
+      showToast(installmentValidation.error, 'error');
+      return;
+    }
+
     if (isGlobalProcessing) return;
     setIsGlobalProcessing(true);
     setGlobalProgressText("Đang xử lý dữ liệu và hình ảnh...");
@@ -225,13 +335,23 @@ const AdminScreen = ({
         setGlobalProgressText("Đang tải lên Avatar Game...");
         resolvedAvatar = await uploadToImgBB(resolvedAvatar, 'accounts');
       }
-      const finalGameStr = JSON.stringify({
+      const gamePayload = {
         name: selectedGameName,
         avatar: resolvedAvatar,
         isFeatured,
         allowQuantity,
         maxQuantityPerOrder,
-      });
+      };
+      if (adminInstallment.enabled) {
+        gamePayload.installment = {
+          enabled: true,
+          downPaymentType: adminInstallment.downPaymentType === 'percent' ? 'percent' : 'vnd',
+          downPaymentValue: toFiniteNumber(adminInstallment.downPaymentValue),
+          maxMonths: toFiniteInteger(adminInstallment.maxMonths),
+          monthlyInterestRate: toFiniteNumber(adminInstallment.monthlyInterestRate),
+        };
+      }
+      const finalGameStr = JSON.stringify(gamePayload);
 
       const tagsString = e.target.tags.value;
       const validRentOptions = adminRentOptions.filter(opt => opt.time.trim() !== '' && opt.price !== '').map(opt => ({ time: opt.time, bonusTime: opt.bonusTime || '', price: parseInt(opt.price) }));
@@ -242,8 +362,8 @@ const AdminScreen = ({
         game: finalGameStr,
         title: e.target.title.value,
         tags: tagsString,
-        price: e.target.discountedPrice?.value ? parseInt(e.target.discountedPrice.value) : parseInt(e.target.basePrice.value),
-        oldPrice: e.target.discountedPrice?.value ? parseInt(e.target.basePrice.value) : null,
+        price: activePrice,
+        oldPrice: resolvedOldPrice,
         rentPricePerHour: e.target.discountedRentPrice?.value ? parseInt(e.target.discountedRentPrice.value) : (parseInt(e.target.baseRentPrice.value) || 0),
         oldRentPrice: e.target.discountedRentPrice?.value ? parseInt(e.target.baseRentPrice.value) : null,
         rentDiscountPercent: parseInt(e.target.rentDiscountPercent?.value) || 0,
@@ -761,7 +881,88 @@ const AdminScreen = ({
   }).length;
 
   const pendingDepositsCount = depositRequests.filter(d => d.type !== 'live_donate' && d.status === 'Chờ duyệt').length;
-  const activeRentReqsCount = rentRequests.filter(r => r.status === 'Chờ xử lý' || r.status === 'Đã giao acc').length;
+  const activeRentReqsCount = regularRentRequests.filter(r => r.status === 'Chờ xử lý' || r.status === 'Đã giao acc').length;
+  const pendingInstallmentsCount = installmentRequests.filter(r => r.status === 'Chờ xử lý').length;
+
+  const handleUpdateInstallmentStatus = async (reqRow, nextStatus) => {
+    if (!nextStatus || nextStatus === reqRow.status) return;
+    try {
+      const { data, error } = await supabase
+        .from('rent_requests')
+        .update({ status: nextStatus })
+        .eq('id', reqRow.id)
+        .select();
+
+      if (error || !data || data.length === 0) {
+        showToast('Lỗi cập nhật trạng thái đơn trả góp: ' + (error?.message || 'Không thể lưu thay đổi'), 'error');
+        return;
+      }
+
+      const updatedRow = data[0];
+      const normalizedUpdated = {
+        ...reqRow,
+        ...updatedRow,
+        accCode: updatedRow.accCode || updatedRow.acccode || reqRow.accCode || '',
+        userId: updatedRow.userId || updatedRow.userid || reqRow.userId || '',
+        info: getOrderInfo(updatedRow.info ?? reqRow.info),
+        status: updatedRow.status || nextStatus,
+      };
+
+      setRentRequests((prev) => {
+        const nextList = prev.map((item) => (String(item.id) === String(reqRow.id) ? normalizedUpdated : item));
+        try {
+          localStorage.setItem('shop_rent_db', JSON.stringify(nextList));
+        } catch {
+          /* ignore */
+        }
+        return nextList;
+      });
+      showToast(`Đã cập nhật trạng thái đơn #${reqRow.id} thành "${nextStatus}"!`, 'success');
+    } catch (err) {
+      showToast('Lỗi hệ thống khi cập nhật đơn trả góp: ' + (err?.message || 'Vui lòng thử lại'), 'error');
+    }
+  };
+
+  const handleDeleteInstallmentRequest = (reqRow) => {
+    setConfirmDialog({
+      title: 'Xoá đơn trả góp',
+      message: `Bạn có chắc chắn muốn xoá vĩnh viễn đơn trả góp #${reqRow.id} (${reqRow.user || ''})?`,
+      onConfirm: async () => {
+        try {
+          const { error } = await supabase
+            .from('rent_requests')
+            .delete()
+            .eq('id', reqRow.id);
+
+          if (error) {
+            showToast('Lỗi xoá đơn trả góp: ' + (error.message || 'Vui lòng thử lại'), 'error');
+            return;
+          }
+
+          setRentRequests((prev) => {
+            const nextList = prev.filter((item) => String(item.id) !== String(reqRow.id));
+            try {
+              localStorage.setItem('shop_rent_db', JSON.stringify(nextList));
+            } catch {
+              /* ignore */
+            }
+            return nextList;
+          });
+          showToast('Đã xoá đơn trả góp thành công!', 'success');
+        } catch (err) {
+          showToast('Có lỗi xảy ra khi xoá đơn trả góp: ' + (err?.message || 'Vui lòng thử lại'), 'error');
+        }
+      },
+    });
+  };
+
+  const getInstallmentStatusCls = (status) => {
+    if (status === 'Chờ xử lý') return 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]';
+    if (status === 'Đã duyệt' || status === 'Đang góp') return 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE]';
+    if (status === 'Hoàn tất') return 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]';
+    if (status === 'Từ chối') return 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]';
+    return 'bg-[#EEF1F5] text-[#4B5563] border-[#E2E6ED]';
+  };
 
   const adminNavGroups = [
     {
@@ -771,6 +972,7 @@ const AdminScreen = ({
         { id: 'messages', label: 'Hộp Thư', badge: totalUnreadAdmin },
         { id: 'deposits', label: 'Nạp Tiền', badge: pendingDepositsCount },
         { id: 'rentreqs', label: 'Thuê Nick', badge: activeRentReqsCount },
+        { id: 'installments', label: 'Trả Góp', badge: pendingInstallmentsCount },
       ],
     },
     {
@@ -1387,6 +1589,7 @@ const AdminScreen = ({
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {accountsDb.map(acc => {
                       const gInfo = getGameInfo(acc.game);
+                      const installmentCfg = isInstallmentAvailable(acc) ? getInstallmentConfig(acc) : null;
                       return (
                         <div key={acc.id} className="bg-white border border-[#E2E6ED] hover:border-[#CBD5E1] shadow-sm p-3.5 rounded-xl flex gap-3.5 items-center transition-[border-color] duration-150">
                           <img src={acc.coverImage} alt={acc.title} className="w-24 h-20 object-cover rounded-lg border border-[#E2E6ED] shrink-0 bg-[#F6F7F9]" />
@@ -1406,6 +1609,11 @@ const AdminScreen = ({
                               {gInfo.isFeatured && (
                                 <span className="text-[11px] bg-[#FEF6E6] text-[#8A4B00] px-1.5 py-0.5 rounded-md border border-[#FDE68A] font-semibold">
                                   Nổi bật
+                                </span>
+                              )}
+                              {installmentCfg && (
+                                <span className="text-[11px] tabular-nums bg-[#EFF6FF] text-[#0A58CA] px-1.5 py-0.5 rounded-md border border-[#BFDBFE] font-semibold">
+                                  Trả góp • Tối đa {installmentCfg.maxMonths}T
                                 </span>
                               )}
                             </div>
@@ -1740,7 +1948,7 @@ const AdminScreen = ({
                     <AlertCircle size={16} className="shrink-0 text-[#D9820B] mt-0.5 sm:mt-0" aria-hidden="true" />
                     <span>Hướng dẫn: Mở app điều khiển trên máy tính, nhập ID App &amp; Mật khẩu của khách để điều khiển máy khách và đăng nhập nick game.</span>
                   </div>
-                  {rentRequests.length === 0 ? (
+                  {regularRentRequests.length === 0 ? (
                     <div className={`${panelCls} text-center text-[#6B7280] p-10 text-sm`}>
                       Chưa có yêu cầu thuê nick nào.
                     </div>
@@ -1763,9 +1971,9 @@ const AdminScreen = ({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#EEF1F5]">
-                          {[...rentRequests].sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleRentsAdmin).map(r => {
+                          {[...regularRentRequests].sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleRentsAdmin).map(r => {
                             const accObj = accountsDb.find(a => a.code === r.accCode);
-                            const isStillRented = accObj?.rentedUntil && accObj.rentedUntil > Date.now() && rentRequests.find(req => req.accCode === r.accCode && req.status === 'Đã giao acc')?.id === r.id;
+                            const isStillRented = accObj?.rentedUntil && accObj.rentedUntil > Date.now() && regularRentRequests.find(req => req.accCode === r.accCode && req.status === 'Đã giao acc')?.id === r.id;
 
                             return (
                               <tr key={r.id} className="bg-white hover:bg-[#F6F7F9] transition-colors duration-150 align-top">
@@ -2108,6 +2316,194 @@ const AdminScreen = ({
                                         <Trash2 size={13} />
                                       </button>
                                     </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* TAB TRẢ GÓP */}
+              {adminTab === 'installments' && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#E2E6ED] shadow-sm px-4 py-3 rounded-xl text-xs sm:text-sm">
+                    <div className="flex items-center gap-2.5 text-[#4B5563]">
+                      <Calendar size={16} className="shrink-0 text-[#0A58CA]" aria-hidden="true" />
+                      <span>Quản lý đơn đăng ký mua trả góp tài khoản theo từng kỳ hạn.</span>
+                    </div>
+                    <div className="flex items-center gap-2 tabular-nums">
+                      <span className="text-xs px-2.5 py-1 rounded-md bg-[#F6F7F9] border border-[#E2E6ED] text-[#0D1117] font-semibold">
+                        Tổng: {installmentRequests.length} đơn
+                      </span>
+                      <span className="text-xs px-2.5 py-1 rounded-md bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold">
+                        Chờ xử lý: {pendingInstallmentsCount}
+                      </span>
+                    </div>
+                  </div>
+
+                  {installmentRequests.length === 0 ? (
+                    <div className={`${panelCls} text-center text-[#6B7280] p-10 text-sm`}>
+                      Chưa có đơn đăng ký mua trả góp nào.
+                    </div>
+                  ) : (
+                    <div className={`${panelCls} overflow-auto max-h-[620px] custom-scrollbar`}>
+                      <table className="w-full text-left text-xs sm:text-sm min-w-[960px] border-collapse">
+                        <thead className={tableHeaderCls}>
+                          <tr>
+                            <th className="p-3.5 font-semibold">Mã đơn &amp; Trạng thái</th>
+                            <th className="p-3.5 font-semibold">Khách hàng &amp; Liên hệ</th>
+                            <th className="p-3.5 font-semibold">Tài khoản</th>
+                            <th className="p-3.5 font-semibold">Chi tiết trả góp</th>
+                            <th className="p-3.5 font-semibold text-center">Hành động</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EEF1F5]">
+                          {[...installmentRequests].sort((a, b) => getRecordTime(b) - getRecordTime(a)).map((r) => {
+                            const info = getOrderInfo(r.info);
+                            const accPrice = Number(info.accPrice || 0);
+                            const downAmt = Number(info.downPaymentAmount || 0);
+                            const remainingAmt = Number(info.remainingAmount || 0);
+                            const months = Number(info.months || 1);
+                            const rate = Number(info.monthlyInterestRate || 0);
+                            const monthlyAmt = Number(info.monthlyPayment || 0);
+                            const totalPayable = Number(info.totalPayable || 0);
+                            const effectiveDownPct = info.downPaymentPercent !== undefined
+                              ? Number(info.downPaymentPercent)
+                              : (accPrice > 0
+                                ? Math.round((downAmt / accPrice) * 1000) / 10
+                                : Number(info.downPaymentValue || 0));
+
+                            return (
+                              <tr key={r.id} className="bg-white hover:bg-[#F6F7F9] transition-colors duration-150 align-top">
+                                <td className="p-3.5 w-[180px]">
+                                  <div className="space-y-1.5">
+                                    <p className="text-xs font-semibold text-[#0D1117] tabular-nums break-all">
+                                      #{r.id}
+                                    </p>
+                                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] text-[#0A58CA] text-[11px] tabular-nums font-medium">
+                                      <Clock size={11} aria-hidden="true" />
+                                      <span>{r.date}</span>
+                                    </div>
+                                    <div>
+                                      <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md border ${getInstallmentStatusCls(r.status)}`}>
+                                        {r.status}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td className="p-3.5 min-w-[200px]">
+                                  <div className="space-y-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const foundUser = usersDb.find((u) => u.id === r.userId);
+                                        if (foundUser) {
+                                          setEditingUser(foundUser);
+                                          setShowUserModal(true);
+                                        } else {
+                                          showToast('Không tìm thấy thông tin chi tiết khách hàng!');
+                                        }
+                                      }}
+                                      className="text-[#0D1117] font-semibold hover:underline text-left cursor-pointer"
+                                    >
+                                      {r.user}
+                                    </button>
+                                    {info.phone && (
+                                      <div className="text-xs tabular-nums text-[#4B5563] flex items-center gap-1.5">
+                                        <Phone size={11} className="text-[#6B7280] shrink-0" aria-hidden="true" />
+                                        <span className="font-medium text-[#0D1117]">{info.phone}</span>
+                                      </div>
+                                    )}
+                                    {info.contactChannel && (
+                                      <p className="text-xs text-[#4B5563] break-all">
+                                        Liên hệ: <span className="text-[#0A58CA] font-medium">{info.contactChannel}</span>
+                                      </p>
+                                    )}
+                                    {info.note && (
+                                      <p className="text-xs text-[#6B7280] bg-[#F6F7F9] border border-[#E2E6ED] rounded-lg px-2.5 py-1.5">
+                                        Ghi chú: <span className="text-[#0D1117]">{info.note}</span>
+                                      </p>
+                                    )}
+                                  </div>
+                                </td>
+
+                                <td className="p-3.5 min-w-[190px]">
+                                  <div className="space-y-1.5">
+                                    <span className="inline-block font-semibold text-[#0D1117] bg-[#F6F7F9] px-2 py-0.5 rounded-md border border-[#E2E6ED] tabular-nums">
+                                      #{r.accCode}
+                                    </span>
+                                    {info.accTitle && (
+                                      <p className="text-xs font-medium text-[#0D1117] line-clamp-2">
+                                        {info.accTitle}
+                                      </p>
+                                    )}
+                                    {accPrice > 0 && (
+                                      <p className="text-xs text-[#4B5563] tabular-nums">
+                                        Giá bán: <span className="font-semibold text-[#0D1117]">{formatVnd(accPrice)}</span>
+                                      </p>
+                                    )}
+                                  </div>
+                                </td>
+
+                                <td className="p-3.5 min-w-[260px]">
+                                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs tabular-nums">
+                                    <div>
+                                      <span className="text-[#6B7280] block text-[11px]">Trả trước</span>
+                                      <span className="font-semibold text-[#0D8A5E]">
+                                        {formatVnd(downAmt)}
+                                        {effectiveDownPct > 0 ? ` (${effectiveDownPct}%)` : ''}
+                                      </span>
+                                    </div>
+                                    <div>
+                                      <span className="text-[#6B7280] block text-[11px]">Còn lại</span>
+                                      <span className="font-semibold text-[#0D1117]">{formatVnd(remainingAmt)}</span>
+                                    </div>
+                                    <div>
+                                      <span className="text-[#6B7280] block text-[11px]">Kỳ hạn &amp; Lãi</span>
+                                      <span className="font-semibold text-[#0D1117]">
+                                        {months} tháng · {rate}%/tháng
+                                      </span>
+                                    </div>
+                                    <div>
+                                      <span className="text-[#6B7280] block text-[11px]">Góp/tháng</span>
+                                      <span className="font-bold text-[#0A58CA]">{formatVnd(monthlyAmt)}/tháng</span>
+                                    </div>
+                                    <div className="col-span-2 pt-1.5 border-t border-[#E2E6ED] flex items-center justify-between gap-2">
+                                      <span className="text-[#4B5563] font-medium">Tổng dự kiến</span>
+                                      <span className="font-bold text-[#0D1117]">{formatVnd(totalPayable)}</span>
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td className="p-3.5 w-[180px]">
+                                  <div className="flex flex-col gap-2">
+                                    <select
+                                      aria-label={`Trạng thái đơn trả góp ${r.id}`}
+                                      value={r.status}
+                                      onChange={(e) => handleUpdateInstallmentStatus(r, e.target.value)}
+                                      className="w-full min-h-[40px] px-2.5 input-light text-xs font-semibold cursor-pointer"
+                                    >
+                                      <option value="Chờ xử lý">Chờ xử lý</option>
+                                      <option value="Đã duyệt">Đã duyệt</option>
+                                      <option value="Đang góp">Đang góp</option>
+                                      <option value="Hoàn tất">Hoàn tất</option>
+                                      <option value="Từ chối">Từ chối</option>
+                                    </select>
+                                    <button
+                                      type="button"
+                                      aria-label={`Xóa đơn trả góp ${r.id}`}
+                                      onClick={() => handleDeleteInstallmentRequest(r)}
+                                      className="min-h-[40px] px-3 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer"
+                                    >
+                                      <Trash2 size={14} aria-hidden="true" />
+                                      <span>Xoá đơn</span>
+                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -3732,11 +4128,28 @@ const AdminScreen = ({
                   <div className="grid grid-cols-2 gap-3 bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED] h-fit">
                     <div>
                       <label htmlFor="acc-base-price" className="text-[11px] text-[#0D8A5E] font-semibold mb-1.5 flex items-center gap-1 whitespace-nowrap"><Wallet size={12} aria-hidden="true" /> Giá bán gốc</label>
-                      <input id="acc-base-price" name="basePrice" type="number" defaultValue={editingAccount ? (editingAccount.oldPrice || editingAccount.price) : ''} placeholder="500000" className={`${inputCls} text-[#0D8A5E] tabular-nums font-semibold`} required />
+                      <input
+                        id="acc-base-price"
+                        name="basePrice"
+                        type="number"
+                        value={adminBasePriceInput}
+                        onChange={(e) => setAdminBasePriceInput(e.target.value)}
+                        placeholder="500000"
+                        className={`${inputCls} text-[#0D8A5E] tabular-nums font-semibold`}
+                        required
+                      />
                     </div>
                     <div>
                       <label htmlFor="acc-disc-price" className="text-[11px] text-[#C81B3A] font-semibold mb-1.5 flex items-center gap-1 whitespace-nowrap"><Wallet size={12} aria-hidden="true" /> Giá bán giảm</label>
-                      <input id="acc-disc-price" name="discountedPrice" type="number" defaultValue={editingAccount?.oldPrice ? editingAccount.price : ''} placeholder="Giá giảm…" className={`${inputCls} text-[#C81B3A] tabular-nums font-semibold`} />
+                      <input
+                        id="acc-disc-price"
+                        name="discountedPrice"
+                        type="number"
+                        value={adminDiscountedPriceInput}
+                        onChange={(e) => setAdminDiscountedPriceInput(e.target.value)}
+                        placeholder="Giá giảm…"
+                        className={`${inputCls} text-[#C81B3A] tabular-nums font-semibold`}
+                      />
                     </div>
                     <div className="col-span-2 border-t border-[#E2E6ED] my-0.5" />
                     <div>
@@ -3795,6 +4208,227 @@ const AdminScreen = ({
                     </div>
                   </div>
                 </div>
+
+                {/* CẤU HÌNH MUA TRẢ GÓP */}
+                {(() => {
+                  const { activePrice: modalActivePrice } = resolveSalePriceDetails(
+                    adminBasePriceInput,
+                    adminDiscountedPriceInput
+                  );
+                  const installmentValidation = adminInstallment.enabled
+                    ? validateInstallmentConfig(adminInstallment, modalActivePrice)
+                    : { valid: true, error: null, resolvedDownPayment: 0 };
+
+                  const downValNum = toFiniteNumber(adminInstallment.downPaymentValue);
+                  const previewDownAmount =
+                    adminInstallment.enabled && modalActivePrice > 0 && Number.isFinite(downValNum) && downValNum >= 0
+                      ? resolveDownPaymentAmount(modalActivePrice, adminInstallment.downPaymentType, downValNum)
+                      : NaN;
+                  const previewRemainingAmount = Number.isFinite(previewDownAmount)
+                    ? Math.max(0, modalActivePrice - previewDownAmount)
+                    : NaN;
+
+                  const previewPlan =
+                    adminInstallment.enabled && installmentValidation.valid
+                      ? calculateInstallmentPlan(
+                          {
+                            price: modalActivePrice,
+                            installment: {
+                              enabled: true,
+                              downPaymentType: adminInstallment.downPaymentType === 'percent' ? 'percent' : 'vnd',
+                              downPaymentValue: downValNum,
+                              maxMonths: toFiniteInteger(adminInstallment.maxMonths),
+                              monthlyInterestRate: toFiniteNumber(adminInstallment.monthlyInterestRate),
+                            },
+                          },
+                          toFiniteInteger(adminInstallment.maxMonths)
+                        )
+                      : null;
+
+                  return (
+                    <div className="md:col-span-2 bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED] space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="text-sm font-semibold text-[#0D1117] flex items-center gap-2">
+                          <Calendar size={15} className="text-[#0A58CA]" aria-hidden="true" />
+                          <span>Cấu hình mua trả góp</span>
+                        </h4>
+                        {modalActivePrice > 0 && (
+                          <span className="text-xs text-[#4B5563] tabular-nums">
+                            Giá áp dụng: <strong className="text-[#0D1117]">{formatVnd(modalActivePrice)}</strong>
+                          </span>
+                        )}
+                      </div>
+
+                      <label
+                        htmlFor="acc-installment-enabled"
+                        className="flex items-center gap-3 min-h-[44px] px-3 py-2 bg-white border border-[#E2E6ED] rounded-xl cursor-pointer hover:border-[#0A58CA] transition-colors duration-150"
+                      >
+                        <input
+                          id="acc-installment-enabled"
+                          type="checkbox"
+                          checked={adminInstallment.enabled}
+                          onChange={(e) =>
+                            setAdminInstallment((prev) => ({ ...prev, enabled: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[#0A58CA] cursor-pointer"
+                        />
+                        <div className="flex flex-col">
+                          <span className="text-xs sm:text-sm font-semibold text-[#0D1117]">
+                            Cho phép mua trả góp
+                          </span>
+                          <span className="text-[11px] text-[#6B7280]">
+                            Hiển thị tùy chọn trả góp trên thẻ nick và trang chi tiết cho khách đăng ký
+                          </span>
+                        </div>
+                      </label>
+
+                      {adminInstallment.enabled && (
+                        <div className="space-y-3.5 pt-1">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+                            <div>
+                              <span className="text-xs text-[#4B5563] font-medium block mb-1.5">
+                                Đơn vị trả trước
+                              </span>
+                              <div className="grid grid-cols-2 gap-1.5 bg-white p-1 rounded-lg border border-[#E2E6ED]">
+                                <button
+                                  type="button"
+                                  data-testid="installment-unit-vnd"
+                                  onClick={() =>
+                                    setAdminInstallment((prev) => ({ ...prev, downPaymentType: 'vnd' }))
+                                  }
+                                  className={`min-h-[40px] px-3 rounded-md text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+                                    adminInstallment.downPaymentType === 'vnd'
+                                      ? 'bg-[#0A58CA] text-white'
+                                      : 'text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9]'
+                                  }`}
+                                >
+                                  VNĐ (Cố định)
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="installment-unit-percent"
+                                  onClick={() =>
+                                    setAdminInstallment((prev) => ({ ...prev, downPaymentType: 'percent' }))
+                                  }
+                                  className={`min-h-[40px] px-3 rounded-md text-xs font-semibold transition-colors duration-150 cursor-pointer ${
+                                    adminInstallment.downPaymentType === 'percent'
+                                      ? 'bg-[#0A58CA] text-white'
+                                      : 'text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9]'
+                                  }`}
+                                >
+                                  % Giá nick
+                                </button>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor="acc-installment-down"
+                                className="text-xs text-[#4B5563] font-medium block mb-1.5"
+                              >
+                                {adminInstallment.downPaymentType === 'percent'
+                                  ? 'Mức trả trước (%)'
+                                  : 'Mức trả trước (VNĐ)'}
+                              </label>
+                              <input
+                                id="acc-installment-down"
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={adminInstallment.downPaymentValue}
+                                onChange={(e) =>
+                                  setAdminInstallment((prev) => ({
+                                    ...prev,
+                                    downPaymentValue: e.target.value,
+                                  }))
+                                }
+                                placeholder={
+                                  adminInstallment.downPaymentType === 'percent' ? 'VD: 30' : 'VD: 5000000'
+                                }
+                                className={`${inputCls} !min-h-[40px] tabular-nums font-semibold`}
+                              />
+                              <p className="text-[11px] text-[#4B5563] tabular-nums mt-1.5">
+                                {modalActivePrice > 0 && Number.isFinite(previewDownAmount)
+                                  ? `Trả trước: ${formatVnd(previewDownAmount)} · Còn lại: ${formatVnd(previewRemainingAmount)}`
+                                  : 'Nhập giá bán nick và mức trả trước để xem số tiền quy đổi'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                              <label
+                                htmlFor="acc-installment-max-months"
+                                className="text-xs text-[#4B5563] font-medium block mb-1.5"
+                              >
+                                Số tháng góp tối đa
+                              </label>
+                              <input
+                                id="acc-installment-max-months"
+                                type="number"
+                                min="1"
+                                max="60"
+                                step="1"
+                                value={adminInstallment.maxMonths}
+                                onChange={(e) =>
+                                  setAdminInstallment((prev) => ({ ...prev, maxMonths: e.target.value }))
+                                }
+                                placeholder="VD: 6"
+                                className={`${inputCls} !min-h-[40px] tabular-nums font-semibold`}
+                              />
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor="acc-installment-rate"
+                                className="text-xs text-[#4B5563] font-medium block mb-1.5"
+                              >
+                                Lãi suất hàng tháng (%/tháng)
+                              </label>
+                              <input
+                                id="acc-installment-rate"
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="0.1"
+                                value={adminInstallment.monthlyInterestRate}
+                                onChange={(e) =>
+                                  setAdminInstallment((prev) => ({
+                                    ...prev,
+                                    monthlyInterestRate: e.target.value,
+                                  }))
+                                }
+                                placeholder="VD: 5 (0 = 0% lãi suất)"
+                                className={`${inputCls} !min-h-[40px] tabular-nums font-semibold`}
+                              />
+                            </div>
+                          </div>
+
+                          {!installmentValidation.valid ? (
+                            <div
+                              role="alert"
+                              className="bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg px-3 py-2 text-xs font-medium flex items-center gap-2"
+                            >
+                              <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
+                              <span>{installmentValidation.error}</span>
+                            </div>
+                          ) : (
+                            previewPlan?.valid && (
+                              <div className="bg-[#EFF6FF] border border-[#BFDBFE] text-[#0A58CA] rounded-lg px-3 py-2 text-xs font-semibold tabular-nums flex flex-wrap items-center justify-between gap-2">
+                                <span>
+                                  Ví dụ góp {previewPlan.months} tháng: {formatVnd(previewPlan.monthlyPayment)}/tháng
+                                </span>
+                                <span className="text-[#4B5563] font-medium">
+                                  Tổng dự kiến: {formatVnd(previewPlan.totalPayable)}
+                                </span>
+                              </div>
+                            )
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="md:col-span-2 bg-[#FEF2F2]/60 p-4 rounded-xl border border-[#FECACA]">
                   <p className="text-xs font-semibold text-[#C81B3A] mb-3 flex items-center gap-1.5"><Key size={14} aria-hidden="true" /> Tài khoản &amp; mật khẩu Game (Bảo mật)</p>

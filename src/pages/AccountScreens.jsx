@@ -4,7 +4,7 @@ import {
   Clock, Flame, History, Target, Gift, QrCode, Copy, Check, AlertCircle,
   RefreshCw, ChevronDown, ChevronUp, Ticket, MessageCircle, Send,
   Eye, EyeOff, ArrowLeftRight, RotateCcw, Swords, CreditCard, Landmark, Crown,
-  Camera, Trash2, Lock
+  Camera, Trash2, Lock, Calendar
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import {
@@ -15,6 +15,7 @@ import {
   compressImageFile,
   uploadToImgBB
 } from '../utils/shopHelpers';
+import { formatVnd } from '../utils/installmentHelpers';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
 
@@ -42,7 +43,8 @@ export const SecurityScreen = ({
   currentUser, setCurrentView, showToast, setCurrentUser, setUsersDb, usersDb,
   setProfileTab, profileTab, calculateTotalRecharged, verifyCooldown, handleSendVerification,
   showOldPass, setShowOldPass, showNewPass, setShowNewPass, showConfirmPass, setShowConfirmPass,
-  messagesDb, setMessagesDb, messagesEndRef, unreadCount, sendAdminAlert, setConfirmDialog, renderNavbar
+  messagesDb, setMessagesDb, messagesEndRef, unreadCount, sendAdminAlert, setConfirmDialog, renderNavbar,
+  setRentRequests
 }) => {
   const avatarInputRef = useRef(null);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
@@ -637,6 +639,8 @@ export const SecurityScreen = ({
                       await supabase.auth.signOut();
                       localStorage.removeItem('shop_cached_user');
                       localStorage.removeItem('shop_user_id');
+                      localStorage.removeItem('shop_rent_db');
+                      setRentRequests?.([]);
                       setCurrentUser(null);
                       setCurrentView('dashboard');
                       showToast('Đã đăng xuất an toàn!');
@@ -1914,7 +1918,7 @@ export const NaptienScreen = ({
 
 export const LichsuScreen = ({
   renderNavbar, renderFooter, currentUser, transactionsDb, boostingRequests,
-  depositRequests, historyTab, setHistoryTab, visibleHistoryCount, setVisibleHistoryCount,
+  depositRequests, rentRequests = [], historyTab, setHistoryTab, visibleHistoryCount, setVisibleHistoryCount,
   expandedTx, setExpandedTx, copyToClipboard, copiedText, handleCancelDepositClient
 }) => {
   const myTransactions = transactionsDb.filter(t => t.user === currentUser?.name);
@@ -1922,6 +1926,9 @@ export const LichsuScreen = ({
   const historyBuy = myTransactions.filter(t => t.type === 'buy_acc' && !t.action.includes('Cày thuê') && !t.action.includes('cày thuê'));
   const historyBossGame = myTransactions.filter(t => t.type === 'boss_game_topup');
   const historyRent = myTransactions.filter(t => t.type?.includes('rent') || t.type?.includes('fund') || t.type === 'deposit_refund' || t.action?.toLowerCase().includes('thuê nick') || t.action?.toLowerCase().includes('quy đổi') || t.action?.toLowerCase().includes('hoàn cọc'));
+  const historyInstallment = (rentRequests || []).filter(
+    r => r.info?.orderType === 'installment' && (!currentUser?.id || r.userId === currentUser.id)
+  );
   const historySpin = myTransactions.filter(t => t.type === 'spin_win' && t.amount !== 0 && !t.isSpinCost);
   const historyBoost = boostingRequests.filter(r => r.user === currentUser?.name);
   const historyDeposit = depositRequests.filter(d => d.userId === currentUser?.id && d.type !== 'live_donate');
@@ -1931,6 +1938,7 @@ export const LichsuScreen = ({
     { id: 'buy', name: 'Mua Acc', icon: <Gamepad2 size={14} aria-hidden="true" />, data: historyBuy },
     { id: 'bossgame', name: 'Nạp Game Boss', icon: <Swords size={14} aria-hidden="true" />, data: historyBossGame },
     { id: 'rent', name: 'Thuê Acc', icon: <Clock size={14} aria-hidden="true" />, data: historyRent },
+    { id: 'installment', name: 'Trả Góp', icon: <Calendar size={14} aria-hidden="true" />, data: historyInstallment },
     { id: 'spin', name: 'Vòng Quay', icon: <Gift size={14} aria-hidden="true" />, data: historySpin },
     { id: 'boost', name: 'Cày Thuê', icon: <Target size={14} aria-hidden="true" />, data: historyBoost },
     { id: 'deposit', name: 'Nạp Tiền', icon: <Wallet size={14} aria-hidden="true" />, data: historyDeposit },
@@ -1953,7 +1961,7 @@ export const LichsuScreen = ({
               Lịch sử giao dịch
             </h1>
             <p className="text-sm text-[#4B5563] mt-1">
-              Theo dõi đơn mua nick, nạp game, thuê acc, vòng quay, cày thuê, nạp tiền và chuyển khoản.
+              Theo dõi đơn mua nick, trả góp, nạp game, thuê acc, vòng quay, cày thuê, nạp tiền và chuyển khoản.
             </p>
           </div>
           <span className="px-3.5 py-1.5 rounded-full bg-[#FFFFFF] border border-[#E2E6ED] tabular-nums text-xs text-[#4B5563] shrink-0 shadow-[0_1px_2px_rgba(13,17,23,0.04)] self-start sm:self-auto">
@@ -2247,6 +2255,60 @@ export const LichsuScreen = ({
                           )}
                         </div>
                       )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* 2B. TRẢ GÓP */}
+              {historyTab === 'installment' && visibleData.map(req => {
+                const info = req.info || {};
+                const status = req.status || 'Chờ xử lý';
+                const isDone = status === 'Hoàn tất';
+                const isActive = status === 'Đã duyệt' || status === 'Đang góp';
+                const isRejected = status === 'Từ chối';
+                const statusClass = isDone
+                  ? 'bg-[#EAF8F2] text-[#065F46]'
+                  : isActive
+                    ? 'bg-[#EFF6FF] text-[#0A58CA]'
+                    : isRejected
+                      ? 'bg-[#FEF2F2] text-[#C81B3A]'
+                      : 'bg-[#FEF6E6] text-[#8A4B00]';
+                const dotClass = isDone
+                  ? 'bg-[#0D8A5E]'
+                  : isActive
+                    ? 'bg-[#0A58CA]'
+                    : isRejected
+                      ? 'bg-[#C81B3A]'
+                      : 'bg-[#D9820B]';
+
+                return (
+                  <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="tabular-nums text-xs font-semibold px-2 py-0.5 rounded-full bg-[#EEF1F5] text-[#0D1117] border border-[#E2E6ED] shrink-0">
+                          #{req.accCode || '—'}
+                        </span>
+                        <p className="text-sm font-semibold text-[#0D1117] break-words">
+                          {info.accTitle || `Tài khoản #${req.accCode}`}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-[#4B5563] tabular-nums">
+                        <span>Kỳ hạn: <strong className="text-[#0D1117]">{info.months || 1} tháng</strong></span>
+                        <span>Trả trước: <strong className="text-[#0D1117]">{formatVnd(info.downPaymentAmount || 0)}</strong></span>
+                        <span>Góp mỗi tháng: <strong className="text-[#0A58CA] dark:text-[#60A5FA]">{formatVnd(info.monthlyPayment || 0)}/tháng</strong></span>
+                        <span>Tổng dự kiến: <strong className="text-[#0D1117]">{formatVnd(info.totalPayable || 0)}</strong></span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-[#6B7280] tabular-nums">
+                        {info.phone && <span>SĐT: <span className="text-[#4B5563] font-medium">{info.phone}</span></span>}
+                        <span>{req.date}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
+                      <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${statusClass}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
+                        <span>{status}</span>
+                      </span>
                     </div>
                   </div>
                 );
