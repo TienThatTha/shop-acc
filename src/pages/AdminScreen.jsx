@@ -1,11 +1,11 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   User, Lock, Phone, Mail, ShieldCheck, CheckCircle2, Key, Wallet, Search,
   Gamepad2, X, Clock, Flame, Settings, Edit, Trash2, PlusCircle,
   Image as ImageIcon, History, Target, Gift, Save, Upload, Plus, Unlock,
-  QrCode, Copy, AlertCircle, RefreshCw, Sparkles, TrendingUp, Users, Ticket,
+  QrCode, Copy, AlertCircle, RefreshCw, Sparkles, Ticket,
   Settings2, MessageCircle, Send, Eye, EyeOff, RotateCcw, ArrowLeft, Loader2,
-  Zap, Shield, Link, Bell, Globe
+  Zap, Shield, Bell, Globe
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
@@ -15,6 +15,12 @@ import {
   formatDateTimeLocal, getRecordTime, getActiveStatus, enforceNumberInput
 } from '../utils/shopHelpers';
 import { IN_GAME_REWARD_CATALOG, isLegendaryShoes } from '../utils/wheelHelpers';
+import {
+  CUSTOM_GAME_OPTION,
+  buildGameOptions,
+  findGamePreset,
+  isPresetGameAvatar,
+} from '../utils/gamePresets';
 
 const AdminScreen = ({
   renderNavbar, currentUser, setCurrentUser, setCurrentView, showToast,
@@ -53,17 +59,79 @@ const AdminScreen = ({
   handleCheckBossPlayer, getGameInfo, copyToClipboard, sendDepositSuccessEmail,
   handleUndoTransaction, isProcessingActionRef
 }) => {
+  const [accGameSelection, setAccGameSelection] = useState('');
+  const [accCustomGameName, setAccCustomGameName] = useState('');
+
+  const accGameOptions = useMemo(
+    () => buildGameOptions(accountsDb, boostingDb, getGameInfo),
+    [accountsDb, boostingDb, getGameInfo]
+  );
+
+  const getGameInfoRef = useRef(getGameInfo);
+  getGameInfoRef.current = getGameInfo;
+  const accGameOptionsRef = useRef(accGameOptions);
+  accGameOptionsRef.current = accGameOptions;
+  const setAdminAccGameAvatarRef = useRef(setAdminAccGameAvatar);
+  setAdminAccGameAvatarRef.current = setAdminAccGameAvatar;
+
+  useEffect(() => {
+    if (!showAccModal) return;
+    if (editingAccount) {
+      const gInfo = getGameInfoRef.current(editingAccount.game);
+      const cleanName = String(gInfo?.name || '').trim();
+      const matched = accGameOptionsRef.current.find(
+        (opt) => opt.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (matched) {
+        setAccGameSelection(matched.name);
+        setAccCustomGameName('');
+        if (!gInfo?.avatar && matched.avatar) {
+          setAdminAccGameAvatarRef.current(matched.avatar);
+        }
+      } else if (cleanName) {
+        setAccGameSelection(CUSTOM_GAME_OPTION);
+        setAccCustomGameName(cleanName);
+      } else {
+        setAccGameSelection('');
+        setAccCustomGameName('');
+      }
+    } else {
+      setAccGameSelection('');
+      setAccCustomGameName('');
+    }
+  }, [showAccModal, editingAccount]);
+
+  const handleAccGameChange = (nextVal) => {
+    setAccGameSelection(nextVal);
+    if (nextVal === CUSTOM_GAME_OPTION) {
+      setAccCustomGameName('');
+      if (isPresetGameAvatar(adminAccGameAvatar)) {
+        setAdminAccGameAvatar(null);
+      }
+      return;
+    }
+    setAccCustomGameName('');
+    const matched = accGameOptions.find((opt) => opt.name === nextVal);
+    setAdminAccGameAvatar(matched?.avatar || findGamePreset(nextVal)?.avatar || null);
+  };
+
   if (currentUser?.role !== 'admin') {
     return (
-      <div className="min-h-screen bg-[#0B1120] flex flex-col items-center justify-center text-slate-300">
-        <AlertCircle size={60} className="text-rose-500 mb-4 animate-bounce" />
-        <h2 className="text-2xl font-bold text-white mb-6">Bạn không có quyền truy cập Panel Admin!</h2>
-        <button onClick={() => setCurrentView('dashboard')} className="bg-blue-600 hover:bg-blue-500 text-white px-8 py-3 rounded-xl font-bold transition-colors shadow-lg shadow-blue-600/20">
-          Quay Về Trang Chủ
-        </button>
+      <div className="min-h-screen bg-[#F6F7F9] flex flex-col items-center justify-center p-6 text-[#4B5563]">
+        <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow p-6 max-w-md w-full text-center space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-xl bg-[#FEF2F2] border border-[#FECACA] flex items-center justify-center text-[#C81B3A]">
+            <AlertCircle size={24} aria-hidden="true" />
+          </div>
+          <h2 className="text-lg font-semibold text-[#0D1117]">Bạn không có quyền truy cập Panel Admin</h2>
+          <p className="text-xs text-[#6B7280]">Vui lòng đăng nhập bằng tài khoản quản trị viên để sử dụng bảng điều khiển.</p>
+          <button type="button" onClick={() => setCurrentView('dashboard')} className="btn-royal-primary rounded-lg w-full text-sm cursor-pointer">
+            Quay về trang chủ
+          </button>
+        </div>
       </div>
     );
   }
+
   const handleFileUpload = async (e, isCover) => {
     const files = Array.from(e.target.files);
     if (!files.length) return;
@@ -79,16 +147,11 @@ const AdminScreen = ({
 
     try {
       if (isCover && files[0]) {
-        // Bắt đầu nén ảnh
         const compressedFile = await compressImageFile(files[0], options);
-
         const reader = new FileReader();
         reader.onloadend = () => setAdminCoverImage(reader.result);
-        // Đọc file đã nén thay vì file gốc
         reader.readAsDataURL(compressedFile);
-
       } else if (!isCover) {
-        // Xử lý nén cho danh sách ảnh phụ
         for (const file of files) {
           const compressedFile = await compressImageFile(file, options);
           const reader = new FileReader();
@@ -122,6 +185,17 @@ const AdminScreen = ({
   const handleSaveAccount = async (e) => {
     e.preventDefault();
 
+    const selectedGameName = (
+      accGameSelection === CUSTOM_GAME_OPTION
+        ? accCustomGameName
+        : (accGameSelection || e.target.game?.value || '')
+    ).trim();
+
+    if (!selectedGameName) {
+      showToast('Vui lòng chọn hoặc nhập tên game!', 'error');
+      return;
+    }
+
     if (isGlobalProcessing) return;
     setIsGlobalProcessing(true);
     setGlobalProgressText("Đang xử lý dữ liệu và hình ảnh...");
@@ -146,16 +220,21 @@ const AdminScreen = ({
       const isFeatured = e.target.isFeatured?.checked || false;
       const allowQuantity = e.target.allowQuantity?.checked || false;
       const maxQuantityPerOrder = parseInt(e.target.maxQuantityPerOrder?.value) || 0;
-      let finalGameStr = JSON.stringify({ name: e.target.game.value, avatar: adminAccGameAvatar || null, isFeatured, allowQuantity, maxQuantityPerOrder });
-      if (adminAccGameAvatar && adminAccGameAvatar.startsWith('data:image')) {
+      let resolvedAvatar = adminAccGameAvatar || findGamePreset(selectedGameName)?.avatar || null;
+      if (resolvedAvatar && resolvedAvatar.startsWith('data:image')) {
         setGlobalProgressText("Đang tải lên Avatar Game...");
-        const finalAvatar = await uploadToImgBB(adminAccGameAvatar, 'accounts');
-        finalGameStr = JSON.stringify({ name: e.target.game.value, avatar: finalAvatar, isFeatured, allowQuantity, maxQuantityPerOrder });
+        resolvedAvatar = await uploadToImgBB(resolvedAvatar, 'accounts');
       }
+      const finalGameStr = JSON.stringify({
+        name: selectedGameName,
+        avatar: resolvedAvatar,
+        isFeatured,
+        allowQuantity,
+        maxQuantityPerOrder,
+      });
 
       const tagsString = e.target.tags.value;
       const validRentOptions = adminRentOptions.filter(opt => opt.time.trim() !== '' && opt.price !== '').map(opt => ({ time: opt.time, bonusTime: opt.bonusTime || '', price: parseInt(opt.price) }));
-      // Tạo đối tượng dữ liệu. Lưu ý: BỎ trường 'id' đi để Supabase tự động sinh ID (UUID).
       const accData = {
         code: e.target.code.value,
         stock: e.target.stock?.value !== undefined ? parseInt(e.target.stock.value) : 1,
@@ -175,7 +254,7 @@ const AdminScreen = ({
         coverImage: finalCoverImage || 'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&q=80&w=600&h=300',
         detailImages: finalDetailImages,
         description: e.target.desc.value,
-        tagColor: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20',
+        tagColor: 'bg-white/[0.06] text-[#A1A1AA] border-white/[0.12]',
         accUsername: e.target.accUsername.value,
         accPassword: e.target.accPassword.value,
         accEmail: e.target.accEmail.value,
@@ -183,7 +262,6 @@ const AdminScreen = ({
       };
 
       if (editingAccount) {
-        // Gửi lệnh CẬP NHẬT lên Supabase
         const { data, error } = await supabase.from('accounts').update(accData).eq('id', editingAccount.id).select();
 
         if (error) {
@@ -195,7 +273,6 @@ const AdminScreen = ({
           setShowAccModal(false);
         }
       } else {
-        // Gửi lệnh THÊM MỚI lên Supabase
         const newAccData = { ...accData, id: crypto.randomUUID() };
         const { data, error } = await supabase.from('accounts').insert([newAccData]).select();
 
@@ -250,6 +327,7 @@ const AdminScreen = ({
       setIsGlobalProcessing(false);
     }
   };
+
   const handleSaveBoosting = async (e) => {
     e.preventDefault();
 
@@ -289,25 +367,21 @@ const AdminScreen = ({
 
       const type = e.target.boostType.value;
       let validOptions = [];
-      // Hàm parse giá thông minh: hiểu '300k/200 điểm', '25k/100', '1500', '300000/200'
       const parseSmartPrice = (priceStr) => {
         if (!priceStr) return 0;
         const str = priceStr.trim().toLowerCase();
-        // Format: "300k/200 điểm" hoặc "300k/200" → 300000/200 = 1500
         const kMatch = str.match(/^(\d+)k\s*\/\s*(\d+)/);
         if (kMatch) {
           const total = parseInt(kMatch[1]) * 1000;
           const pts = parseInt(kMatch[2]);
           return pts > 0 ? Math.round(total / pts) : 0;
         }
-        // Format: "300000/200" → 1500
         const divMatch = str.match(/^(\d+)\s*\/\s*(\d+)/);
         if (divMatch) {
           const total = parseInt(divMatch[1]);
           const pts = parseInt(divMatch[2]);
           return pts > 0 ? Math.round(total / pts) : 0;
         }
-        // Số thuần: "1500" → 1500
         return parseInt(str) || 0;
       };
       if (adminConfigType === 'points_cumulative') {
@@ -369,10 +443,10 @@ const AdminScreen = ({
       setGlobalProgressText('');
     }
   };
+
   const handleBoostingImageUpload = async (e) => {
     const files = Array.from(e.target.files);
     if (files.length > 0) {
-      // Tối ưu hóa: Nén ảnh chất lượng cao (WebP, 1440px, Tối đa 0.35MB)
       const options = {
         maxSizeMB: 0.35,
         maxWidthOrHeight: 1440,
@@ -402,6 +476,7 @@ const AdminScreen = ({
       }
     }
   };
+
   const handleGameAvatarUpload = async (e) => {
     const file = e.target.files[0];
     if (file) {
@@ -425,10 +500,10 @@ const AdminScreen = ({
       }
     }
   };
+
   const handleWheelImageUpload = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      // Tối ưu hóa: Nén ảnh chất lượng cao (WebP, 1440px, Tối đa 0.35MB)
       const options = {
         maxSizeMB: 0.35,
         maxWidthOrHeight: 1440,
@@ -486,13 +561,11 @@ const AdminScreen = ({
         quantity: parseInt(e.target.quantity.value) || 0,
         color: e.target.color.value || '#f43f5e',
         image: finalImage,
-        wheel_type: adminWheelType, // Phân biệt tiền hay lượt
+        wheel_type: adminWheelType,
         notify_on_win: isNotifyChecked
       };
-      // Lưu cấu hình fallback ngay để đảm bảo dù db có hay chưa có cột thì app vẫn hoạt động 100%
       saveWheelNotifyFallback(wheelData.id, isNotifyChecked);
 
-      // Đẩy lên Supabase
       let queryError = null;
       if (editingWheel) {
         const { error } = await supabase.from('wheel_items').update(wheelData).eq('id', editingWheel.id);
@@ -502,7 +575,6 @@ const AdminScreen = ({
         queryError = error;
       }
 
-      // Tự động bỏ qua lỗi nếu database Supabase chưa kịp chạy lệnh thêm cột notify_on_win
       if (queryError && queryError.message && (queryError.message.includes('notify_on_win') || queryError.code === '42703')) {
         const safeWheelData = { ...wheelData };
         delete safeWheelData.notify_on_win;
@@ -521,15 +593,14 @@ const AdminScreen = ({
         return;
       }
 
-      // Cập nhật màn hình
       if (adminWheelType === 'money') {
-        const nextList = editingWheel 
+        const nextList = editingWheel
           ? wheelItemsMoneyDb.map(w => w.id === editingWheel.id ? wheelData : w)
           : [...wheelItemsMoneyDb, wheelData];
         setWheelItemsMoneyDb(nextList);
         try { localStorage.setItem('shop_wheel_money', JSON.stringify(nextList)); } catch { /* ignore */ }
       } else {
-        const nextList = editingWheel 
+        const nextList = editingWheel
           ? wheelItemsSpinDb.map(w => w.id === editingWheel.id ? wheelData : w)
           : [...wheelItemsSpinDb, wheelData];
         setWheelItemsSpinDb(nextList);
@@ -567,7 +638,7 @@ const AdminScreen = ({
         }
         console.warn("Lỗi update notify_on_win:", error);
       }
-      showToast(nextVal ? `🔔 Đã bật thông báo Discord cho "${item.name}"!` : `🔕 Đã tắt thông báo Discord cho "${item.name}"!`, "success");
+      showToast(nextVal ? `Đã bật thông báo Discord cho "${item.name}"!` : `Đã tắt thông báo Discord cho "${item.name}"!`, "success");
     } catch {
       showToast(nextVal ? `Đã bật thông báo cho "${item.name}"!` : `Đã tắt thông báo cho "${item.name}"!`, "info");
     }
@@ -580,8 +651,8 @@ const AdminScreen = ({
       code: e.target.code.value.trim().toUpperCase(),
       percent: parseInt(e.target.percent.value) || 0,
       bonusSpins: parseInt(e.target.bonusSpins.value) || 0,
-      usageLimit: parseInt(e.target.usageLimit.value) || 0, // <--- Hút số tổng lượt
-      userLimit: parseInt(e.target.userLimit.value) || 1,   // <--- Hút số lượt/khách
+      usageLimit: parseInt(e.target.usageLimit.value) || 0,
+      userLimit: parseInt(e.target.userLimit.value) || 1,
       isActive: e.target.isActive.value === 'true'
     };
 
@@ -592,7 +663,6 @@ const AdminScreen = ({
 
     try {
       if (editingVoucher) {
-        // Cập nhật trên Supabase
         const { data, error } = await supabase.from('vouchers').update(voucherData).eq('id', editingVoucher.id).select();
         if (error) {
           showToast("Lỗi sửa: " + error.message, 'error');
@@ -603,7 +673,6 @@ const AdminScreen = ({
         setVouchersDb(vouchersDb.map(v => v.id === editingVoucher.id ? data[0] : v));
         showToast("Sửa mã khuyến mãi thành công!");
       } else {
-        // Thêm mới trên Supabase (Để ID tự tăng hoặc dùng Date.now nếu cột ID không tự tăng)
         const { data, error } = await supabase.from('vouchers').insert([{ ...voucherData, id: Date.now() }]).select();
         if (error) {
           showToast("Lỗi tạo: " + error.message, 'error');
@@ -627,13 +696,12 @@ const AdminScreen = ({
     const newMsg = {
       id: `MSG${Date.now()}`,
       senderId: currentUser?.id,
-      receiverId: activeChatUser.id, // Gửi về đúng khách đang chat
+      receiverId: activeChatUser.id,
       content: input,
       timestamp: Date.now(),
       isRead: false
     };
 
-    // Optimistic update để hiện ngay lên màn hình
     setMessagesDb(prev => {
       if (prev.find(m => m.id === newMsg.id)) return prev;
       return [...prev, newMsg];
@@ -667,8 +735,6 @@ const AdminScreen = ({
 
   const currentAdminWheelDb = adminWheelType === 'money' ? wheelItemsMoneyDb : wheelItemsSpinDb;
 
-
-  // Lọc danh sách những người đã gửi tin nhắn ĐẾN Admin, HOẶC Admin đã gửi cho họ
   const usersWithMessagesIds = [...new Set(messagesDb.filter(m => {
     const otherId = m.senderId === currentUser?.id ? m.receiverId : m.senderId;
     const clearedTime = parseInt(localStorage.getItem(`admin_cleared_chat_${otherId}`) || '0');
@@ -676,12 +742,10 @@ const AdminScreen = ({
   }).map(m => m.senderId === currentUser?.id ? m.receiverId : m.senderId))];
   const chatUsersList = usersDb.filter(u => usersWithMessagesIds.includes(u.id) && u.role !== 'admin' && u.id !== currentUser?.id);
 
-  // Tự động tìm kiếm toàn bộ khách hàng nếu Admin gõ vào ô tìm kiếm
   const displayChatUsers = adminMessageSearch.trim() !== ''
     ? usersDb.filter(u => u.role !== 'admin' && u.id !== currentUser?.id && (u.name.toLowerCase().includes(adminMessageSearch.toLowerCase()) || u.phone.includes(adminMessageSearch)))
     : chatUsersList;
 
-  // Lọc nội dung chat giữa Admin và Khách đang chọn
   const activeMessages = activeChatUser ? messagesDb.filter(m => {
     if (!((m.senderId === activeChatUser.id && m.receiverId === currentUser?.id) || (m.senderId === currentUser?.id && m.receiverId === activeChatUser.id))) return false;
     const clearedTime = parseInt(localStorage.getItem(`admin_cleared_chat_${activeChatUser.id}`) || '0');
@@ -696,275 +760,322 @@ const AdminScreen = ({
     return m.timestamp > clearedTime;
   }).length;
 
+  const pendingDepositsCount = depositRequests.filter(d => d.type !== 'live_donate' && d.status === 'Chờ duyệt').length;
+  const activeRentReqsCount = rentRequests.filter(r => r.status === 'Chờ xử lý' || r.status === 'Đã giao acc').length;
+
+  const adminNavGroups = [
+    {
+      title: 'Vận hành',
+      items: [
+        { id: 'users', label: 'Người Dùng' },
+        { id: 'messages', label: 'Hộp Thư', badge: totalUnreadAdmin },
+        { id: 'deposits', label: 'Nạp Tiền', badge: pendingDepositsCount },
+        { id: 'rentreqs', label: 'Thuê Nick', badge: activeRentReqsCount },
+      ],
+    },
+    {
+      title: 'Sản phẩm & Dịch vụ',
+      items: [
+        { id: 'accs', label: 'Kho Nick' },
+        { id: 'boosting', label: 'Cày Thuê' },
+      ],
+    },
+    {
+      title: 'Sự kiện & Game',
+      items: [
+        { id: 'wheel', label: 'Vòng Quay' },
+        { id: 'wizard', label: 'Lật Thẻ Phù Thủy' },
+        { id: 'mtc', label: 'Mộng Thiên Cửu' },
+      ],
+    },
+  ];
+  const adminAllTabs = adminNavGroups.flatMap(g => g.items);
+  const activeAdminTab = adminAllTabs.find(t => t.id === adminTab);
+
+  const inputCls = 'w-full h-9 px-3 input-light text-sm';
+  const textareaCls = 'w-full px-3 py-2 input-light text-sm';
+  const panelCls = 'bg-white border border-[#E2E6ED] rounded-xl overflow-hidden shadow-sm';
+  const tableHeaderCls = 'sticky top-0 z-10 bg-[#F6F7F9] border-b border-[#E2E6ED] text-xs font-semibold text-[#4B5563]';
+  const modalBackdropCls = 'fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-[#0D1117]/60';
+  const modalShellCls = 'bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain flex flex-col overflow-hidden';
+  const modalHeaderCls = 'bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex justify-between items-center gap-3 shrink-0';
+  const modalCloseBtnCls = 'p-1.5 rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 cursor-pointer';
+  const emeraldBtnCls = 'btn-mint-success rounded-lg !min-h-[40px] cursor-pointer';
+
+  const getNavBadgeCls = (tabId) => {
+    if (tabId === 'messages') return 'bg-[#FEF2F2] text-[#C81B3A]';
+    if (tabId === 'deposits') return 'bg-[#FEF6E6] text-[#8A4B00]';
+    return 'bg-[#EFF6FF] text-[#0A58CA]';
+  };
+
   return (
-    <div className="min-h-screen bg-[#0B1120] text-slate-200 font-sans pb-24 md:pb-20">
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans">
       {renderNavbar()}
-      <main className="w-full max-w-[1500px] mx-auto px-4 lg:pr-28 pt-6 space-y-6">
-        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 pb-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-2xl font-black text-white flex items-center gap-2 whitespace-nowrap"><Settings className="text-rose-500" /> PANEL ADMIN</h2>
-            <button
-              type="button"
-              onClick={() => handleSaveMtcGameConfig(
-                { ...mtcGameConfig, status: isMtcGameOpen ? 'hidden' : 'public' },
-                isMtcGameOpen ? 'Đã ẨN cổng Mộng Thiên Cửu H5 khỏi khách thường!' : 'Đã HIỆN CÔNG KHAI cổng Mộng Thiên Cửu H5!'
-              )}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 border transition-all cursor-pointer ${isMtcGameOpen ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25' : 'bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25'}`}
-              title="Bấm để Ẩn / Hiện nhanh menu Mộng Thiên Cửu H5 ngoài trang chủ"
-            >
-              {isMtcGameOpen ? <Eye size={14} /> : <EyeOff size={14} />}
-              <span>🐉 Mộng Thiên Cửu: {isMtcGameOpen ? 'Đang Hiện (Bấm Ẩn)' : 'Đang Ẩn (Bấm Hiện)'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSaveMtcGameConfig(
-                { ...mtcGameConfig, webPlayStatus: isMtcWebPlayPublic ? 'hidden' : 'public' },
-                isMtcWebPlayPublic ? 'Đã ẨN nút Chơi Trên Web (chỉ nội bộ Admin dùng)!' : 'Đã HIỆN CÔNG KHAI nút Chơi Trên Web cho mọi người!'
-              )}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 border transition-all cursor-pointer ${isMtcWebPlayPublic ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25' : 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'}`}
-              title="Bấm để Ẩn / Hiện chế độ Chơi Trên Web (/play/) cho khách"
-            >
-              {isMtcWebPlayPublic ? <Globe size={14} /> : <Lock size={14} />}
-              <span>🌐 Chơi Web MTC: {isMtcWebPlayPublic ? 'Đang Mở (Bấm Ẩn Nội Bộ)' : 'Đang Ẩn Nội Bộ (Bấm Mở)'}</span>
-            </button>
-          </div>
-          <div className="flex bg-[#151D2F] p-1 md:p-1.5 rounded-xl border border-slate-800 whitespace-nowrap shadow-lg overflow-x-auto scrollbar-hide w-full">
-            {['users', 'messages', 'accs', 'deposits', 'rentreqs', 'boosting', 'wheel', 'wizard', 'mtc'].map(tab => {
-              const labels = { users: 'Người Dùng', messages: 'Hộp Thư', accs: 'Kho Nick', deposits: 'Nạp Tiền', rentreqs: 'Thuê Nick', boosting: 'Cày Thuê', wheel: 'Vòng Quay', wizard: '🃏 Lật Thẻ Phù Thủy', mtc: '🐉 Mộng Thiên Cửu' };
-              const isHiddenOnMobile = tab === 'accs';
-              return <button key={tab} onClick={() => setAdminTab(tab)} className={`flex-1 text-center px-1.5 md:px-4 py-1.5 md:py-2 text-[11px] md:text-sm font-bold rounded-lg transition-all relative ${isHiddenOnMobile ? 'hidden md:inline-block' : ''} ${adminTab === tab ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}>
-                {labels[tab]}
-                {tab === 'messages' && totalUnreadAdmin > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full animate-pulse">{totalUnreadAdmin}</span>}
-              </button>
-            })}
-          </div>
-        </div>
 
-        <div className="bg-[#151D2F] border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
-          {/* TAB NGƯỜI DÙNG */}
-          {adminTab === 'users' && (
-            <div className="p-4">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-                <div className="bg-[#0B1120] p-4 rounded-xl border border-slate-700 flex items-center gap-4">
-                  <div className="w-12 h-12 bg-blue-500/20 rounded-full flex items-center justify-center text-blue-500"><Users size={24} /></div>
-                  <div><p className="text-xs text-slate-400 font-bold uppercase">Tổng Khách Hàng</p><p className="text-2xl font-black text-white">{usersDb.length}</p></div>
-                </div>
-                <div className="bg-[#0B1120] p-4 rounded-xl border border-slate-700 flex items-center gap-4">
-                  <div className="w-12 h-12 bg-indigo-500/20 rounded-full flex items-center justify-center text-indigo-500"><History size={24} /></div>
-                  <div><p className="text-xs text-slate-400 font-bold uppercase">Tổng Giao Dịch</p><p className="text-2xl font-black text-white">{transactionsDb.length}</p></div>
-                </div>
-                <div className="bg-[#0B1120] p-4 rounded-xl border border-slate-700 flex items-center gap-4">
-                  <div className="w-12 h-12 bg-emerald-500/20 rounded-full flex items-center justify-center text-emerald-500"><TrendingUp size={24} /></div>
-                  <div>
-                    <p className="text-xs text-slate-400 font-bold uppercase">Tổng Doanh Thu</p>
-
-                    <p className="text-2xl font-black text-emerald-400">
-                      {new Intl.NumberFormat('vi-VN').format(totalRevenue)}đ
-                    </p>
-                  </div>
-                </div>
-                <div className="bg-[#0B1120] p-4 rounded-xl border border-slate-700 flex items-center gap-4">
-                  <div className="w-12 h-12 bg-rose-500/20 rounded-full flex items-center justify-center text-rose-500"><Eye size={24} /></div>
-                  <div>
-                    <p className="text-xs text-slate-400 font-bold uppercase">Lượt Truy Cập</p>
-                    <p className="text-2xl font-black text-white">{visitorCount}</p>
-                  </div>
+      <div className="min-h-[calc(100vh-64px)] bg-[#F6F7F9] text-[#0D1117] flex flex-col lg:flex-row w-full">
+        {/* SIDEBAR DESKTOP — EDGE-TO-EDGE */}
+        <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 bg-white border-r border-[#E2E6ED]">
+          <div className="h-14 px-4 border-b border-[#E2E6ED] flex items-center text-sm font-semibold text-[#0D1117]">
+            Quản trị hệ thống
+          </div>
+          <nav aria-label="Điều hướng quản trị" className="p-2.5 space-y-1 flex-1">
+            {adminNavGroups.map((group, groupIdx) => (
+              <div key={group.title} className={groupIdx > 0 ? 'pt-2' : ''}>
+                <p className="text-[11px] font-semibold text-[#6B7280] px-2.5 pt-3 pb-1 uppercase tracking-wider">
+                  {group.title}
+                </p>
+                <div className="space-y-0.5">
+                  {group.items.map(tab => {
+                    const isActive = adminTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setAdminTab(tab.id)}
+                        className={`w-full h-9 px-2.5 rounded-r-lg text-[13px] flex items-center justify-between text-left transition-[background-color,color,border-color] duration-150 cursor-pointer ${
+                          isActive
+                            ? 'bg-[#EFF6FF] text-[#0A58CA] border-l-[3px] border-[#0A58CA] font-semibold'
+                            : 'text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-l-[3px] border-transparent font-medium'
+                        }`}
+                      >
+                        <span className="truncate">{tab.label}</span>
+                        {tab.badge > 0 && (
+                          <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md font-semibold ${getNavBadgeCls(tab.id)}`}>
+                            {tab.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
+            ))}
+          </nav>
+        </aside>
 
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex relative max-w-md flex-1 min-w-[260px]">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
-                  <input type="text" value={adminSearchUser} onChange={(e) => { setAdminSearchUser(e.target.value); setVisibleUsersCount(10); }} placeholder="Tìm theo tên, SĐT hoặc Email..." className="w-full pl-10 pr-4 py-2 bg-[#0B1120] border border-slate-700 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500" />
-                </div>
-                <button
-                  onClick={() => {
-                    const id = prompt("Nhập Tên hoặc ID TikTok / User ID cần kiểm tra Stat & Thuộc tính:");
-                    if (id && id.trim()) {
-                      handleCheckBossPlayer(id.trim(), false).then(() => setShowBossStatModal(true));
-                    }
-                  }}
-                  className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs rounded-lg shadow-md flex items-center gap-1.5 border border-emerald-400/30 transition-all cursor-pointer"
-                  title="Kiểm tra toàn bộ Chỉ số (Stat), HP, Tấn công, DEF, Crit của bất kỳ người chơi nào"
-                >
-                  <span>📊</span> Tra Cứu Stat Game
-                </button>
-              </div>
-
-              <div
-                className="overflow-auto rounded-xl border border-slate-800 max-h-[500px] custom-scrollbar"
-                onScroll={(e) => {
-                  const { scrollTop, scrollHeight, clientHeight } = e.target;
-                  // Khi Admin cuộn chuột gần chạm đáy bảng, tự động cộng thêm 10 user nữa
-                  if (scrollTop + clientHeight >= scrollHeight - 20) {
-                    setVisibleUsersCount(prev => prev + 10);
-                  }
-                }}
+        {/* MOBILE TAB STRIP (< lg) */}
+        <nav
+          aria-label="Điều hướng quản trị"
+          className="lg:hidden bg-white border-b border-[#E2E6ED] px-3 py-2 flex flex-wrap gap-1 justify-start"
+        >
+          {adminAllTabs.map(tab => {
+            const isActive = adminTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setAdminTab(tab.id)}
+                className={`whitespace-nowrap py-1.5 px-2.5 text-xs transition-[background-color,border-color,color] duration-150 cursor-pointer flex items-center gap-1.5 shrink-0 border ${
+                  isActive
+                    ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] rounded-lg font-semibold'
+                    : 'bg-transparent border-transparent text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] rounded-lg font-medium'
+                }`}
               >
-                <table className="w-full text-left text-sm min-w-[700px]">
-                  <thead className="bg-[#0B1120] text-slate-400 uppercase text-xs">
-                    <tr><th className="p-4">Khách hàng</th><th className="p-4">Liên hệ</th><th className="p-4">Số dư</th><th className="p-4">Quỹ thuê</th><th className="p-4">Lượt quay</th><th className="p-4 text-center">Hành động</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {filteredUsersList.slice(0, visibleUsersCount).map(u => (
-                      <tr key={u.id} className="hover:bg-slate-800/30 transition-colors">
-                        <td className="p-4 font-bold text-white flex flex-col gap-1 items-start">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span>{u.name}</span>
-                            {u.role === 'admin' && <span className="px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-400 uppercase">Admin</span>}
-                            {u.isLocked && <Lock size={12} className="text-rose-500" />}
-                          </div>
-                          {u.linked_game_id && (
-                            <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1 shadow-sm" title={`Nick Game liên kết: ${u.linked_game_id}`}>
-                              🎮 {String(u.linked_game_id).startsWith('discord_') ? 'DC: ' + u.linked_game_id.replace('discord_', '') : '@' + u.linked_game_id}
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-4 text-blue-400">
-                          <div className="text-xs"><Phone size={10} className="inline mr-1" />{u.phone}</div>
-                          <div className="text-xs mt-1 flex flex-col gap-1">
-                            <div className="flex items-center gap-1"><Mail size={10} className="inline" />{u.email}</div>
-                            {/* DÒNG HIỂN THỊ TRẠNG THÁI XÁC THỰC EMAIL */}
-                            {u.is_email_verified ? (
-                              <span className="text-[9px] bg-emerald-500/20 text-emerald-400 font-bold px-1.5 py-0.5 rounded w-fit flex items-center gap-0.5 border border-emerald-500/20">
-                                <CheckCircle2 size={8} /> Đã xác thực
-                              </span>
-                            ) : (
-                              <span className="text-[9px] bg-rose-500/20 text-rose-400 font-bold px-1.5 py-0.5 rounded w-fit flex items-center gap-0.5 border border-rose-500/20">
-                                <AlertCircle size={8} /> Chưa xác thực
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="p-4 text-emerald-400 font-bold">{new Intl.NumberFormat('vi-VN').format(u.balance)}đ</td>
-                        <td className="p-4 text-yellow-400 font-bold">{new Intl.NumberFormat('vi-VN').format(u.rentFund || 0)}đ</td>
-                        <td className="p-4 text-rose-400 font-bold">
-                          <div className="flex items-center gap-1">
-                            <Ticket size={14} /> {u.spins || 0}
-                          </div>
-                        </td>
-                        <td className="p-4 text-center">
-                          <div className="flex justify-center gap-2">
-                            <button
-                              onClick={async () => {
-                                const targetId = u.linked_game_id || u.phone || u.email || u.name;
-                                showToast(`Đang tra cứu hồ sơ game cho ${u.name}...`, 'info');
-                                await handleCheckBossPlayer(targetId, true);
-                                setShowBossProfileModal(true);
-                              }}
-                              className="px-2.5 py-1.5 bg-amber-500/20 text-amber-300 rounded text-xs font-bold hover:bg-amber-500 hover:text-black transition-colors flex items-center gap-1 border border-amber-500/30 shadow-sm"
-                              title="Kiểm tra Stat, Lực chiến CP & Trang bị của người này"
-                            >
-                              <span>📊</span> Stat
-                            </button>
-                            <button onClick={() => setViewUserHistory(u)} className="px-3 py-1.5 bg-indigo-500/20 text-indigo-400 rounded text-xs font-bold hover:bg-indigo-500 hover:text-white transition-colors flex items-center gap-1" title="Lịch sử giao dịch"><History size={14} /> Lịch sử</button>
-                            <button onClick={() => { setEditingUser(u); setShowUserModal(true); }} className="p-2 bg-blue-500/20 text-blue-400 rounded hover:bg-blue-500 hover:text-white transition-colors" title="Chỉnh sửa"><Edit size={16} /></button>
-                            {u.role !== 'admin' && (
-                              <button onClick={() => { setActiveChatUser(u); setAdminTab('messages'); setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100); }} className="p-2 bg-emerald-500/20 text-emerald-400 rounded hover:bg-emerald-500 hover:text-white transition-colors" title="Nhắn tin cho khách này"><MessageCircle size={16} /></button>
-                            )}                              {u.role !== 'admin' && (
-                              <>
-                                <button onClick={async () => {
-                                  const newStatus = !u.is_locked;
-                                  // 1. Lưu vĩnh viễn vào Supabase
-                                  await supabase.from('users').update({ is_locked: newStatus }).eq('id', u.id);
-                                  // 2. Lưu vào RAM để web đổi màu ngay lập tức
-                                  setUsersDb(usersDb.map(user => user.id === u.id ? { ...user, is_locked: newStatus } : user));
-                                  showToast(newStatus ? "Đã khoá User!" : "Đã mở khoá User!");
-                                }} className={`p-2 rounded transition-colors ${u.is_locked ? 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500 hover:text-white' : 'bg-orange-500/20 text-orange-400 hover:bg-orange-500 hover:text-white'}`} title={u.is_locked ? 'Mở khoá' : 'Khoá'}>
-                                  {u.is_locked ? <Unlock size={16} /> : <Lock size={16} />}
-                                </button>
-                                <button onClick={() => {
-                                  setConfirmDialog({
-                                    title: 'Xoá User', message: `Bạn chắc chắn muốn xoá ${u.name}?`, onConfirm: async () => {
-                                      await supabase.from('users').delete().eq('id', u.id);
-                                      setUsersDb(usersDb.filter(x => x.id !== u.id));
-                                      showToast("Đã xoá người dùng vĩnh viễn!");
-                                    }
-                                  })
-                                }} className="p-2 bg-rose-500/20 text-rose-400 rounded hover:bg-rose-500 hover:text-white transition-colors" title="Xoá"><Trash2 size={16} /></button>                                </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {filteredUsersList.length === 0 && (
-                      <tr><td colSpan="5" className="p-6 text-center text-slate-500">Không tìm thấy kết quả nào.</td></tr>
-                    )}
-                  </tbody>
-                </table>
+                <span>{tab.label}</span>
+                {tab.badge > 0 && (
+                  <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md font-semibold ${getNavBadgeCls(tab.id)}`}>
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* CỘT NỘI DUNG CHÍNH */}
+        <div className="flex-1 min-w-0 flex flex-col bg-[#F6F7F9]">
+          {/* TOP TOOLBAR */}
+          <div className="min-h-[56px] px-4 sm:px-6 py-2.5 bg-white border-b border-[#E2E6ED] flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-base font-semibold text-[#0D1117]">
+              {activeAdminTab?.label || 'Quản trị hệ thống'}
+            </h1>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleSaveMtcGameConfig(
+                  { ...mtcGameConfig, status: isMtcGameOpen ? 'hidden' : 'public' },
+                  isMtcGameOpen ? 'Đã ẨN cổng Mộng Thiên Cửu H5 khỏi khách thường!' : 'Đã HIỆN CÔNG KHAI cổng Mộng Thiên Cửu H5!'
+                )}
+                className="h-8 px-2.5 rounded-lg border border-[#E2E6ED] bg-[#F6F7F9] hover:bg-[#EEF1F5] hover:border-[#CBD5E1] text-xs font-medium flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer"
+                title="Bấm để Ẩn / Hiện nhanh menu Mộng Thiên Cửu H5 ngoài trang chủ"
+              >
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isMtcGameOpen ? 'bg-[#10B981]' : 'bg-[#C81B3A]'}`} />
+                <span className="text-[#0D1117] font-semibold">Cổng MTC</span>
+                <span className={`text-[11px] font-medium ${isMtcGameOpen ? 'text-[#0D8A5E]' : 'text-[#6B7280]'}`}>
+                  {isMtcGameOpen ? 'Hiện' : 'Ẩn'}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`w-7 h-4 rounded-full p-0.5 flex items-center border transition-colors duration-150 shrink-0 ${
+                    isMtcGameOpen ? 'bg-[#D1FAE5] border-[#6EE7B7]' : 'bg-[#E2E6ED] border-[#CBD5E1]'
+                  }`}
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full transition-transform duration-150 ${
+                      isMtcGameOpen ? 'translate-x-3 bg-[#10B981]' : 'translate-x-0 bg-[#6B7280]'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSaveMtcGameConfig(
+                  { ...mtcGameConfig, webPlayStatus: isMtcWebPlayPublic ? 'hidden' : 'public' },
+                  isMtcWebPlayPublic ? 'Đã ẨN nút Chơi Trên Web (chỉ nội bộ Admin dùng)!' : 'Đã HIỆN CÔNG KHAI nút Chơi Trên Web cho mọi người!'
+                )}
+                className="h-8 px-2.5 rounded-lg border border-[#E2E6ED] bg-[#F6F7F9] hover:bg-[#EEF1F5] hover:border-[#CBD5E1] text-xs font-medium flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer"
+                title="Bấm để Ẩn / Hiện chế độ Chơi Trên Web (/play/) cho khách"
+              >
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isMtcWebPlayPublic ? 'bg-[#10B981]' : 'bg-[#D9820B]'}`} />
+                <span className="text-[#0D1117] font-semibold">Chơi Web MTC</span>
+                <span className={`text-[11px] font-medium ${isMtcWebPlayPublic ? 'text-[#0D8A5E]' : 'text-[#8A4B00]'}`}>
+                  {isMtcWebPlayPublic ? 'Công khai' : 'Nội bộ'}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`w-7 h-4 rounded-full p-0.5 flex items-center border transition-colors duration-150 shrink-0 ${
+                    isMtcWebPlayPublic ? 'bg-[#D1FAE5] border-[#6EE7B7]' : 'bg-[#E2E6ED] border-[#CBD5E1]'
+                  }`}
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full transition-transform duration-150 ${
+                      isMtcWebPlayPublic ? 'translate-x-3 bg-[#10B981]' : 'translate-x-0 bg-[#6B7280]'
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* KPI STRIP — CHỈ HIỆN TRÊN TAB NGƯỜI DÙNG */}
+          {adminTab === 'users' && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border-b border-[#E2E6ED] divide-y lg:divide-y-0 divide-x divide-[#E2E6ED]">
+              <div className="px-5 py-3.5">
+                <p className="text-xs font-medium text-[#6B7280]">Tổng khách hàng</p>
+                <p className="text-lg font-bold tabular-nums text-[#0A58CA] mt-0.5">{usersDb.length}</p>
+              </div>
+              <div className="px-5 py-3.5">
+                <p className="text-xs font-medium text-[#6B7280]">Tổng giao dịch</p>
+                <p className="text-lg font-bold tabular-nums text-[#0D1117] mt-0.5">{transactionsDb.length}</p>
+              </div>
+              <div className="px-5 py-3.5">
+                <p className="text-xs font-medium text-[#6B7280]">Tổng doanh thu</p>
+                <p className="text-lg font-bold tabular-nums text-[#0D8A5E] mt-0.5 truncate">
+                  {new Intl.NumberFormat('vi-VN').format(totalRevenue)}đ
+                </p>
+              </div>
+              <div className="px-5 py-3.5">
+                <p className="text-xs font-medium text-[#6B7280]">Lượt truy cập</p>
+                <p className="text-lg font-bold tabular-nums text-[#D9820B] mt-0.5">{visitorCount}</p>
               </div>
             </div>
           )}
 
-          {/* TAB HỘP THƯ TIN NHẮN */}
-          {adminTab === 'messages' && (
-            <div className="flex flex-col md:flex-row h-[calc(100vh-200px)] md:h-[600px]">
-              <div className={`w-full md:w-1/3 border-b md:border-b-0 md:border-r border-slate-800 bg-[#0B1120] flex flex-col ${activeChatUser ? 'hidden md:flex' : 'flex'}`}>
-                <div className="p-4 border-b border-slate-800 font-bold text-white flex items-center gap-2 shrink-0">
-                  <MessageCircle size={18} className="text-blue-500" /> Chat Khách Hàng
+          {/* TAB HỘP THƯ TIN NHẮN — FULL-BLEED SPLIT PANE */}
+          {adminTab === 'messages' ? (
+            <div className="flex-1 flex flex-col md:flex-row min-h-[540px] md:h-[calc(100vh-120px)]">
+              <div className={`w-full md:w-80 shrink-0 border-b md:border-b-0 md:border-r border-[#E2E6ED] bg-white flex flex-col ${activeChatUser ? 'hidden md:flex' : 'flex'}`}>
+                <div className="px-4 py-3 border-b border-[#E2E6ED] text-xs font-semibold text-[#0D1117] flex items-center justify-between shrink-0 bg-[#F6F7F9]">
+                  <span>Hội thoại khách hàng</span>
+                  <span className="tabular-nums text-[#4B5563]">{displayChatUsers.length}</span>
                 </div>
 
-                {/* Ô TÌM KIẾM TIN NHẮN */}
-                <div className="p-3 border-b border-slate-800 shrink-0">
+                <div className="p-3 border-b border-[#E2E6ED] shrink-0">
                   <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                    <input type="text" value={adminMessageSearch} onChange={(e) => setAdminMessageSearch(e.target.value)} placeholder="Tìm khách để chat (Tên, SĐT)..." className="w-full pl-9 pr-3 py-2 bg-[#151D2F] border border-slate-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" size={14} aria-hidden="true" />
+                    <input
+                      type="text"
+                      aria-label="Tìm khách để chat"
+                      value={adminMessageSearch}
+                      onChange={(e) => setAdminMessageSearch(e.target.value)}
+                      placeholder="Tìm khách (Tên, SĐT)…"
+                      className={`${inputCls} pl-9 text-xs`}
+                    />
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto custom-scrollbar">
-                  {displayChatUsers.length === 0 ? <p className="text-center text-slate-500 p-4 text-sm">Không tìm thấy khách hàng</p> : (
+                <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-[#EEF1F5]">
+                  {displayChatUsers.length === 0 ? (
+                    <p className="text-center text-[#6B7280] p-6 text-xs">Không tìm thấy khách hàng</p>
+                  ) : (
                     displayChatUsers.map(u => {
                       const unread = messagesDb.filter(m => {
                         if (m.senderId !== u.id || m.receiverId !== currentUser?.id || m.isRead) return false;
                         const clearedTime = parseInt(localStorage.getItem(`admin_cleared_chat_${u.id}`) || '0');
                         return m.timestamp > clearedTime;
                       }).length;
+                      const isSelected = activeChatUser?.id === u.id;
+                      const activeStat = getActiveStatus(u.last_active);
                       return (
-                        <div key={u.id} onClick={async () => {
-                          setActiveChatUser(u);
-                          setMessagesDb(messagesDb.map(m => m.senderId === u.id ? { ...m, isRead: true } : m));
-                          await supabase.from('messages').update({ isRead: true }).eq('senderId', u.id); // Lưu lên DB chống F5
-                          setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
-                        }} className={`p-4 border-b border-slate-800 cursor-pointer hover:bg-slate-800/50 transition-colors flex justify-between items-center ${activeChatUser?.id === u.id ? 'bg-blue-900/20 border-l-4 border-l-blue-500' : ''}`}>
-                          <div className="flex items-center gap-3">
-                            {u.avatar_url ? (
-                              <img src={u.avatar_url} alt="avatar" className="w-10 h-10 rounded-full object-cover border border-slate-700 shrink-0" />
-                            ) : (
-                              <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(u.name || 'K')}&background=151D2F&color=fff`} alt="avatar" className="w-10 h-10 rounded-full object-cover border border-slate-700 shrink-0" />
-                            )}
-                            <div>
-                              <p className="font-bold text-sm text-white">{u.name}</p>
-                              <p className="text-xs text-slate-500 flex items-center gap-1">
-                                {u.phone}
-                                <span className="text-[10px] opacity-50 px-1 border-l border-slate-600 ml-1">
-                                  {getActiveStatus(u.last_active).isOnline ? <span className="text-emerald-400">Online</span> : getActiveStatus(u.last_active).text}
+                        <button
+                          type="button"
+                          key={u.id}
+                          onClick={async () => {
+                            setActiveChatUser(u);
+                            setMessagesDb(messagesDb.map(m => m.senderId === u.id ? { ...m, isRead: true } : m));
+                            await supabase.from('messages').update({ isRead: true }).eq('senderId', u.id);
+                            setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
+                          }}
+                          className={`w-full text-left p-3.5 cursor-pointer hover:bg-[#F6F7F9] transition-colors duration-150 flex justify-between items-center gap-2 border-l-[3px] ${
+                            isSelected ? 'bg-[#EFF6FF] border-[#0A58CA]' : 'border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="relative shrink-0">
+                              {u.avatar_url ? (
+                                <img src={u.avatar_url} alt={u.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED]" />
+                              ) : (
+                                <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(u.name || 'K')}&background=EEF1F5&color=0D1117`} alt={u.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED]" />
+                              )}
+                              {activeStat.isOnline && <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-white" />}
+                            </div>
+                            <div className="min-w-0">
+                              <p className={`font-semibold text-sm truncate ${isSelected ? 'text-[#0A58CA]' : 'text-[#0D1117]'}`}>{u.name}</p>
+                              <p className="text-xs text-[#6B7280] tabular-nums flex items-center gap-1.5 mt-0.5">
+                                <span>{u.phone}</span>
+                                <span className="text-[#CBD5E1]">·</span>
+                                <span className={`font-sans text-[11px] font-medium ${activeStat.isOnline ? 'text-[#0D8A5E]' : 'text-[#6B7280]'}`}>
+                                  {activeStat.isOnline ? 'Online' : activeStat.text}
                                 </span>
                               </p>
                             </div>
                           </div>
-                          {unread > 0 && <span className="bg-red-500 text-white text-[10px] w-5 h-5 flex items-center justify-center rounded-full font-bold">{unread}</span>}
-                        </div>
-                      )
+                          {unread > 0 && (
+                            <span className="bg-[#C81B3A] text-white text-[10px] tabular-nums min-w-[20px] h-5 px-1.5 flex items-center justify-center rounded-full font-semibold shrink-0">
+                              {unread}
+                            </span>
+                          )}
+                        </button>
+                      );
                     })
                   )}
                 </div>
               </div>
 
-              <div className={`flex-1 flex flex-col bg-[#151D2F] ${activeChatUser ? 'fixed inset-0 z-[60] md:relative md:inset-auto md:z-auto' : 'hidden md:flex'}`}>
+              <div className={`flex-1 min-w-0 flex flex-col bg-[#F6F7F9] ${activeChatUser ? 'fixed inset-0 z-[60] md:relative md:inset-auto md:z-auto' : 'hidden md:flex'}`}>
                 {activeChatUser ? (
                   <>
-                    <div className="p-3 md:p-4 border-b border-slate-800 bg-[#0B1120] flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <button onClick={() => setActiveChatUser(null)} className="md:hidden p-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl mr-2 flex items-center gap-1 shadow transition-colors"><ArrowLeft size={18} /><span className="text-xs font-bold">Quay lại</span></button>
+                    <div className="px-4 py-3 border-b border-[#E2E6ED] bg-white flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setActiveChatUser(null)}
+                          className="md:hidden btn-surface-secondary rounded-lg !min-h-[34px] !px-2.5 !py-1 text-xs cursor-pointer shrink-0"
+                        >
+                          <ArrowLeft size={14} aria-hidden="true" />
+                          <span>Quay lại</span>
+                        </button>
                         {activeChatUser.avatar_url ? (
-                          <img src={activeChatUser.avatar_url} alt="avatar" className="w-10 h-10 rounded-full object-cover border border-slate-700 shrink-0" />
+                          <img src={activeChatUser.avatar_url} alt={activeChatUser.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED] shrink-0" />
                         ) : (
-                          <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(activeChatUser.name || 'K')}&background=151D2F&color=fff`} alt="avatar" className="w-10 h-10 rounded-full object-cover border border-slate-700 shrink-0" />
+                          <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(activeChatUser.name || 'K')}&background=EEF1F5&color=0D1117`} alt={activeChatUser.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED] shrink-0" />
                         )}
-                        <div>
-                          <h3
-                            className="font-bold text-blue-400 cursor-pointer hover:underline"
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            className="font-semibold text-sm text-[#0D1117] cursor-pointer hover:underline truncate block text-left"
                             onClick={() => {
                               const foundUser = usersDb.find(u => u.id === activeChatUser.id);
                               if (foundUser) {
@@ -976,1686 +1087,2152 @@ const AdminScreen = ({
                             }}
                           >
                             {activeChatUser.name}
-                          </h3>
+                          </button>
                           {(() => {
                             const status = getActiveStatus(activeChatUser.last_active);
                             return (
-                              <p className={`text-xs flex items-center gap-1 ${status.isOnline ? 'text-emerald-400' : 'text-slate-500'}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full block ${status.isOnline ? 'bg-emerald-400' : 'bg-slate-500'}`}></span>
+                              <p className={`text-xs flex items-center gap-1.5 ${status.isOnline ? 'text-[#0D8A5E] font-medium' : 'text-[#6B7280]'}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full block ${status.isOnline ? 'bg-[#10B981]' : 'bg-[#94A3B8]'}`} />
                                 {status.isOnline ? 'Đang trực tuyến' : (status.text === 'Ngoại tuyến' ? 'Ngoại tuyến' : `Hoạt động: ${status.text}`)}
                               </p>
                             );
                           })()}
                         </div>
                       </div>
-                      <button onClick={() => handleDeleteChatAdmin(activeChatUser.id)} className="text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm">
-                        <Trash2 size={14} /> Xóa chat
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteChatAdmin(activeChatUser.id)}
+                        className="btn-crimson-danger rounded-lg !min-h-[34px] !px-2.5 !py-1 text-xs cursor-pointer shrink-0"
+                      >
+                        <Trash2 size={13} aria-hidden="true" /> Xóa chat
                       </button>
                     </div>
-                    <div className="flex-1 p-4 overflow-y-auto custom-scrollbar space-y-4">
+
+                    <div className="flex-1 p-4 sm:p-5 overflow-y-auto custom-scrollbar space-y-3 bg-[#F6F7F9]">
                       {activeMessages.map(m => {
                         const isMine = m.senderId === currentUser?.id;
                         return (
                           <div key={m.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
-                            <div className={`max-w-[75%] rounded-2xl px-4 py-2 ${isMine ? 'bg-blue-600 text-white rounded-br-none' : 'bg-slate-800 text-slate-200 rounded-bl-none'}`}>
-                              <p className="text-sm">{m.content}</p>
-                              <p className={`text-[9px] mt-1 text-right ${isMine ? 'text-blue-200' : 'text-slate-400'}`}>{new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} - {new Date(m.timestamp).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}</p>
+                            <div
+                              className={`max-w-[78%] rounded-xl px-3.5 py-2.5 border ${
+                                isMine
+                                  ? 'bg-[#0A58CA] border-[#0847A6] text-white shadow-sm'
+                                  : 'bg-white border-[#E2E6ED] text-[#0D1117] shadow-sm'
+                              }`}
+                            >
+                              <p className="text-sm leading-relaxed">{m.content}</p>
+                              <p className={`text-[10px] tabular-nums mt-1 text-right ${isMine ? 'text-white/80' : 'text-[#6B7280]'}`}>
+                                {new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} | {new Date(m.timestamp).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}
+                              </p>
                             </div>
                           </div>
-                        )
+                        );
                       })}
                       <div ref={chatMessagesEndRef} />
                     </div>
-                    <div className="p-4 border-t border-slate-800 bg-[#0B1120]">
+
+                    <div className="p-3.5 border-t border-[#E2E6ED] bg-white shrink-0">
                       <form onSubmit={handleAdminSendMessage} className="flex gap-2">
-                        <input name="message" type="text" placeholder={`Trả lời ${activeChatUser.name}...`} className="flex-1 bg-[#151D2F] border border-slate-700 rounded-full px-3 md:px-4 py-2.5 md:py-3 text-sm text-white focus:outline-none focus:border-rose-500" autoComplete="off" />
-                        <button type="submit" className="w-12 h-12 bg-rose-600 rounded-full flex items-center justify-center text-white hover:bg-rose-500 shrink-0 transition-colors"><Send size={18} /></button>
+                        <input
+                          name="message"
+                          type="text"
+                          aria-label={`Trả lời ${activeChatUser.name}`}
+                          placeholder={`Trả lời ${activeChatUser.name}…`}
+                          className={`${inputCls} flex-1`}
+                          autoComplete="off"
+                        />
+                        <button
+                          type="submit"
+                          aria-label="Gửi tin nhắn"
+                          className="btn-royal-primary rounded-lg !min-h-[36px] !h-9 !px-3.5 cursor-pointer shrink-0"
+                          title="Gửi tin nhắn"
+                        >
+                          <Send size={15} />
+                        </button>
                       </form>
                     </div>
                   </>
                 ) : (
-                  <div className="flex-1 flex flex-col items-center justify-center text-slate-500">
-                    <MessageCircle size={48} className="mb-4 opacity-50" />
-                    <p>Chọn một khách hàng để xem tin nhắn</p>
+                  <div className="flex-1 flex flex-col items-center justify-center text-[#6B7280] p-6 bg-[#F6F7F9]">
+                    <MessageCircle size={32} className="mb-2.5 text-[#94A3B8]" aria-hidden="true" />
+                    <p className="text-sm">Chọn một khách hàng để xem tin nhắn</p>
                   </div>
                 )}
               </div>
             </div>
-          )}
-
-          {/* TAB KHO ACC */}
-          {adminTab === 'accs' && (
-            <div className="p-6">
-              <button onClick={() => { setEditingAccount(null); setAdminCoverImage(null); setAdminDetailImages([]); setAdminRentOptions([{ time: '', price: '' }]); setAdminAccGameAvatar(null); setShowAccModal(true); }} className="mb-6 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 text-sm shadow-lg shadow-emerald-600/20 transition-transform hover:scale-105"><PlusCircle size={18} /> Đăng bán Nick mới</button>
-              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
-                {accountsDb.map(acc => (
-                  <div key={acc.id} className="bg-[#0B1120] p-4 rounded-xl border border-slate-800 flex gap-4 items-center group hover:border-blue-500/50 transition-colors">
-                    <img src={acc.coverImage} className="w-28 h-20 object-cover rounded-lg shadow-md" />
-                    <div className="flex-1">
-                      <p className="font-bold text-white line-clamp-1 mb-1">{acc.title}</p>
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <span className="text-[10px] bg-rose-500/10 text-rose-400 px-2 py-0.5 rounded border border-rose-500/20">Mã: {acc.code}</span>
-                        <span className="text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20">Kho: {acc.stock !== undefined ? acc.stock : 1}</span>
-                        <span className="text-[10px] bg-blue-500/10 text-blue-400 px-2 py-0.5 rounded border border-blue-500/20 flex items-center gap-1">
-                          {getGameInfo(acc.game).avatar && <img src={getGameInfo(acc.game).avatar} className="w-3 h-3 rounded" alt="Game Avatar" />}
-                          {getGameInfo(acc.game).name}
-                        </span>
-                        {getGameInfo(acc.game).isFeatured && (
-                          <span className="text-[10px] bg-amber-500/10 text-amber-500 px-2 py-0.5 rounded border border-amber-500/20 font-bold">🔥 Nổi Bật</span>
-                        )}
-                      </div>
-                      <p className="text-emerald-400 font-black text-sm">{new Intl.NumberFormat('vi-VN').format(acc.price)}đ</p>
+          ) : (
+            <div className="p-4 sm:p-6 space-y-5 flex-1">
+              {/* TAB NGƯỜI DÙNG */}
+              {adminTab === 'users' && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="relative flex-1 max-w-md min-w-[220px]">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" size={15} aria-hidden="true" />
+                      <input
+                        type="text"
+                        aria-label="Tìm theo tên, SĐT hoặc Email"
+                        value={adminSearchUser}
+                        onChange={(e) => { setAdminSearchUser(e.target.value); setVisibleUsersCount(10); }}
+                        placeholder="Tìm theo tên, SĐT hoặc Email…"
+                        className={`${inputCls} pl-9`}
+                      />
                     </div>
-                    <div className="flex flex-col gap-2">
-                      <button onClick={() => { setEditingAccount(acc); setAdminCoverImage(acc.coverImage); setAdminDetailImages(acc.detailImages || []); setAdminRentOptions(acc.rentOptions?.length > 0 ? acc.rentOptions : [{ time: '', price: '' }]); setAdminAccGameAvatar(getGameInfo(acc.game).avatar); setShowAccModal(true); }} className="p-2 bg-blue-500/10 text-blue-400 rounded-lg hover:bg-blue-500 hover:text-white transition-colors" title="Chỉnh sửa"><Edit size={18} /></button>
-                      <button onClick={() => {
-                        setConfirmDialog({
-                          title: 'Xoá Nick', message: `Xoá nick mã ${acc.code}?`, onConfirm: async () => {
-                            await supabase.from('accounts').delete().eq('id', acc.id);
-                            setAccountsDb(accountsDb.filter(a => a.id !== acc.id));
-                            showToast("Đã xoá nick vĩnh viễn!");
-                          }
-                        })
-                      }} className="p-2 bg-rose-500/10 text-rose-400 rounded-lg hover:bg-rose-500 hover:text-white transition-colors" title="Xoá"><Trash2 size={18} /></button>                      </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const id = prompt("Nhập Tên hoặc ID TikTok / User ID cần kiểm tra Stat & Thuộc tính:");
+                        if (id && id.trim()) {
+                          handleCheckBossPlayer(id.trim(), false).then(() => setShowBossStatModal(true));
+                        }
+                      }}
+                      className="btn-surface-secondary rounded-lg !min-h-[36px] !h-9 text-xs cursor-pointer"
+                      title="Kiểm tra toàn bộ Chỉ số (Stat), HP, Tấn công, DEF, Crit của bất kỳ người chơi nào"
+                    >
+                      <Target size={14} aria-hidden="true" /> Tra cứu Stat Game
+                    </button>
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
 
-          {/* TAB NẠP TIỀN & VOUCHER KHUYẾN MÃI */}
-          {adminTab === 'deposits' && (
-            <div className="p-4 space-y-8">
-
-              <div className="bg-[#0B1120] border border-blue-500/30 p-5 rounded-2xl shadow-lg">
-                <h3 className="text-blue-400 font-bold flex items-center gap-2 mb-4"><Settings2 size={18} /> Cài đặt Khuyến Mãi Nạp Tiền</h3>
-                <form
-                  key={`${depositBonusConfig.minAmount}_${depositBonusConfig.bonusSpins}`}
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const minVal = parseInt(e.target.minAmount.value) || 0;
-                    const spinsVal = parseInt(e.target.bonusSpins.value) || 0;
-                    const newConfig = {
-                      minAmount: minVal,
-                      bonusSpins: spinsVal
-                    };
-                    setDepositBonusConfig(newConfig);
-                    localStorage.setItem('shop_deposit_config', JSON.stringify(newConfig));
-                    
-                    try {
-                      const { error } = await supabase
-                        .from('site_config')
-                        .upsert({ id: 'deposit_bonus', value: newConfig, updated_at: new Date().toISOString() });
-                      
-                      if (error) {
-                        console.warn("Cảnh báo lưu site_config:", error);
-                        showToast("Đã lưu cài đặt khuyến mãi thành công!", "success");
-                      } else {
-                        showToast("Lưu cài đặt khuyến mãi nạp thành công!", "success");
+                  <div
+                    className={`${panelCls} overflow-auto max-h-[560px] custom-scrollbar`}
+                    onScroll={(e) => {
+                      const { scrollTop, scrollHeight, clientHeight } = e.target;
+                      if (scrollTop + clientHeight >= scrollHeight - 20) {
+                        setVisibleUsersCount(prev => prev + 10);
                       }
-                    } catch (err) {
-                      console.error(err);
-                      showToast("Đã lưu cài đặt khuyến mãi nạp!", "success");
-                    }
-                  }}
-                  className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"
-                >
-                  <div>
-                    <label className="text-xs text-slate-400 font-bold block mb-1">Mốc Nạp Tối Thiểu (VNĐ)</label>
-                    <input name="minAmount" type="number" defaultValue={depositBonusConfig.minAmount} className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-emerald-400 font-bold outline-none focus:border-emerald-500" required />
-                  </div>
-                  <div>
-                    <label className="text-xs text-slate-400 font-bold block mb-1">Số Lượt Quay Tặng (Spin)</label>
-                    <input name="bonusSpins" type="number" defaultValue={depositBonusConfig.bonusSpins} className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-rose-400 font-bold outline-none focus:border-rose-500" required />
-                  </div>
-                  <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white p-3 rounded-lg font-bold text-sm transition-colors shadow-lg cursor-pointer">Lưu Cài Đặt</button>
-                </form>
-                <p className="text-[10px] text-slate-500 mt-3 flex items-center gap-1"><AlertCircle size={12} className="text-yellow-500" /> Hệ thống sẽ tự động tính số lượt tặng khi duyệt lệnh nạp (VD: Cài mốc 50k tặng 1 lượt, khách nạp 100k sẽ tự động được tặng 2 lượt).</p>
-              </div>
-
-              <div>
-                <div className="flex justify-between items-center mb-4 border-t border-slate-800 pt-6">
-                  <h3 className="text-lg font-bold text-white flex items-center gap-2"><Ticket className="text-rose-500" /> Quản lý Mã Khuyến Mãi (Voucher)</h3>
-                  <button onClick={() => { setEditingVoucher(null); setShowVoucherModal(true); }} className="bg-rose-600 hover:bg-rose-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition-colors"><PlusCircle size={16} /> Tạo Voucher</button>
-                </div>
-                {vouchersDb.length === 0 ? <p className="text-sm text-slate-500 italic">Chưa có mã khuyến mãi nào được tạo.</p> : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {vouchersDb.map(v => (
-                      <div key={v.id} className={`p-4 rounded-xl border flex flex-col gap-2 relative overflow-hidden ${v.isActive ? 'bg-[#0B1120] border-rose-500/30' : 'bg-slate-900 border-slate-700 opacity-60'}`}>
-                        <div className="flex justify-between items-center">
-                          <span className="font-black text-rose-400 text-lg uppercase">{v.code}</span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${v.isActive ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-700 text-slate-400'}`}>{v.isActive ? 'Đang bật' : 'Đã tắt'}</span>
-                        </div>
-                        <p className="text-sm text-white">Tặng thêm: <span className="font-bold text-emerald-400">{v.percent}%</span> giá trị nạp</p>
-                        <div className="flex gap-2 mt-2 pt-3 border-t border-slate-800">
-                          <button onClick={() => { setEditingVoucher(v); setShowVoucherModal(true); }} className="flex-1 py-1 bg-blue-500/10 text-blue-400 rounded hover:bg-blue-500 hover:text-white transition-colors text-xs font-bold flex justify-center"><Edit size={14} /></button>
-                          <button onClick={() => setConfirmDialog({
-                            title: 'Xoá Voucher',
-                            message: 'Xoá mã khuyến mãi này?',
-                            onConfirm: async () => {
-                              await supabase.from('vouchers').delete().eq('id', v.id);
-                              setVouchersDb(vouchersDb.filter(x => x.id !== v.id));
-                              showToast("Đã xóa Voucher!");
-                            }
-                          })} className="flex-1 py-1 bg-rose-500/10 text-rose-400 rounded hover:bg-rose-500 hover:text-white transition-colors text-xs font-bold flex justify-center"><Trash2 size={14} /></button>                          </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="border-t border-slate-800 pt-6 overflow-auto max-h-[500px] custom-scrollbar" onScroll={(e) => {
-                const { scrollTop, scrollHeight, clientHeight } = e.target;
-                if (scrollTop + clientHeight >= scrollHeight - 20) setVisibleDepsAdmin(prev => prev + 5);
-              }}>
-                <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2"><QrCode className="text-emerald-500" /> Danh sách yêu cầu duyệt nạp</h3>
-                {depositRequests.length === 0 ? <div className="p-10 text-center text-slate-500">Chưa có yêu cầu nạp tiền nào.</div> :
-                  <table className="w-full text-left text-sm min-w-[600px]">
-                    <thead className="bg-[#0B1120] text-slate-400 text-xs uppercase"><tr><th className="p-4">Mã GD / Ngày</th><th className="p-4">Khách hàng</th><th className="p-4">Số tiền duyệt</th><th className="p-4 text-center">Hành động</th></tr></thead>
-                    <tbody className="divide-y divide-slate-800">
-                      {[...depositRequests].filter(d => d.type !== 'live_donate').sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleDepsAdmin).map(d => (
-                        <tr key={d.id} className="hover:bg-slate-800/30">
-                          <td className="p-4"><div className="text-slate-300 font-mono text-xs">{d.id}</div><div className="text-[10px] text-slate-500 mt-1">{new Date(getRecordTime(d) || Date.now()).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</div></td>
-                          <td className="p-4 text-blue-400 font-bold">
-                            <button
-                              onClick={() => {
-                                const foundUser = usersDb.find(u => u.id === d.userId);
-                                if (foundUser) {
-                                  setEditingUser(foundUser);
-                                  setShowUserModal(true);
-                                } else {
-                                  showToast("Không tìm thấy thông tin chi tiết khách hàng!");
-                                }
-                              }}
-                              className="hover:underline text-left font-bold"
-                            >
-                              {d.user}
-                            </button>
-                            <span className="text-[10px] text-slate-500 font-normal ml-1">(ID: {d.userId})</span>
-                          </td>
-                          <td className="p-4">
-                            <span className="text-emerald-400 font-black text-base block">{(d.type === 'card' || (d.details && d.details.toLowerCase().includes('thẻ')) || String(d.id).startsWith('CARD')) ? '💳 Thẻ cào: ' : '🏦 Chuyển khoản: '}{new Intl.NumberFormat('vi-VN').format(d.amount)}đ</span>
-                            {d.bonusAmount > 0 && <span className="text-[10px] text-rose-400 font-bold block mt-0.5">Khuyến mãi +{new Intl.NumberFormat('vi-VN').format(d.bonusAmount)}đ (Mã: {d.voucherCode})</span>}
-                            {d.status === 'Thất bại' && d.details && (
-                              <span className="text-[10px] text-red-400 block mt-0.5 leading-tight">{d.details}</span>
-                            )}
-                          </td>
-                          <td className="p-4 flex items-center justify-center gap-2">
-                            {d.status === 'Chờ duyệt' ? (
-                              <>
-                                {(d.type === 'card' || (d.details && d.details.toLowerCase().includes('thẻ')) || String(d.id).startsWith('CARD')) && (
-                                  <span className="text-yellow-400 font-bold text-[11px] bg-yellow-400/10 border border-yellow-400/20 px-2 py-1.5 rounded flex items-center gap-1 whitespace-nowrap">⚡ Đang gạch thẻ</span>
-                                )}
-                                <button onClick={() => {
-                                  setApproveDepositModal(d);
-                                }} className="bg-emerald-600 px-3 py-1.5 rounded-lg text-white text-xs font-bold hover:bg-emerald-500 transition-colors shadow-lg whitespace-nowrap cursor-pointer">Duyệt Cộng</button>
-                                <button onClick={() => {
-                                  setConfirmDialog({
-                                    title: 'Từ chối Nạp', message: `Từ chối yêu cầu nạp #${d.id} của khách ${d.user || ''}?`, onConfirm: async () => {
-                                      // 1. Lưu vĩnh viễn lên Supabase
-                                      await supabase.from('deposit_requests').update({ status: 'Từ chối' }).eq('id', d.id);
-                                      // 2. Tắt trên màn hình
-                                      setDepositRequests(depositRequests.map(req => req.id === d.id ? { ...req, status: 'Từ chối' } : req));
-
-                                      // 3. Cập nhật tin nhắn Telegram (xóa nút, đổi thành "Đã từ chối")
-                                      supabase.functions.invoke('telegram-bot', {
-                                        body: { type: 'web_rejected', requestId: d.id }
-                                      }).catch(err => console.error("Lỗi cập nhật Telegram:", err));
-
-                                      showToast("Đã từ chối lệnh!");
-                                    }
-                                  });
-                                }} className="bg-rose-500/20 px-3 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500 hover:text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer">Từ chối</button>
-                              </>
-                            ) : (
-                              <div className="flex items-center gap-1.5">
-                                <span className={`px-2.5 py-1 rounded text-xs font-bold ${d.status === 'Thành công' ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' : 'bg-red-500/10 text-red-500 border border-red-500/20'}`}>{d.status}</span>
-                                {d.status !== 'Thành công' && (
-                                  <button
-                                    onClick={() => setApproveDepositModal(d)}
-                                    className="bg-emerald-600/80 px-2 py-1 rounded text-white text-[11px] font-bold hover:bg-emerald-500 transition-colors shadow whitespace-nowrap cursor-pointer"
-                                    title="Duyệt cộng bù tiền cho khách nếu đơn bị thất bại ngoài ý muốn"
+                    }}
+                  >
+                    <table className="w-full text-left text-sm min-w-[780px] border-collapse">
+                      <thead className={tableHeaderCls}>
+                        <tr>
+                          <th className="p-3.5 font-semibold">Khách hàng</th>
+                          <th className="p-3.5 font-semibold">Liên hệ</th>
+                          <th className="p-3.5 font-semibold">Số dư</th>
+                          <th className="p-3.5 font-semibold">Quỹ thuê</th>
+                          <th className="p-3.5 font-semibold">Lượt quay</th>
+                          <th className="p-3.5 font-semibold text-center">Hành động</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EEF1F5]">
+                        {filteredUsersList.slice(0, visibleUsersCount).map(u => (
+                          <tr key={u.id} className="bg-white hover:bg-[#F6F7F9] transition-colors duration-150">
+                            <td className="p-3.5 font-medium text-[#0D1117]">
+                              <div className="flex flex-col gap-1 items-start">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-semibold text-[#0D1117]">{u.name}</span>
+                                  {u.role === 'admin' && (
+                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA]">
+                                      Admin
+                                    </span>
+                                  )}
+                                  {u.isLocked && <Lock size={12} className="text-[#C81B3A]" aria-label="Đã khóa" />}
+                                </div>
+                                {u.linked_game_id && (
+                                  <span
+                                    className="text-[11px] px-2 py-0.5 rounded-md bg-[#F6F7F9] border border-[#E2E6ED] text-[#4B5563] flex items-center gap-1"
+                                    title={`Nick Game liên kết: ${u.linked_game_id}`}
                                   >
-                                    Duyệt Bù
+                                    <Gamepad2 size={11} className="text-[#0A58CA]" aria-hidden="true" />
+                                    {String(u.linked_game_id).startsWith('discord_') ? 'DC: ' + u.linked_game_id.replace('discord_', '') : '@' + u.linked_game_id}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-3.5 text-[#4B5563]">
+                              <div className="text-xs tabular-nums text-[#0D1117] font-medium flex items-center gap-1.5">
+                                <Phone size={11} className="text-[#6B7280] shrink-0" aria-hidden="true" />
+                                <span>{u.phone}</span>
+                              </div>
+                              <div className="text-xs mt-1 flex flex-col gap-1">
+                                <div className="flex items-center gap-1.5 text-[#4B5563]">
+                                  <Mail size={11} className="shrink-0 text-[#6B7280]" aria-hidden="true" />
+                                  <span className="truncate max-w-[200px]">{u.email}</span>
+                                </div>
+                                {u.is_email_verified ? (
+                                  <span className="text-[10px] bg-[#EAF8F2] text-[#0D8A5E] font-semibold px-1.5 py-0.5 rounded-md w-fit flex items-center gap-1 border border-[#A7F3D0]">
+                                    <CheckCircle2 size={10} aria-hidden="true" /> Đã xác thực
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] bg-[#FEF2F2] text-[#C81B3A] font-semibold px-1.5 py-0.5 rounded-md w-fit flex items-center gap-1 border border-[#FECACA]">
+                                    <AlertCircle size={10} aria-hidden="true" /> Chưa xác thực
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-3.5 tabular-nums text-[#0D8A5E] font-semibold">
+                              {new Intl.NumberFormat('vi-VN').format(u.balance)}đ
+                            </td>
+                            <td className="p-3.5 tabular-nums text-[#D9820B] font-semibold">
+                              {new Intl.NumberFormat('vi-VN').format(u.rentFund || 0)}đ
+                            </td>
+                            <td className="p-3.5 tabular-nums text-[#0D1117] font-semibold">
+                              <div className="flex items-center gap-1.5">
+                                <Ticket size={13} className="text-[#0A58CA]" aria-hidden="true" />
+                                <span>{u.spins || 0}</span>
+                              </div>
+                            </td>
+                            <td className="p-3.5 text-center">
+                              <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const targetId = u.linked_game_id || u.phone || u.email || u.name;
+                                    showToast(`Đang tra cứu hồ sơ game cho ${u.name}...`, 'info');
+                                    await handleCheckBossPlayer(targetId, true);
+                                    setShowBossProfileModal(true);
+                                  }}
+                                  className="h-7 px-2 bg-white text-[#0D1117] border border-[#E2E6ED] rounded-md text-xs font-medium hover:bg-[#F6F7F9] hover:border-[#CBD5E1] transition-colors duration-150 flex items-center gap-1 cursor-pointer"
+                                  title="Kiểm tra Stat, Lực chiến CP & Trang bị của người này"
+                                >
+                                  <Target size={12} className="text-[#0A58CA]" aria-hidden="true" /> Stat
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewUserHistory(u)}
+                                  className="h-7 px-2 bg-white text-[#0D1117] border border-[#E2E6ED] rounded-md text-xs font-medium hover:bg-[#F6F7F9] hover:border-[#CBD5E1] transition-colors duration-150 flex items-center gap-1 cursor-pointer"
+                                  title="Lịch sử giao dịch"
+                                >
+                                  <History size={12} className="text-[#6B7280]" aria-hidden="true" /> Lịch sử
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Chỉnh sửa ${u.name}`}
+                                  onClick={() => { setEditingUser(u); setShowUserModal(true); }}
+                                  className="h-7 w-7 flex items-center justify-center bg-white text-[#4B5563] hover:text-[#0D1117] border border-[#E2E6ED] rounded-md hover:bg-[#F6F7F9] transition-colors duration-150 cursor-pointer"
+                                  title="Chỉnh sửa"
+                                >
+                                  <Edit size={13} />
+                                </button>
+                                {u.role !== 'admin' && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Nhắn tin cho ${u.name}`}
+                                    onClick={() => { setActiveChatUser(u); setAdminTab('messages'); setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100); }}
+                                    className="h-7 w-7 flex items-center justify-center bg-[#EFF6FF] text-[#0A58CA] hover:text-white border border-[#BFDBFE] rounded-md hover:bg-[#0A58CA] transition-colors duration-150 cursor-pointer"
+                                    title="Nhắn tin cho khách này"
+                                  >
+                                    <MessageCircle size={13} />
                                   </button>
                                 )}
+                                {u.role !== 'admin' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      aria-label={u.is_locked ? `Mở khóa ${u.name}` : `Khóa ${u.name}`}
+                                      onClick={async () => {
+                                        const newStatus = !u.is_locked;
+                                        await supabase.from('users').update({ is_locked: newStatus }).eq('id', u.id);
+                                        setUsersDb(usersDb.map(user => user.id === u.id ? { ...user, is_locked: newStatus } : user));
+                                        showToast(newStatus ? "Đã khoá User!" : "Đã mở khoá User!");
+                                      }}
+                                      className={`h-7 w-7 flex items-center justify-center rounded-md border transition-colors duration-150 cursor-pointer ${
+                                        u.is_locked
+                                          ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0] hover:bg-[#10B981] hover:text-white'
+                                          : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A] hover:bg-[#D9820B] hover:text-white'
+                                      }`}
+                                      title={u.is_locked ? 'Mở khoá' : 'Khoá'}
+                                    >
+                                      {u.is_locked ? <Unlock size={13} /> : <Lock size={13} />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Xóa ${u.name}`}
+                                      onClick={() => {
+                                        setConfirmDialog({
+                                          title: 'Xoá User', message: `Bạn chắc chắn muốn xoá ${u.name}?`, onConfirm: async () => {
+                                            await supabase.from('users').delete().eq('id', u.id);
+                                            setUsersDb(usersDb.filter(x => x.id !== u.id));
+                                            showToast("Đã xoá người dùng vĩnh viễn!");
+                                          }
+                                        })
+                                      }}
+                                      className="h-7 w-7 flex items-center justify-center bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] rounded-md hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 cursor-pointer"
+                                      title="Xoá"
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </>
+                                )}
                               </div>
-                            )}
+                            </td>
+                          </tr>
+                        ))}
+                        {filteredUsersList.length === 0 && (
+                          <tr><td colSpan="6" className="p-8 text-center text-[#6B7280] text-sm">Không tìm thấy kết quả nào.</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {/* TAB KHO ACC */}
+              {adminTab === 'accs' && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-[#4B5563]">Tổng số tài khoản:</span>
+                      <span className="text-xs tabular-nums px-2.5 py-0.5 rounded-md bg-white border border-[#E2E6ED] text-[#0D1117] font-semibold">
+                        {accountsDb.length} nick
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setEditingAccount(null); setAdminCoverImage(null); setAdminDetailImages([]); setAdminRentOptions([{ time: '', price: '' }]); setAdminAccGameAvatar(null); setShowAccModal(true); }}
+                      className="btn-royal-primary rounded-lg !min-h-[36px] text-xs sm:text-sm cursor-pointer"
+                    >
+                      <PlusCircle size={15} aria-hidden="true" /> Đăng bán Nick mới
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {accountsDb.map(acc => {
+                      const gInfo = getGameInfo(acc.game);
+                      return (
+                        <div key={acc.id} className="bg-white border border-[#E2E6ED] hover:border-[#CBD5E1] shadow-sm p-3.5 rounded-xl flex gap-3.5 items-center transition-[border-color] duration-150">
+                          <img src={acc.coverImage} alt={acc.title} className="w-24 h-20 object-cover rounded-lg border border-[#E2E6ED] shrink-0 bg-[#F6F7F9]" />
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-sm text-[#0D1117] truncate mb-1.5">{acc.title}</p>
+                            <div className="flex items-center gap-1.5 mb-2 flex-wrap">
+                              <span className="text-[11px] bg-[#F6F7F9] border border-[#E2E6ED] text-[#4B5563] font-medium px-1.5 py-0.5 rounded-md tabular-nums">
+                                #{acc.code}
+                              </span>
+                              <span className="text-[11px] tabular-nums bg-[#EAF8F2] text-[#0D8A5E] font-medium px-1.5 py-0.5 rounded-md border border-[#A7F3D0]">
+                                Kho: {acc.stock !== undefined ? acc.stock : 1}
+                              </span>
+                              <span className="text-[11px] bg-[#EFF6FF] text-[#0A58CA] font-medium px-1.5 py-0.5 rounded-md border border-[#BFDBFE] flex items-center gap-1">
+                                {gInfo.avatar && <img src={gInfo.avatar} className="w-3 h-3 rounded" alt={gInfo.name} />}
+                                <span className="truncate max-w-[90px]">{gInfo.name}</span>
+                              </span>
+                              {gInfo.isFeatured && (
+                                <span className="text-[11px] bg-[#FEF6E6] text-[#8A4B00] px-1.5 py-0.5 rounded-md border border-[#FDE68A] font-semibold">
+                                  Nổi bật
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[#0D1117] tabular-nums font-bold text-sm">
+                              {new Intl.NumberFormat('vi-VN').format(acc.price)}đ
+                            </p>
+                          </div>
+                          <div className="flex flex-col gap-1.5 shrink-0">
                             <button
-                              onClick={() => setConfirmDialog({
-                                title: 'Xoá Đơn Nạp',
-                                message: `Bạn có chắc chắn muốn xoá vĩnh viễn đơn nạp #${d.id} (${d.user || ''}) khỏi hệ thống?`,
-                                onConfirm: async () => {
-                                  try {
-                                    const { error } = await supabase.from('deposit_requests').delete().eq('id', d.id);
-                                    if (error) {
-                                      console.error("Lỗi xoá đơn nạp:", error);
-                                      showToast("Lỗi CSDL khi xoá đơn: " + (error.message || "vui lòng thử lại!"), "error");
-                                      return;
-                                    }
-                                    setDepositRequests(prev => prev.filter(x => String(x.id) !== String(d.id)));
-                                    if (d.telegram_message_id) {
-                                      supabase.functions.invoke('telegram-bot', {
-                                        body: { type: 'delete_request', requestId: d.id }
-                                      }).catch(err => console.error("Lỗi cập nhật Telegram:", err));
-                                    }
-                                    showToast("Đã xoá đơn nạp vĩnh viễn thành công!", "success");
-                                  } catch (err) {
-                                    console.error("Lỗi xoá đơn:", err);
-                                    showToast("Có lỗi xảy ra khi xoá đơn!", "error");
-                                  }
-                                }
-                              })}
-                              className="p-2 bg-slate-800 text-slate-400 rounded-lg hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                              title="Xoá vĩnh viễn đơn nạp này"
+                              type="button"
+                              aria-label={`Chỉnh sửa ${acc.code}`}
+                              onClick={() => { setEditingAccount(acc); setAdminCoverImage(acc.coverImage); setAdminDetailImages(acc.detailImages || []); setAdminRentOptions(acc.rentOptions?.length > 0 ? acc.rentOptions : [{ time: '', price: '' }]); setAdminAccGameAvatar(gInfo.avatar); setShowAccModal(true); }}
+                              className="p-2 bg-white text-[#4B5563] hover:text-[#0D1117] border border-[#E2E6ED] rounded-lg hover:bg-[#F6F7F9] transition-colors duration-150 cursor-pointer"
+                              title="Chỉnh sửa"
                             >
-                              <Trash2 size={16} />
+                              <Edit size={14} />
                             </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                }
-              </div>
-            </div>
-          )}
-
-          {/* TAB THUÊ NICK */}
-          {adminTab === 'rentreqs' && (
-            <div className="p-3 md:p-6">
-              <div className="flex items-center gap-2 mb-6 text-yellow-500 bg-yellow-500/10 p-3 rounded-lg border border-yellow-500/20 text-sm">
-                <AlertCircle size={18} /> Hướng dẫn: Mở app điều khiển trên máy tính, nhập ID App & Mật khẩu của khách để điều khiển máy khách và đăng nhập nick game.
-              </div>
-              {rentRequests.length === 0 ? <div className="text-center text-slate-500 p-10">Chưa có yêu cầu thuê nick nào.</div> :
-                <div className="space-y-4 max-h-[600px] overflow-y-auto custom-scrollbar pr-2" onScroll={(e) => {
-                  const { scrollTop, scrollHeight, clientHeight } = e.target;
-                  if (scrollTop + clientHeight >= scrollHeight - 20) setVisibleRentsAdmin(prev => prev + 5);
-                }}>
-                  {[...rentRequests].sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleRentsAdmin).map(r => {
-                    const accObj = accountsDb.find(a => a.code === r.accCode);
-                    const isStillRented = accObj?.rentedUntil && accObj.rentedUntil > Date.now() && rentRequests.find(req => req.accCode === r.accCode && req.status === 'Đã giao acc')?.id === r.id;
-
-                    return (
-                      <div key={r.id} className="bg-[#0B1120] p-3 md:p-5 rounded-xl border border-slate-700 flex flex-col lg:flex-row gap-3 md:gap-6 items-start lg:items-center relative overflow-hidden group">
-                        {r.status === 'Đã giao acc' && isStillRented && <div className="absolute top-0 right-0 bg-emerald-500 text-white text-[10px] font-bold px-3 py-1 rounded-bl-lg z-10">ĐANG THUÊ</div>}
-                        {r.status === 'Đã giao acc' && !isStillRented && <div className="absolute top-0 right-0 bg-slate-500 text-white text-[10px] font-bold px-3 py-1 rounded-bl-lg z-10">ĐÃ HẾT HẠN</div>}
-                        {r.status === 'Đã trả acc' && <div className="absolute top-0 right-0 bg-slate-500 text-white text-[10px] font-bold px-3 py-1 rounded-bl-lg z-10">ĐÃ TRẢ ACC</div>}
-                        {r.status === 'Từ chối' && <div className="absolute top-0 right-0 bg-rose-600 text-white text-[10px] font-bold px-3 py-1 rounded-bl-lg z-10 shadow-md">ĐÃ TỪ CHỐI</div>}
-                        <div className="w-full lg:w-40 h-24 md:h-28 bg-slate-900 rounded-lg flex items-center justify-center overflow-hidden border border-slate-800 shrink-0 relative">
-                          {r.info?.kycMethod === 'vip' ? (
-                            <div className="flex flex-col items-center text-yellow-500"><Sparkles size={28} className="mb-2" /><span className="font-black text-sm uppercase">Khách VIP</span><span className="text-[9px] text-slate-400 text-center">Miễn CCCD & Cọc</span></div>
-                          ) : r.info?.kycMethod === 'khach_quen' ? (
-                            <div className="flex flex-col items-center text-emerald-500"><CheckCircle2 size={28} className="mb-2" /><span className="font-black text-sm uppercase">Khách Quen</span><span className="text-[9px] text-slate-400 text-center">Đã miễn CCCD & Cọc</span></div>
-                          ) : (r.info?.kycMethod === 'deposit' || r.info?.kycMethod === 'coc') ? (
-                            <div className="flex flex-col items-center text-rose-500"><Wallet size={28} className="mb-2" /><span className="font-black text-sm uppercase">Đã cọc 500k</span><span className="text-[9px] text-slate-400 text-center">Sẽ hoàn khi trả nick</span></div>
-                          ) : (
-                            (r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd' || r.info?.cccdNumber || r.info?.cccd_number) ? (
-                              <div className="flex flex-col items-center justify-center p-2 text-blue-400 text-center">
-                                <span className="text-[10px] text-slate-400">Số CCCD:</span>
-                                <span className="text-xs font-bold text-white font-mono mt-0.5">{r.info?.cccdNumber || r.info?.cccd_number || 'Đã xác minh'}</span>
-                                <span className="text-[9px] text-emerald-400 mt-1">Đã duyệt (Miễn cọc)</span>
-                              </div>
-                            ) : <span className="text-xs text-slate-500">Khách chưa xác minh</span>
-                          )}
-                        </div>
-                        <div className="flex-1 space-y-2 text-sm w-full">
-                          <div className="flex flex-col md:flex-row md:justify-between border-b border-slate-800 pb-2 w-full gap-1">
-                            <p className="text-xs md:text-sm">
-                              <span className="text-slate-400">Khách:</span>
-                              <button
-                                onClick={() => {
-                                  const foundUser = usersDb.find(u => u.id === r.userId);
-                                  if (foundUser) {
-                                    setEditingUser(foundUser);
-                                    setShowUserModal(true);
-                                  } else {
-                                    showToast("Không tìm thấy thông tin chi tiết khách hàng!");
-                                  }
-                                }}
-                                className="text-blue-400 font-bold text-sm md:text-base ml-1 hover:underline text-left"
-                              >
-                                {r.user}
-                              </button>
-                              {r.info?.kycMethod === 'vip' && <span className="bg-yellow-500 text-[#0B1120] text-[10px] font-black px-1.5 py-0.5 rounded ml-2 shadow-[0_0_10px_rgba(250,204,21,0.5)]">VIP</span>}
-                              <span className="inline-flex md:hidden ml-2 bg-blue-600/20 px-2 py-0.5 rounded-full border border-blue-500/40 text-blue-400 font-black text-[10px] items-center gap-1"><Clock size={10} className="animate-pulse" /> {r.date}</span>
-                            </p>
-
-                            {/* Ô THỜI GIAN HIỂN THỊ - ẨN TRÊN MOBILE (đã inline ở trên) */}
-                            <div className="hidden md:block bg-blue-600/20 px-4 py-1 rounded-full border border-blue-500/40 shadow-sm whitespace-nowrap self-center">
-                              <p className="text-blue-400 font-black text-xs uppercase tracking-widest flex items-center gap-2">
-                                <Clock size={14} className="animate-pulse" /> {r.date}
-                              </p>
-                            </div>
-
-                            <p className="text-xs md:text-sm">
-                              <span className="text-slate-400">SĐT:</span>
-                              <span className="font-bold ml-1">{r.info?.phone}</span>
-                              {r.info?.kycMethod === 'cccd' && <><br className="md:hidden" /><span className="hidden md:inline"> | </span>CCCD: {r.info?.cccdNumber}</>}
-                            </p>
-                          </div>
-                          <p>
-                            <span className="text-slate-400">Thuê Nick mã:</span>
-                            <span className="font-bold text-rose-500 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20 ml-1">{r.accCode}</span>
-                            <span className="text-slate-500 ml-2">({r.time})</span>
-                            {/* DÒNG CHÈN THÊM NGÀY GIỜ THUÊ TẠI ĐÂY */}
-
-                          </p>
-                          <div className="bg-blue-900/20 p-2.5 md:p-3 rounded-lg border border-blue-500/30 mt-2 md:mt-3 flex items-start md:items-center justify-between gap-2">
-                            <div className="min-w-0 flex-1">
-                              <p className="text-blue-400 font-bold text-[10px] md:text-xs mb-1 flex items-center gap-1"><Gamepad2 size={12} /> APP ĐIỀU KHIỂN CỦA KHÁCH:</p>
-                              <p className="text-xs md:text-base break-all">ID App: <span className="text-white font-mono bg-black/30 px-1.5 md:px-2 py-0.5 rounded text-xs md:text-base">{r.info?.awesunId}</span> <span className="mx-1 md:mx-2 text-slate-600">|</span> Mật khẩu: <span className="text-white font-mono bg-black/30 px-1.5 md:px-2 py-0.5 rounded text-xs md:text-base">{r.info?.awesunPass}</span></p>
-                            </div>
-                            <button onClick={() => copyToClipboard(`${r.info?.awesunId} ${r.info?.awesunPass}`)} className="p-2 bg-blue-500/20 rounded text-blue-400 hover:bg-blue-500 hover:text-white transition-colors shrink-0" title="Copy cả ID App & Mật khẩu"><Copy size={16} /></button>
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap lg:flex-col gap-2 w-full lg:w-auto mt-2 lg:mt-0">
-                          {r.status === 'Chờ xử lý' && (
-                            <button onClick={() => {
-                              setConfirmDialog({
-                                title: 'Xác nhận giao', message: 'Bạn đã đăng nhập thành công vào máy khách?', onConfirm: async () => {
-                                  const parseTimeStr = (str) => {
-                                    if (!str) return 0;
-                                    const s = str.toLowerCase();
-                                    const match = s.match(/(\d+)/);
-                                    if (match) {
-                                      const val = parseInt(match[1]);
-                                      if (s.includes('phút') || s.includes('p')) return val * 60 * 1000;
-                                      if (s.includes('giờ') || s.includes('h')) return val * 60 * 60 * 1000;
-                                      if (s.includes('ngày') || s.includes('d')) return val * 24 * 60 * 60 * 1000;
-                                    }
-                                    return 0;
-                                  };
-
-                                  const timeStrLower = r.time.toLowerCase();
-                                  const now = new Date();
-                                  const bonusMs = r.info?.bonusTime ? parseTimeStr(r.info.bonusTime) : 0;
-                                  let endTime;
-
-                                  // TỰ ĐỘNG BẮT KEYWORD "COMBO" VÀ TÍNH GIỜ CHUẨN XÁC
-                                  if (timeStrLower.includes('combo đêm')) {
-                                    let end = new Date(now);
-                                    end.setHours(8, 0, 0, 0); // Mặc định là 8h sáng
-                                    if (now.getHours() >= 8) end.setDate(end.getDate() + 1); // Nếu Admin giao lúc 23h, nó sẽ tính 8h sáng hôm sau
-                                    endTime = end.getTime() + bonusMs;
-                                  }
-                                  else if (timeStrLower.includes('combo ngày')) {
-                                    let end = new Date(now);
-                                    end.setHours(23, 0, 0, 0); // Mặc định là 23h đêm
-                                    if (now.getHours() >= 23) end.setDate(end.getDate() + 1);
-                                    endTime = end.getTime() + bonusMs;
-                                  }
-                                  else {
-                                    // Tính theo số giờ bình thường
-                                    let durationMs = parseTimeStr(r.time) + bonusMs;
-                                    if (durationMs === 0) durationMs = 2 * 60 * 60 * 1000; // Lỗi chữ thì cho mặc định 2 tiếng
-                                    endTime = Date.now() + durationMs;
-                                  }                                 // Lưu lên Supabase: Cập nhật tài khoản đang cho thuê và trạng thái đơn
-                                  // 1. Cập nhật bảng Accounts BẮT BUỘC TRẢ VỀ DỮ LIỆU
-                                  const { data: accData, error: accErr } = await supabase.from('accounts')
-                                    .update({
-                                      rentedUntil: endTime,
-                                      rentStartedAt: Date.now(),
-                                      currentRenterId: r.userId
-                                    })
-                                    .eq('code', r.accCode)
-                                    .select();
-
-                                  if (accErr || !accData || accData.length === 0) {
-                                    alert("❌ BẢNG ACCOUNTS TỪ CHỐI LƯU (0 dòng được sửa)!\n1. Hãy chắc chắn bạn đã chạy lệnh tắt RLS trong SQL.\n2. Mã acc này có thể bị sai lệch.");
-                                    return; // Bị lỗi là chặn ngay, không cho web giả vờ thành công
-                                  }
-
-                                  // 2. Cập nhật bảng Rent_Requests BẮT BUỘC TRẢ VỀ DỮ LIỆU
-                                  const { data: reqData, error: reqErr } = await supabase.from('rent_requests')
-                                    .update({ status: 'Đã giao acc' })
-                                    .eq('id', r.id)
-                                    .select();
-
-                                  if (reqErr || !reqData || reqData.length === 0) {
-                                    alert("❌ BẢNG THUÊ NICK TỪ CHỐI LƯU (0 dòng được sửa)!\nHãy chạy lệnh tắt RLS cho bảng rent_requests.");
-                                    return;
-                                  }
-
-                                  // 3. Vượt qua cửa ải Database thì mới cập nhật giao diện
-                                  setRentRequests(rentRequests.map(req => req.id === r.id ? { ...req, status: 'Đã giao acc' } : req));
-                                  setAccountsDb(accountsDb.map(a => a.code === r.accCode ? {
-                                    ...a,
-                                    rentedUntil: endTime,
-                                    rentStartedAt: Date.now(),
-                                    currentRenterId: r.userId
-                                  } : a));
-                                  showToast("Đã đánh dấu hoàn thành & Bắt đầu đếm ngược!");
-                                }
-                              });
-                            }} className="flex-1 bg-emerald-600 px-3 md:px-4 py-2.5 md:py-3 rounded-xl text-white text-xs md:text-sm font-bold shadow-lg shadow-emerald-600/20 hover:bg-emerald-500 transition-colors">Đã Đăng Nhập Xong</button>
-                          )}
-                          {r.status === 'Chờ xử lý' && (
-                            <button onClick={() => {
-                              setConfirmDialog({
-                                title: 'Từ chối & Hoàn trả nguồn tiền', message: 'Hệ thống sẽ hoàn Tiền Quỹ và Tiền Ví về đúng túi ban đầu của khách. Bạn chắc chắn chứ?', onConfirm: async () => {
-
-                                  // 1. Ép kiểu an toàn cho r.info để chống lỗi mất dữ liệu
-                                  let safeInfo = r.info;
-                                  if (typeof safeInfo === 'string') {
-                                    try { safeInfo = JSON.parse(safeInfo); } catch { safeInfo = {}; }
-                                  }
-                                  safeInfo = safeInfo || {};
-
-                                  // 2. Trích xuất tiền hoàn
-                                  const refundFromFund = safeInfo.paidFromFund || 0;
-                                  const refundFromMain = (safeInfo.paidFromMain || 0) + (safeInfo.depositAmount || 0);
-                                  const totalRefund = refundFromFund + refundFromMain;
-
-                                  // 3. Cảnh báo nếu dữ liệu nguồn tiền bị rỗng
-                                  if (totalRefund === 0) {
-                                    const isConfirm = window.confirm("CẢNH BÁO: Đơn này bị lỗi mất dữ liệu nguồn tiền (Hoàn = 0đ). Bạn có chắc vẫn muốn từ chối không?");
-                                    if (!isConfirm) return;
-                                  }
-
-                                  // 2. HOÀN TIỀN VỀ ĐÚNG TỪNG VÍ (Lấy Data sống từ Server chống lỗi kép)
-                                  const { data: targetUser } = await supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').eq('id', r.userId).single();
-                                  if (targetUser) {
-                                    const newBalance = targetUser.balance + refundFromMain;
-                                    const newRentFund = (targetUser.rentFund || 0) + refundFromFund;
-
-                                    // Cập nhật Supabase
-                                    const { error: userErr } = await supabase.from('users').update({
-                                      balance: newBalance,
-                                      rentFund: newRentFund
-                                    }).eq('id', r.userId);
-
-                                    if (userErr) return alert("Lỗi hoàn tiền: " + userErr.message);
-
-                                    // Ghi Lịch sử Giao dịch rành mạch
-                                    const refundTxs = [];
-                                    if (refundFromMain > 0) {
-                                      refundTxs.push({
-                                        id: `TX${Date.now()}_M`, user: targetUser.name,
-                                        action: `Hoàn tiền thuê Mã ${r.accCode} (bị từ chối)`, amount: -refundFromMain,
-                                        date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                                        status: 'Thành công', type: 'refund',
-                                        accDetails: { balanceAfter: newBalance, fundAfter: newRentFund }
-                                      });
-                                    }
-                                    if (refundFromFund > 0) {
-                                      refundTxs.push({
-                                        id: `TX${Date.now()}_F`, user: targetUser.name,
-                                        action: `Hoàn Quỹ Bảo Lưu thuê Mã ${r.accCode} (bị từ chối)`,
-                                        amount: -refundFromFund,
-                                        date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                                        status: 'Thành công', type: 'fund_refund',
-
-                                        // CHÈN THÊM DÒNG NÀY VÀO ĐÂY LÀ XONG
-                                        accDetails: { balanceAfter: newBalance, fundAfter: newRentFund }
-                                      });
-                                    }
-
-                                    if (refundTxs.length > 0) await supabase.from('transactions').insert(refundTxs);
-
-                                    // Cập nhật State RAM
-                                    setTransactionsDb(prev => [...refundTxs, ...prev]);
-                                    const updatedTargetUser = { ...targetUser, balance: newBalance, rentFund: newRentFund };
-                                    setUsersDb(prev => prev.map(u => u.id === r.userId ? updatedTargetUser : u));
-                                    if (currentUser?.id === r.userId) setCurrentUser(updatedTargetUser);
-                                  }
-
-                                  // 3. ĐỔI TRẠNG THÁI ĐƠN & GỬI TIN NHẮN
-                                  await supabase.from('rent_requests').update({ status: 'Từ chối' }).eq('id', r.id);
-                                  setRentRequests(prev => prev.map(req => req.id === r.id ? { ...req, status: 'Từ chối' } : req));
-
-                                  if (currentUser && r.userId) {
-                                    const msg = {
-                                      id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: r.userId,
-                                      content: `⚠️ Đơn thuê ${r.accCode} bị từ chối. Đã hoàn ${new Intl.NumberFormat('vi-VN').format(refundFromMain)}đ vào Ví và ${new Intl.NumberFormat('vi-VN').format(refundFromFund)}đ vào Quỹ thuê.`,
-                                      timestamp: Date.now(), isRead: false
-                                    };
-                                    await supabase.from('messages').insert([msg]);
-                                  }
-
-                                  showToast("Đã từ chối & Hoàn tiền về đúng ví!");
-                                }
-                              });
-                            }} className="flex-1 bg-rose-600/20 px-3 md:px-4 py-2.5 md:py-3 rounded-xl text-rose-500 border border-rose-500/30 text-xs md:text-sm font-bold hover:bg-rose-500 hover:text-white transition-colors">Từ Chối Đơn</button>
-                          )}
-                          {/* NÚT XÁC MINH CCCD NHANH */}
-                          {(r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd') && (() => {
-                            const targetUser = usersDb.find(u => u.id === r.userId);
-                            return !targetUser?.is_cccd_verified ? (
-                              <button onClick={async () => {
-                                const { error } = await supabase.from('users').update({ is_cccd_verified: true }).eq('id', r.userId);
-                                if (error) return showToast("Lỗi: " + error.message, 'error');
-                                setUsersDb(usersDb.map(u => u.id === r.userId ? { ...u, is_cccd_verified: true } : u));
-                                showToast(`Đã đánh dấu CCCD hợp lệ cho ${r.user}!`);
-                              }} className="flex-1 bg-purple-600/20 px-3 md:px-4 py-2.5 md:py-3 rounded-xl text-purple-400 border border-purple-500/30 text-xs md:text-sm font-bold hover:bg-purple-500 hover:text-white transition-colors flex items-center justify-center gap-1.5">
-                                <ShieldCheck size={16} /> Xác minh CCCD
-                              </button>
-                            ) : (
-                              <div className="flex-1 bg-emerald-500/10 px-3 md:px-4 py-2.5 md:py-3 rounded-xl text-emerald-400 border border-emerald-500/30 text-xs md:text-sm font-bold flex items-center justify-center gap-1.5 cursor-default">
-                                <CheckCircle2 size={16} /> CCCD đã xác minh ✓
-                              </div>
-                            );
-                          })()}
-                          {r.status === 'Đã giao acc' && isStillRented && (
-                            <button onClick={() => setEditRentModal({ req: r, acc: accObj })} className="flex-1 bg-blue-600 px-3 md:px-4 py-2.5 md:py-3 rounded-xl text-white text-xs md:text-sm font-bold hover:bg-blue-500 transition-colors flex justify-center items-center gap-1">
-                              <Edit size={16} /> Sửa Thời Gian
-                            </button>
-                          )}
-                          <button onClick={() => setConfirmDialog({ title: 'Xoá yêu cầu', message: 'Xoá yêu cầu thuê này?', onConfirm: () => setRentRequests(rentRequests.filter(x => x.id !== r.id)) })} className="px-3 md:px-4 py-2.5 md:py-3 bg-rose-500/10 text-rose-500 rounded-xl hover:bg-rose-500 hover:text-white transition-colors flex items-center justify-center shrink-0"><Trash2 size={16} /></button>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              }
-            </div>
-          )}
-
-          {/* TAB CÀY THUÊ */}
-          {adminTab === 'boosting' && (
-            <div className="p-6">
-              {/* CHÚ Ý LỆNH SET ẢNH VỀ NULL ĐỂ TRÁNH LỖI HIỂN THỊ ẢNH CŨ */}
-              <button onClick={() => { setEditingBoosting(null); setAdminBoostingImage([]); setAdminBoostType('rank'); setAdminRankOptions([{ rank: '', price: '', comboPrice: '', inputType: 'diem', maxPoints: '', basePoints: '', tierCount: 1 }]); setAdminGame(''); setAdminGameAvatar(null); setCrossfireText(''); setAdminConfigType('points_cumulative'); setIsEventMultiPackage(false); setAdminBoostingPriceUnit(''); setShowBoostingModal(true); }} className="mb-6 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 text-sm shadow-lg shadow-emerald-600/20 transition-transform hover:scale-105"><PlusCircle size={18} /> Thêm dịch vụ Cày Thuê</button>
-              {/* Modal Admin Thêm Cày Thuê */}
-              {showBoostingModal && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-                  <div className="bg-[#151D2F] border border-slate-700 w-full max-w-md md:max-w-3xl rounded-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
-                    <div className="flex justify-between items-center mb-6">
-                      <h3 className="text-xl font-bold text-white flex items-center gap-2"><Target className="text-blue-500" /> {editingBoosting ? 'Sửa Dịch Vụ' : 'Thêm Dịch Vụ Cày Thuê'}</h3>
-                      <button onClick={() => setShowBoostingModal(false)} className="text-slate-400 hover:text-white"><X size={20} /></button>
-                    </div>
-                    <form onSubmit={handleSaveBoosting}>
-                      <div className="md:grid md:grid-cols-2 md:gap-6">
-                        {/* === CỘT TRÁI: Ảnh + Cài đặt cơ bản === */}
-                        <div className="space-y-4">
-                          {/* --- KHU VỰC UP ẢNH CÀY THUÊ CÓ NÚT X --- */}
-                          <div>
-                            <label className="text-xs text-slate-400 font-bold">Ảnh mô tả dịch vụ (Tùy chọn)</label>
-                            <div className="mt-1 border border-dashed border-slate-600 rounded-xl p-4 text-center hover:bg-slate-800/50 transition-colors relative group bg-[#0B1120]">
-                              <input type="file" accept="image/*" multiple onChange={handleBoostingImageUpload} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
-                              {adminBoostingImage && adminBoostingImage.length > 0 ? (
-                                <div className="relative z-20 grid grid-cols-2 md:grid-cols-3 gap-2">
-                                  {adminBoostingImage.map((img, idx) => (
-                                    <div key={idx} className="relative">
-                                      <img src={img} className="mx-auto h-24 object-cover rounded-lg shadow-md w-full" alt="Preview" />
-                                      <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setAdminBoostingImage(prev => prev.filter((_, i) => i !== idx)); }} className="absolute top-1 right-1 bg-rose-500 hover:bg-rose-600 text-white p-1 rounded-full shadow-lg transition-colors z-30" title="Xóa ảnh này"><X size={12} /></button>
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="text-slate-500 flex flex-col items-center"><ImageIcon size={28} className="mb-2" /><span className="text-[10px] font-bold">Bấm hoặc Kéo thả nhiều ảnh</span></div>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* CHỌN LOẠI CÀY VÀ TÊN GAME */}
-                          <div className="grid grid-cols-2 gap-4">
-                            <div>
-                              <label className="text-xs text-slate-400 block mb-1">Cày gì?</label>
-                              <select name="boostType" value={adminBoostType} onChange={(e) => setAdminBoostType(e.target.value)} className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500">
-                                <option value="rank">Cày Rank</option>
-                                <option value="event">Cày Sự Kiện</option>
-                              </select>
-                            </div>
-                            {/* LUÔN HIỆN Ô TÊN GAME CHO CẢ 2 LOẠI */}
-                            <div>
-                              <label className="text-xs text-slate-400 block mb-1">Tên Game</label>
-                              <input name="game" value={adminGame} onChange={(e) => setAdminGame(e.target.value)} placeholder="VD: Liên Quân, Tốc Chiến..." className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" required />
-                            </div>
-                          </div>
-
-                          <label className="flex items-center gap-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg cursor-pointer transition-colors hover:bg-amber-500/20 mt-2">
-                            <input type="checkbox" name="isFeatured" defaultChecked={getGameInfo(editingBoosting?.game).isFeatured || false} className="w-5 h-5 accent-amber-500 cursor-pointer" />
-                            <span className="text-sm font-bold text-amber-500">🔥 Dịch vụ Nổi Bật (Ưu tiên hiển thị sảnh trang chủ)</span>
-                          </label>
-
-
-                          {/* Nếu chọn Cày Sự Kiện thì hiện thêm ô Tên Sự Kiện */}
-                          {adminBoostType === 'event' && (
-                            <div>
-                              <label className="text-xs text-rose-400 font-bold block mb-1">Sự Kiện Gì?</label>
-                              <input name="eventName" defaultValue={editingBoosting?.type === 'event' ? editingBoosting.title : ''} placeholder="VD: Cày Sổ Sứ Mệnh, Sự kiện Tết..." className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-rose-500" required />
-                            </div>
-                          )}
-
-                          {adminBoostType === 'event' && (
-                            <div className="mt-2 space-y-2">
-                              <label className="flex items-center gap-3 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg cursor-pointer transition-colors hover:bg-blue-500/20">
-                                <input type="checkbox" checked={isEventMultiPackage} onChange={(e) => setIsEventMultiPackage(e.target.checked)} className="w-5 h-5 accent-blue-500 cursor-pointer" />
-                                <span className="text-sm font-bold text-blue-400">Bật chia nhiều Gói nhỏ (Cày nhiều mốc)</span>
-                              </label>
-                              {!isEventMultiPackage && (
-                                <div className="flex flex-col gap-2 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg transition-colors shadow-inner">
-                                  <label className="flex items-center gap-3 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      name="allowQuantity"
-                                      defaultChecked={editingBoosting?.allow_quantity || false}
-                                      className="w-5 h-5 accent-emerald-500 cursor-pointer"
-                                    />
-                                    <div className="flex flex-col">
-                                      <span className="text-sm font-bold text-emerald-400">Cho phép khách điền số lượng</span>
-                                      <span className="text-[10px] text-slate-500">Tự động nhân giá với số lượng khách điền</span>
-                                    </div>
-                                  </label>
-                                  <div className="flex items-center justify-between gap-2 border-t border-emerald-500/20 pt-2">
-                                    <span className="text-[11px] font-bold text-slate-300">Giới hạn 1 lần mua:</span>
-                                    <input type="number" name="maxQuantityPerOrder" min="0" defaultValue={getGameInfo(editingBoosting?.game).maxQuantityPerOrder || 0} placeholder="0 = Không giới hạn" className="w-24 p-1.5 bg-[#0B1120] border border-emerald-500/50 rounded text-xs text-white font-bold outline-none focus:border-emerald-400 text-center" />
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {adminBoostType === 'rank' ? (
-                            <div className="space-y-4 mt-4">
-                              <div><label className="text-xs text-slate-400 block mb-1">Tiêu đề Dịch vụ (Hiển thị to)</label><input name="title" defaultValue={editingBoosting?.title} className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" required /></div>
-                              <div><label className="text-xs text-slate-400 block mb-1">Mô tả chi tiết</label><textarea name="desc" defaultValue={editingBoosting?.desc} rows="3" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" required></textarea></div>
-                              <div><label className="text-xs text-slate-400 block mb-1">Đơn vị hiển thị sau giá <span className="text-slate-600">(VD: điểm, bậc, gói...)</span></label><input name="priceUnit" value={adminBoostingPriceUnit} onChange={e => setAdminBoostingPriceUnit(e.target.value)} placeholder="Để trống nếu không cần" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-emerald-500" /></div>
-                            </div>
-                          ) : (
-                            <>
-                              <div><label className="text-xs text-slate-400 block mb-1">Mô tả chi tiết sự kiện</label><textarea name="amount" defaultValue={editingBoosting?.type === 'event' ? editingBoosting.desc : ''} rows="3" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" required></textarea></div>
-                              <div><label className="text-xs text-slate-400 block mb-1">Đơn vị hiển thị sau giá <span className="text-slate-600">(VD: điểm, bậc, gói...)</span></label><input name="priceUnit" value={adminBoostingPriceUnit} onChange={e => setAdminBoostingPriceUnit(e.target.value)} placeholder="Để trống nếu không cần" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-emerald-500" /></div>
-                              <label className="flex items-center gap-3 p-3 bg-rose-500/10 border border-rose-500/30 rounded-lg cursor-pointer mt-2">
-                                <input type="checkbox" name="requireLogin" defaultChecked={editingBoosting?.type === 'event' ? editingBoosting.require_login : false} className="w-5 h-5 accent-rose-500 cursor-pointer" />
-                                <span className="text-sm font-bold text-rose-400">Yêu cầu cung cấp TK/MK Game?</span>
-                              </label>
-                            </>
-                          )}
-                        </div>
-                        {/* === CỘT PHẢI: Chỉ chứa Bảng giá mốc === */}
-                        <div className="space-y-4 mt-4 md:mt-0">
-                          {(adminBoostType === 'rank' || (adminBoostType === 'event' && isEventMultiPackage)) ? (
-                            <div className="bg-blue-900/10 p-4 rounded-xl border border-blue-500/30">
-                              <div className="flex justify-between items-center mb-3">
-                                <label className="text-sm text-blue-400 font-bold flex items-center gap-2">
-                                  <Target size={16} /> CẤU HÌNH MỐC ĐIỂM (Cộng dồn)
-                                </label>
-                              </div>
-                              <div className="space-y-2">
-                                <p className="text-xs text-emerald-400 mb-2">Nhập danh sách theo định dạng: <span className="font-bold text-white">Tên Rank | Điểm mốc | Giá</span> (Mỗi rank 1 dòng)</p>
-                                <p className="text-[10px] text-slate-500 mb-2">Cột giá hỗ trợ: <span className="text-cyan-400">300k/200 điểm</span> (tự tính 1500đ/điểm), <span className="text-cyan-400">25k/100</span> (tự tính 250đ/điểm), hoặc số thuần <span className="text-cyan-400">1500</span></p>
-                                <textarea
-                                  value={crossfireText}
-                                  onChange={(e) => setCrossfireText(e.target.value)}
-                                  placeholder={`Ví dụ:\nVàng | 1800 | 25k/100 điểm\nBạch Kim | 2100 | 30k/100 điểm\nHuyền Thoại | 3300 | 300k/200 điểm\nThần Thoại | 3500 | 450k/200 điểm\nTruyền Kỳ | 3700 | 0`}
-                                  className="w-full h-[250px] p-3 bg-[#0B1120] border border-emerald-500/50 rounded-lg text-emerald-400 font-mono text-sm outline-none focus:border-emerald-400"
-                                  required
-                                ></textarea>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="mt-4 grid grid-cols-2 gap-4">
-                              <div><label className="text-xs text-emerald-400 block mb-1">Giá tiền gốc (VNĐ)</label><input name="basePrice" type="number" defaultValue={editingBoosting ? (editingBoosting.oldPrice || editingBoosting.price) : ''} className="w-full p-3 bg-[#0B1120] border border-emerald-500/50 rounded-lg text-emerald-400 font-bold outline-none focus:border-emerald-500" required /></div>
-                              <div><label className="text-xs text-rose-400 block mb-1">Giá đã giảm (Tùy chọn)</label><input name="discountedPrice" type="number" defaultValue={editingBoosting?.oldPrice ? editingBoosting.price : ''} className="w-full p-3 bg-[#0B1120] border border-rose-500/50 rounded-lg text-rose-400 font-bold outline-none focus:border-rose-400" /></div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl mt-6 shadow-lg shadow-blue-600/20">Lưu Dịch Vụ</button>
-                    </form>
-                  </div>
-                </div>
-              )}
-              {/* --- LỊCH SỬ ĐƠN CÀY THUÊ DÀNH CHO ADMIN --- */}
-              {boostingRequests.length > 0 && (
-                <div className="mb-8 border border-blue-500/30 rounded-xl overflow-hidden shadow-lg">
-                  <div className="bg-blue-900/30 p-3 font-bold text-blue-400 border-b border-blue-500/30 text-sm flex items-center gap-2">
-                    <History size={18} /> QUẢN LÝ ĐƠN KHÁCH ĐẶT CÀY THUÊ
-                  </div>
-                  {boostingRequests.map(req => (
-                    <div key={req.id} className="p-4 bg-[#0B1120] border-b border-slate-800 text-sm flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
-                      <div className="flex-1">
-                        <div className="flex flex-wrap items-center gap-2 mb-2">
-                          <p className="font-bold text-white">
-                            <span
-                              className="text-blue-400 cursor-pointer hover:underline"
+                            <button
+                              type="button"
+                              aria-label={`Xóa ${acc.code}`}
                               onClick={() => {
-                                const foundUser = usersDb.find(u => u.name === req.user);
-                                if (foundUser) {
-                                  setEditingUser(foundUser);
-                                  setShowUserModal(true);
-                                } else {
-                                  showToast("Không tìm thấy thông tin chi tiết khách hàng!", "error");
-                                }
+                                setConfirmDialog({
+                                  title: 'Xoá Nick', message: `Xoá nick mã ${acc.code}?`, onConfirm: async () => {
+                                    await supabase.from('accounts').delete().eq('id', acc.id);
+                                    setAccountsDb(accountsDb.filter(a => a.id !== acc.id));
+                                    showToast("Đã xoá nick vĩnh viễn!");
+                                  }
+                                })
                               }}
+                              className="p-2 bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 cursor-pointer"
+                              title="Xoá"
                             >
-                              {req.user}
-                            </span> đặt gói: {req.boostingTitle} <span className="text-xs text-slate-500 font-normal">({req.date})</span>
-                          </p>
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${req.status === 'Hoàn thành' ? 'bg-emerald-500/20 text-emerald-400' : req.status === 'Đang cày' ? 'bg-blue-500/20 text-blue-400' : req.status === 'Đã hủy' ? 'bg-rose-500/20 text-rose-400' : 'bg-yellow-500/20 text-yellow-400'}`}>
-                            {req.status || 'Chờ xử lý'}
-                          </span>
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
                         </div>
-                        <div className="bg-slate-900/50 p-3 rounded-lg border border-slate-800">
-                          <p className="text-xs text-slate-400">
-                            {req.info.loginMethod === 'Không Cần' ? (
-                              <>Mã sự kiện / Link: <span className="text-white font-mono">{req.info.username}</span></>
-                            ) : (
-                              <>Nền tảng: <span className="text-white font-bold">{req.info.loginMethod}</span> | TK: <span className="text-white font-mono">{req.info.username}</span> | MK: <span className="text-white font-mono">{req.info.password}</span></>
-                            )}
-                          </p>
-                          {req.info.note && <p className="text-xs text-yellow-500 mt-1 italic">Ghi chú: {req.info.note}</p>}
-                        </div>
-                      </div>
-                      <div className="flex flex-row md:flex-col gap-2 shrink-0 w-full md:w-auto">
-                        <select
-                          value={req.status || 'Chờ xử lý'}
-                          onChange={async (e) => {
-                            const newStatus = e.target.value;
-
-                            // 1. Cập nhật trạng thái lên Database
-                            await supabase.from('boosting_requests').update({ status: newStatus }).eq('id', req.id);
-                            await supabase.from('transactions').update({ status: newStatus }).eq('reqId', req.id);
-
-                            // 2. TỰ ĐỘNG BẮN TIN NHẮN THÔNG BÁO CHO KHÁCH
-                            const targetUser = usersDb.find(u => u.name === req.user);
-                            if (targetUser && currentUser) {
-                              let msgContent = `[HỆ THỐNG] Đơn cày thuê "${req.boostingTitle}" của bạn đã chuyển sang trạng thái: ${newStatus.toUpperCase()}`;
-
-                              // Tùy biến câu chào theo từng trạng thái cho chuyên nghiệp
-                              if (newStatus === 'Hoàn thành') {
-                                msgContent = `🎉 Chúc mừng! Đơn cày thuê "${req.boostingTitle}" của bạn đã HOÀN THÀNH. Vui lòng vào game kiểm tra lại nhé! Cảm ơn bạn đã tin tưởng Shop.`;
-                              } else if (newStatus === 'Đang cày') {
-                                msgContent = `🎮 Đơn cày thuê "${req.boostingTitle}" của bạn ĐANG ĐƯỢC XỬ LÝ. Vui lòng KHÔNG đăng nhập vào game trong lúc này để tránh làm văng nick người cày nhé!`;
-                              }
-
-                              const newMsg = {
-                                id: `MSG${Date.now()}`,
-                                senderId: currentUser.id,
-                                receiverId: targetUser.id,
-                                content: msgContent,
-                                timestamp: Date.now(),
-                                isRead: false
-                              };
-
-                              // Đẩy tin nhắn lên DB và cập nhật màn hình
-                              await supabase.from('messages').insert([newMsg]);
-                            }
-
-                            // 3. Hiển thị trạng thái mới ra màn hình Admin
-                            setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: newStatus } : r));
-                            setTransactionsDb(transactionsDb.map(tx => tx.reqId === req.id ? { ...tx, status: newStatus } : tx));
-                            showToast(`Đã chuyển trạng thái & Gửi tin nhắn tự động cho ${req.user}!`);
-                          }}
-                          className="flex-1 md:flex-none bg-[#151D2F] text-white text-xs p-2 rounded outline-none border border-slate-700 focus:border-blue-500 font-bold cursor-pointer"
-                        >
-                          <option value="Chờ xử lý">⏳ Chờ xử lý</option>
-                          <option value="Đang cày">🎮 Đang cày</option>
-                          <option value="Hoàn thành">✅ Hoàn thành</option>
-                        </select>
-                        {req.status !== 'Đã hủy' && req.status !== 'Hoàn thành' && (
-                          <button onClick={() => setConfirmDialog({
-                            title: 'Hủy đơn & Hoàn tiền', message: `Hủy đơn "${req.boostingTitle}" và hoàn ${new Intl.NumberFormat('vi-VN').format(req.info?.amount || 0)}đ cho ${req.user}?`, onConfirm: async () => {
-                              const refundAmount = req.info?.amount || 0;
-                              const targetUser = usersDb.find(u => u.name === req.user);
-                              if (!targetUser) { showToast('Không tìm thấy người dùng!', 'error'); return; }
-
-                              // Hoàn tiền cho khách (trigger cho phép admin update)
-                              if (refundAmount > 0) {
-                                const { error: refundErr } = await supabase.from('users').update({ balance: (targetUser.balance || 0) + refundAmount }).eq('id', targetUser.id);
-                                if (refundErr) { showToast('Lỗi hoàn tiền: ' + refundErr.message, 'error'); return; }
-                              }
-
-                              // Cập nhật trạng thái đơn
-                              await supabase.from('boosting_requests').update({ status: 'Đã hủy' }).eq('id', req.id);
-
-                              // Ghi lịch sử hoàn tiền
-                              const refundTx = {
-                                id: `RF${Date.now()}`, user: req.user, action: `Hoàn tiền hủy đơn: ${req.boostingTitle}`,
-                                amount: refundAmount, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                                status: 'Thành công', type: 'boosting'
-                              };
-                              await supabase.from('transactions').insert([refundTx]);
-
-                              // Gửi tin nhắn cho khách
-                              if (targetUser && currentUser) {
-                                const msg = {
-                                  id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: targetUser.id,
-                                  content: `💰 Đơn cày thuê "${req.boostingTitle}" đã bị HỦY. Bạn đã được hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ vào số dư.`,
-                                  timestamp: Date.now(), isRead: false
-                                };
-                                await supabase.from('messages').insert([msg]);
-                              }
-
-                              // Cập nhật UI
-                              setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: 'Đã hủy' } : r));
-                              setUsersDb(usersDb.map(u => u.id === targetUser.id ? { ...u, balance: (u.balance || 0) + refundAmount } : u));
-                              setTransactionsDb([refundTx, ...transactionsDb]);
-                              showToast(`Đã hủy đơn & hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ cho ${req.user}!`);
-                            }
-                          })} className="p-2 bg-yellow-500/10 text-yellow-500 rounded hover:bg-yellow-500 hover:text-white flex items-center justify-center text-xs transition-colors font-bold gap-1 whitespace-nowrap">
-                            <RotateCcw size={14} /> <span className="hidden md:inline">Hủy & Hoàn tiền</span><span className="md:hidden">Hủy đơn</span>
-                          </button>
-                        )}
-                        {req.status === 'Đã hủy' && (
-                          <span className="px-2 py-1 bg-rose-500/10 text-rose-400 rounded text-[10px] font-bold">ĐÃ HỦY</span>
-                        )}
-                        <button onClick={() => setConfirmDialog({
-                          title: 'Xoá đơn', message: 'Bạn có chắc chắn muốn xoá đơn cày thuê này không?', onConfirm: async () => {
-                            await supabase.from('boosting_requests').delete().eq('id', req.id);
-                            setBoostingRequests(boostingRequests.filter(x => x.id !== req.id));
-                            showToast("Đã xóa đơn cày thuê khỏi Database!");
-                          }
-                        })} className="p-2 bg-rose-500/10 text-rose-500 rounded hover:bg-rose-500 hover:text-white flex items-center justify-center text-xs transition-colors font-bold"><Trash2 size={14} className="md:mr-0 mr-1" /> <span className="md:hidden">Xóa đơn</span></button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
-              {/* -------------------------------------------------- */}
-              {/* ADMIN FILTER CHO DANH SÁCH CÀY THUÊ */}
-              <div className="flex flex-col md:flex-row gap-4 justify-between items-center mb-6 border-b border-slate-800 pb-6">
-                <div className="flex gap-2 w-full md:w-auto">
-                  <button onClick={() => { setAdminBoostingCategoryFilter('rank'); setAdminBoostingGameFilter('Tất cả'); }} className={`flex-1 md:flex-none px-4 py-2 text-sm font-bold rounded-xl transition-all ${adminBoostingCategoryFilter === 'rank' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20' : 'bg-[#151D2F] text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800'}`}>Cày Rank</button>
-                  <button onClick={() => { setAdminBoostingCategoryFilter('event'); setAdminBoostingGameFilter('Tất cả'); }} className={`flex-1 md:flex-none px-4 py-2 text-sm font-bold rounded-xl transition-all ${adminBoostingCategoryFilter === 'event' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20' : 'bg-[#151D2F] text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800'}`}>Cày Sự Kiện</button>
-                </div>
-                <div className="flex gap-2 overflow-x-auto max-w-full hide-scrollbar snap-x snap-mandatory">
-                  {['Tất cả', ...new Set(boostingDb.filter(b => (b.type || 'rank') === adminBoostingCategoryFilter).map(b => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } }))].map(game => (
-                    <button key={game} onClick={() => setAdminBoostingGameFilter(game)} className={`px-3 py-1.5 whitespace-nowrap text-xs font-bold rounded-lg flex-shrink-0 transition-all border snap-start ${adminBoostingGameFilter === game ? 'bg-emerald-600 text-white border-emerald-500 shadow-lg shadow-emerald-500/20' : 'bg-[#151D2F] text-slate-400 border-slate-800 hover:bg-slate-800'}`}>{game === 'Tất cả' ? 'Tất cả Game' : game}</button>
-                  ))}
-                </div>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {boostingDb.filter(b => { const gn = (() => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } })(); return (b.type || 'rank') === adminBoostingCategoryFilter && (adminBoostingGameFilter === 'Tất cả' || gn === adminBoostingGameFilter); }).map(b => {
-                  const adminGN = (() => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } })();
-                  return (
-                    <div key={b.id} className="bg-[#0B1120] p-4 rounded-xl border border-slate-700 flex flex-col group hover:border-blue-500/50 transition-colors">
-                      <div className="flex justify-between items-start mb-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-blue-400 bg-blue-500/10 px-2 py-1 rounded">{adminGN}</span>
-                          {(() => {
-                            let isFeatured = false;
-                            try { isFeatured = JSON.parse(b.game).isFeatured; } catch { /* ignore */ }
-                            return isFeatured && <span className="text-[10px] font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded">🔥 Nổi Bật</span>;
-                          })()}
-                        </div>
-                        <span className="text-rose-400 font-black text-lg">{new Intl.NumberFormat('vi-VN').format(b.price)}đ{b.priceUnit && <span className="text-slate-400 font-bold text-xs">/{b.priceUnit}</span>}</span>
-                      </div>
-                      <span className="text-white font-bold mb-2 line-clamp-2">{b.title}</span>
-                      <p className="text-xs text-slate-500 mb-4 flex-1 line-clamp-2">{b.desc}</p>
-                      <div className="flex gap-2 border-t border-slate-800 pt-3">
-                        <button onClick={() => {
-                          let gName = b.game || '';
-                          let gAvatar = null;
-                          try { const p = JSON.parse(b.game); gName = p.name || ''; gAvatar = p.avatar || null; } catch { /* ignore */ }
-                          setEditingBoosting(b); setAdminBoostingImage(b.image ? b.image.split(',') : []); setAdminBoostType(b.type || 'rank'); setAdminRankOptions(b.rankOptions?.length > 0 ? b.rankOptions.map(o => ({ rank: o.rank || '', price: o.price || '', comboPrice: o.comboPrice || '', inputType: 'diem', maxPoints: o.maxPoints || '', basePoints: o.basePoints || '', tierCount: o.tierCount || 1 })) : [{ rank: '', price: '', comboPrice: '', inputType: 'diem', maxPoints: '', basePoints: '', tierCount: 1 }]); setAdminGame(gName); setAdminGameAvatar(gAvatar); setCrossfireText(b.rankOptions?.map(opt => `${opt.name || opt.rank} | ${opt.points || 0} | ${opt.price || 0}`).join('\n') || ''); setAdminConfigType('points_cumulative'); setIsEventMultiPackage(b.type === 'event' && b.rankOptions?.length > 0); setAdminBoostingPriceUnit(b.priceUnit || ''); setShowBoostingModal(true);
-                        }} className="flex-1 py-1.5 bg-blue-500/10 text-blue-400 rounded hover:bg-blue-500 hover:text-white transition-colors text-xs font-bold flex justify-center items-center gap-1"><Edit size={14} /> Sửa</button>
-                        <button onClick={() => setConfirmDialog({
-                          title: 'Xoá dịch vụ', message: 'Xoá dịch vụ cày thuê này?', onConfirm: async () => {
-                            await supabase.from('boosting').delete().eq('id', b.id);
-                            setBoostingDb(boostingDb.filter(x => x.id !== b.id));
-                            showToast("Đã xóa dịch vụ vĩnh viễn!");
-                          }
-                        })} className="flex-1 py-1.5 bg-rose-500/10 text-rose-400 rounded hover:bg-rose-500 hover:text-white transition-colors text-xs font-bold flex justify-center items-center gap-1"><Trash2 size={14} /> Xoá</button>                        </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* TAB VÒNG QUAY */}
-          {adminTab === 'wheel' && (
-            <div className="p-6">
-              {/* 1. KHỐI CẤU HÌNH TRẠNG THÁI, THỜI GIAN & MỐC NỔ BẢO HIỂM VQMM */}
-              <div className="bg-gradient-to-br from-[#0B1120] via-[#0e1629] to-[#070b14] border border-amber-500/40 p-5 sm:p-6 rounded-2xl mb-8 shadow-2xl space-y-6">
-                {/* HEADER & TRẠNG THÁI REALTIME */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500/20 via-rose-500/20 to-yellow-500/10 border border-amber-500/40 flex items-center justify-center text-2xl shrink-0 shadow-inner">
-                      🎡
-                    </div>
-                    <div>
-                      <h3 className="text-white font-black text-lg sm:text-xl flex items-center gap-2 tracking-wide">
-                        Cấu Hình Sự Kiện & Quản Lý Vòng Quay May Mắn (VQMM)
+              {/* TAB NẠP TIỀN & VOUCHER KHUYẾN MÃI */}
+              {adminTab === 'deposits' && (
+                <div className="space-y-6">
+                  <div className={panelCls}>
+                    <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5">
+                      <h3 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                        <Settings2 size={16} className="text-[#0A58CA]" aria-hidden="true" /> Cài đặt khuyến mãi nạp tiền
                       </h3>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Quản lý ẩn/mở sự kiện toàn website, hẹn giờ bắt đầu - kết thúc, mốc nổ bảo hiểm Giày Thần Tốc và chi phí quay.
+                    </div>
+                    <div className="p-5">
+                      <form
+                        key={`${depositBonusConfig.minAmount}_${depositBonusConfig.bonusSpins}`}
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const minVal = parseInt(e.target.minAmount.value) || 0;
+                          const spinsVal = parseInt(e.target.bonusSpins.value) || 0;
+                          const newConfig = {
+                            minAmount: minVal,
+                            bonusSpins: spinsVal
+                          };
+                          setDepositBonusConfig(newConfig);
+                          localStorage.setItem('shop_deposit_config', JSON.stringify(newConfig));
+
+                          try {
+                            const { error } = await supabase
+                              .from('site_config')
+                              .upsert({ id: 'deposit_bonus', value: newConfig, updated_at: new Date().toISOString() });
+
+                            if (error) {
+                              console.warn("Cảnh báo lưu site_config:", error);
+                              showToast("Đã lưu cài đặt khuyến mãi thành công!", "success");
+                            } else {
+                              showToast("Lưu cài đặt khuyến mãi nạp thành công!", "success");
+                            }
+                          } catch (err) {
+                            console.error(err);
+                            showToast("Đã lưu cài đặt khuyến mãi nạp!", "success");
+                          }
+                        }}
+                        className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"
+                      >
+                        <div>
+                          <label htmlFor="deposit-min-amount" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mốc nạp tối thiểu (VNĐ)</label>
+                          <input id="deposit-min-amount" name="minAmount" type="number" defaultValue={depositBonusConfig.minAmount} className={`${inputCls} tabular-nums font-semibold text-[#0D8A5E]`} required />
+                        </div>
+                        <div>
+                          <label htmlFor="deposit-bonus-spins" className="text-xs text-[#4B5563] font-medium block mb-1.5">Số lượt quay tặng (Spin)</label>
+                          <input id="deposit-bonus-spins" name="bonusSpins" type="number" defaultValue={depositBonusConfig.bonusSpins} className={`${inputCls} tabular-nums font-semibold text-[#D9820B]`} required />
+                        </div>
+                        <button type="submit" className="btn-royal-primary rounded-lg !min-h-[36px] !h-9 text-xs sm:text-sm cursor-pointer">
+                          Lưu cài đặt
+                        </button>
+                      </form>
+                      <p className="text-xs text-[#6B7280] mt-3 flex items-center gap-1.5">
+                        <AlertCircle size={13} className="text-[#D9820B] shrink-0" aria-hidden="true" /> Hệ thống tự động tính lượt tặng khi duyệt lệnh nạp (VD: mốc 50k tặng 1 lượt, nạp 100k tặng 2 lượt).
                       </p>
                     </div>
                   </div>
 
-                  {/* BADGE TRẠNG THÁI HIỆN TẠI & ĐỒNG HỒ ĐẾM NGƯỢC */}
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {wheelConfig.status === 'hidden' ? (
-                      <span className="px-3.5 py-1.5 rounded-full text-xs font-black bg-rose-500/20 text-rose-300 border border-rose-500/50 flex items-center gap-1.5 shadow-[0_0_15px_rgba(244,63,94,0.35)]">
-                        <EyeOff size={14} /> SỰ KIỆN ĐANG ẨN (CHỈ ADMIN TEST)
-                      </span>
-                    ) : wheelConfig.status === 'closed' ? (
-                      <span className="px-3.5 py-1.5 rounded-full text-xs font-black bg-slate-500/20 text-slate-400 border border-slate-600/50 flex items-center gap-1.5">
-                        <AlertCircle size={14} /> SỰ KIỆN ĐÃ ĐÓNG / TẠM DỪNG
-                      </span>
-                    ) : wheelConfig.status === 'auto' ? (
-                      <span className="px-3.5 py-1.5 rounded-full text-xs font-black bg-amber-500/20 text-amber-300 border border-amber-500/50 flex items-center gap-1.5 shadow-[0_0_15px_rgba(245,158,11,0.3)]">
-                        <Clock size={14} /> TỰ ĐỘNG THEO LỊCH TRÌNH
-                      </span>
-                    ) : (
-                      <span className="px-3.5 py-1.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 flex items-center gap-1.5 shadow-[0_0_15px_rgba(16,185,129,0.35)] animate-pulse">
-                        <CheckCircle2 size={14} /> SỰ KIỆN ĐANG MỞ (CÔNG KHAI)
-                      </span>
-                    )}
-
-                    {/* Đếm ngược / Hạn hiệu lực */}
-                    <span className="px-3 py-1.5 rounded-xl text-xs font-mono font-bold bg-slate-900/80 text-amber-400 border border-amber-500/30">
-                      ⏳ {wheelCountdown.isExpired ? 'Đã hết hạn' : wheelCountdown.isUpcoming ? `Mở sau: ${wheelCountdown.days}N ${wheelCountdown.hours}:${wheelCountdown.minutes}:${wheelCountdown.seconds}` : `Còn: ${wheelCountdown.days}N ${wheelCountdown.hours}:${wheelCountdown.minutes}:${wheelCountdown.seconds}`}
-                    </span>
-                  </div>
-                </div>
-
-                {/* THANH THAO TÁC NHANH 1-CHẠM (QUICK ACTION BUTTONS) */}
-                <div className="bg-slate-950/70 p-3 sm:p-3.5 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                    <Zap size={14} className="text-amber-400" /> Thao tác nhanh 1 chạm:
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const newConfig = { ...wheelConfig, status: 'active', updated_at: new Date().toISOString() };
-                        setWheelConfig(newConfig);
-                        localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
-                        try {
-                          await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
-                        } catch { /* ignore */ }
-                        showToast("Đã MỞ sự kiện Vòng Quay May Mắn công khai cho toàn bộ khách hàng!", "success");
-                      }}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${
-                        wheelConfig.status === 'active'
-                          ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-400 scale-105'
-                          : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20'
-                      }`}
-                    >
-                      <Eye size={14} /> 🟢 Mở Sự Kiện (Hiện Toàn Web)
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const newConfig = { ...wheelConfig, status: 'hidden', updated_at: new Date().toISOString() };
-                        setWheelConfig(newConfig);
-                        localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
-                        try {
-                          await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
-                        } catch { /* ignore */ }
-                        showToast("Đã ẨN sự kiện Vòng Quay May Mắn (Chỉ Admin thấy để test)!", "info");
-                      }}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${
-                        wheelConfig.status === 'hidden'
-                          ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30 ring-2 ring-rose-400 scale-105'
-                          : 'bg-rose-500/10 text-rose-400 border border-rose-500/30 hover:bg-rose-500/20'
-                      }`}
-                    >
-                      <EyeOff size={14} /> 🔴 Ẩn Sự Kiện (Chỉ Admin Thấy)
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const newConfig = { ...wheelConfig, status: 'auto', updated_at: new Date().toISOString() };
-                        setWheelConfig(newConfig);
-                        localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
-                        try {
-                          await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
-                        } catch { /* ignore */ }
-                        showToast("Đã chuyển sang chế độ TỰ ĐỘNG THEO LỊCH (Bắt đầu & Kết thúc)!", "success");
-                      }}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer ${
-                        wheelConfig.status === 'auto'
-                          ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30 ring-2 ring-amber-400 scale-105'
-                          : 'bg-amber-500/10 text-amber-400 border border-amber-500/30 hover:bg-amber-500/20'
-                      }`}
-                    >
-                      <Clock size={14} /> ⏰ Chế Độ Tự Động Theo Giờ
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const newConfig = { ...wheelConfig, status: 'closed', updated_at: new Date().toISOString() };
-                        setWheelConfig(newConfig);
-                        localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
-                        try {
-                          await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
-                        } catch { /* ignore */ }
-                        showToast("Đã TẮT / ĐÓNG hẳn sự kiện Vòng Quay May Mắn trên toàn website!", "info");
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                        wheelConfig.status === 'closed'
-                          ? 'bg-slate-700 text-white ring-2 ring-slate-400'
-                          : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
-                      }`}
-                    >
-                      <X size={13} /> ⛔ Đóng Sự Kiện
-                    </button>
-                  </div>
-                </div>
-
-                {/* FORM CẤU HÌNH CHI TIẾT */}
-                <form
-                  key={wheelConfig.updated_at || wheelConfig.status || 'wheel-form'}
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    const form = e.target;
-                    const rawStart = form.startTime.value;
-                    const rawEnd = form.endTime.value;
-
-                    const formattedStartTime = rawStart ? (rawStart.includes('+') ? rawStart : `${rawStart}:00+07:00`) : (wheelConfig.startTime || '2026-10-15T00:00:00+07:00');
-                    const formattedEndTime = rawEnd ? (rawEnd.includes('+') ? rawEnd : `${rawEnd}:00+07:00`) : (wheelConfig.endTime || '2026-10-31T23:59:59+07:00');
-
-                    const newConfig = {
-                      ...wheelConfig,
-                      status: form.status.value,
-                      startTime: formattedStartTime,
-                      endTime: formattedEndTime,
-                      pityTarget: Math.max(1, parseInt(form.pityTarget.value) || 120),
-                      moneyCost: Math.max(1000, parseInt(form.moneyCost.value) || 20000),
-                      spinCost: Math.max(1, parseInt(form.spinCost.value) || 1),
-                      ticketPrice: Math.max(1000, parseInt(form.ticketPrice?.value) || 20000),
-                      updated_at: new Date().toISOString()
-                    };
-
-                    setWheelConfig(newConfig);
-                    localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
-                    try {
-                      await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
-                    } catch (err) {
-                      console.warn("Lỗi lưu site_config wheel_config:", err);
-                    }
-                    showToast("Lưu toàn bộ cài đặt Vòng Quay May Mắn thành công!", "success");
-                  }}
-                  className="space-y-4"
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {/* TRƯỜNG 1: TRẠNG THÁI SỰ KIỆN */}
-                    <div>
-                      <label className="text-xs text-slate-300 font-bold block mb-1.5 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <Settings size={14} className="text-amber-400" />
-                          Trạng Thái Sự Kiện
-                        </span>
-                      </label>
-                      <select
-                        name="status"
-                        defaultValue={wheelConfig.status || 'closed'}
-                        className="w-full p-3 bg-[#151D2F] border border-amber-500/40 rounded-xl text-sm font-bold text-amber-300 outline-none focus:border-amber-400 transition-colors"
-                      >
-                        <option value="active">🟢 Luôn Mở (Khách quay bình thường)</option>
-                        <option value="hidden">🔴 Đang Ẩn (Chỉ Admin thấy để test)</option>
-                        <option value="auto">⏰ Tự Động (Theo giờ Bắt đầu & Kết thúc)</option>
-                        <option value="closed">⛔ Đã Kết Thúc (Tắt hẳn toàn web)</option>
-                      </select>
-                      <span className="text-[11px] text-slate-400 block mt-1">
-                        Nút ẩn/mở sự kiện toàn website
-                      </span>
-                    </div>
-
-                    {/* TRƯỜNG 2: THỜI GIAN BẮT ĐẦU */}
-                    <div>
-                      <label className="text-xs text-slate-300 font-bold block mb-1.5 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <Clock size={14} className="text-blue-400" />
-                          Thời Gian Bắt Đầu (UTC+7)
-                        </span>
-                      </label>
-                      <input
-                        name="startTime"
-                        type="datetime-local"
-                        defaultValue={formatDateTimeLocal(wheelConfig.startTime || '2026-10-15T00:00:00+07:00')}
-                        className="w-full p-3 bg-[#151D2F] border border-blue-500/40 rounded-xl text-sm font-bold text-white outline-none focus:border-blue-400 transition-colors"
-                        required
-                      />
-                      <span className="text-[11px] text-slate-400 block mt-1">
-                        Thời điểm chính thức mở sự kiện
-                      </span>
-                    </div>
-
-                    {/* TRƯỜNG 3: THỜI GIAN KẾT THÚC */}
-                    <div>
-                      <label className="text-xs text-slate-300 font-bold block mb-1.5 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <Clock size={14} className="text-rose-400" />
-                          Thời Gian Kết Thúc (UTC+7)
-                        </span>
-                      </label>
-                      <input
-                        name="endTime"
-                        type="datetime-local"
-                        defaultValue={formatDateTimeLocal(wheelConfig.endTime || '2026-10-31T23:59:59+07:00')}
-                        className="w-full p-3 bg-[#151D2F] border border-rose-500/40 rounded-xl text-sm font-bold text-white outline-none focus:border-rose-400 transition-colors"
-                        required
-                      />
-                      <span className="text-[11px] text-slate-400 block mt-1">
-                        Hạn chót đếm ngược kết thúc sự kiện
-                      </span>
-                    </div>
-
-                    {/* TRƯỜNG 4: MỐC NỔ BẢO HIỂM */}
-                    <div>
-                      <label className="text-xs text-slate-300 font-bold block mb-1.5 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          <Shield size={14} className="text-yellow-400" />
-                          Mốc Nổ Bảo Hiểm (Số Lượt)
-                        </span>
-                        <span className="text-[11px] text-amber-400 font-mono font-bold">Lần {Number(wheelConfig.pityTarget || 120) + 1} nổ 100%</span>
-                      </label>
-                      <input
-                        name="pityTarget"
-                        type="number"
-                        min="1"
-                        max="1000"
-                        defaultValue={wheelConfig.pityTarget || 120}
-                        className="w-full p-3 bg-[#151D2F] border border-yellow-500/40 rounded-xl text-sm font-bold text-yellow-300 outline-none focus:border-yellow-400 transition-colors"
-                        required
-                      />
-                      <span className="text-[11px] text-slate-400 block mt-1">
-                        Quay đủ {wheelConfig.pityTarget || 120} lượt chưa ra đồ hiếm -&gt; Lần {(wheelConfig.pityTarget || 120) + 1} nổ Giày Thần Tốc
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* HÀNG 2: CHI PHÍ QUAY & NÚT LƯU */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end pt-2 border-t border-slate-800/80">
-                    <div>
-                      <label className="text-xs text-slate-400 font-bold block mb-1">Giá Quay Tiền (VNĐ/lần)</label>
-                      <input
-                        name="moneyCost"
-                        type="number"
-                        step="1000"
-                        defaultValue={wheelConfig.moneyCost || 20000}
-                        className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-xl text-sm text-emerald-400 font-bold outline-none focus:border-emerald-500"
-                        required
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs text-slate-400 font-bold block mb-1">Giá Quay Lượt (Số vé/lần)</label>
-                      <input
-                        name="spinCost"
-                        type="number"
-                        min="1"
-                        defaultValue={wheelConfig.spinCost || 1}
-                        className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-xl text-sm text-rose-400 font-bold outline-none focus:border-rose-500"
-                        required
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs text-slate-400 font-bold block mb-1">Giá Mua Vé Lẻ (VNĐ/vé)</label>
-                      <input
-                        name="ticketPrice"
-                        type="number"
-                        step="1000"
-                        defaultValue={wheelConfig.ticketPrice || 20000}
-                        className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-xl text-sm text-indigo-400 font-bold outline-none focus:border-indigo-500"
-                        required
-                      />
-                    </div>
-
-                    <div>
-                      <button
-                        type="submit"
-                        className="w-full bg-gradient-to-r from-amber-600 via-rose-600 to-indigo-600 hover:from-amber-500 hover:to-indigo-500 text-white p-3 rounded-xl font-black text-sm transition-all shadow-lg shadow-rose-600/25 flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-95 cursor-pointer"
-                      >
-                        <Save size={16} /> Lưu Cài Đặt Vòng Quay
-                      </button>
-                    </div>
-                  </div>
-                </form>
-
-                {/* LIVE PREVIEW THÔNG TIN TÓM TẮT DÀNH CHO ADMIN */}
-                <div className="bg-[#070b14]/90 p-3.5 rounded-xl border border-slate-800 text-xs flex flex-wrap items-center justify-between gap-3 text-slate-300">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-slate-500 font-bold">Tóm tắt cấu hình:</span>
-                    <span className="bg-slate-800 px-2.5 py-1 rounded-md text-amber-300 font-bold">
-                      Bảo hiểm: Mốc {wheelConfig.pityTarget || 120} lượt (Lần {(wheelConfig.pityTarget || 120) + 1} nổ 100%)
-                    </span>
-                    <span className="bg-slate-800 px-2.5 py-1 rounded-md text-emerald-400 font-bold">
-                      Bắt đầu: {wheelConfig.startTime ? new Date(wheelConfig.startTime).toLocaleString('vi-VN') : '15/10/2026'}
-                    </span>
-                    <span className="bg-slate-800 px-2.5 py-1 rounded-md text-rose-400 font-bold">
-                      Kết thúc: {wheelConfig.endTime ? new Date(wheelConfig.endTime).toLocaleString('vi-VN') : '31/10/2026'}
-                    </span>
-                  </div>
-                  <div className="text-slate-400 italic">
-                    💡 Mọi thay đổi sẽ đồng bộ ngay lập tức cho toàn bộ người chơi trên website.
-                  </div>
-                </div>
-              </div>
-
-              {/* TAB CHỌN LOẠI VÒNG QUAY ĐỂ SỬA */}
-              <div className="flex border-b border-slate-800 mb-6 gap-2">
-                <button onClick={() => setAdminWheelType('money')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors ${adminWheelType === 'money' ? 'border-emerald-500 text-emerald-400' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>Cấu Hình Vòng Quay Tiền</button>
-                <button onClick={() => setAdminWheelType('spin')} className={`px-4 py-2 font-bold text-sm border-b-2 transition-colors ${adminWheelType === 'spin' ? 'border-rose-500 text-rose-400' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>Cấu Hình Vòng Quay Lượt</button>
-              </div>
-
-              <div className="flex flex-wrap gap-3 mb-6">
-                <button onClick={() => { setEditingWheel(null); setAdminWheelImage(null); setAdminWheelNotify(false); setAdminWheelRewardType(adminWheelType === 'spin' ? 'game_attacks' : 'money'); setShowWheelModal(true); }} className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 text-sm shadow-lg shadow-emerald-600/20 transition-transform hover:scale-105"><PlusCircle size={18} /> Thêm Phần thưởng ({adminWheelType === 'money' ? 'Vòng Quay Tiền' : 'Vòng Quay Lượt'})</button>
-                {adminWheelType === 'spin' && (
-                  <button
-                    onClick={() => {
-                      const targetPity = Number(wheelConfig?.pityTarget) || 120;
-                      setConfirmDialog({
-                        title: 'Cài Đặt Mẫu Quà In-Game & Giày Huyền Thoại',
-                        message: `Bạn có muốn tự động cài đặt 8 phần thưởng chuẩn cho Vòng Quay Lượt gồm: Giày Thần Tốc (Huyền Thoại 0.5% - Bảo hiểm ${targetPity + 1}), Đá Tinh Hoa (10%), Viên Tinh Thể (10%), Lượt Đánh Boss (15%), Hòm Boss (20%), Hòm Hoàng Kim (5%), 20 Xu Nâng Cấp (5%), và Trượt (34.5%) không? (Mặc định chỉ Giày Thần Tốc mới bật thông báo Discord, các món còn lại tắt thông báo để tránh spam).`,
-                        onConfirm: async () => {
-                          const sampleItems = [
-                            { id: `WHEEL_SHOES_${Date.now()}`, name: 'Giày Thần Tốc (Huyền Thoại)', type: 'game_shoes_legendary', value: 1, rate: '0.5%', quantity: 999, color: '#f59e0b', image: LEGENDARY_SHOES_IMG, wheel_type: 'spin', notify_on_win: true },
-                            { id: `WHEEL_STONE_${Date.now() + 1}`, name: '+5 Đá Tinh Hoa', type: 'game_essence_stone', value: 5, rate: '10%', quantity: 999, color: '#a855f7', image: '/game-assets/da_tinh_hoa.png', wheel_type: 'spin', notify_on_win: false },
-                            { id: `WHEEL_CRYSTAL_${Date.now() + 2}`, name: '+10 Viên Tinh Thể', type: 'game_ring_crystal', value: 10, rate: '10%', quantity: 999, color: '#ec4899', image: '/game-assets/ring_crystal.png', wheel_type: 'spin', notify_on_win: false },
-                            { id: `WHEEL_ATK_${Date.now() + 3}`, name: '+50.000 Lượt Đánh Boss', type: 'game_attacks', value: 50000, rate: '15%', quantity: 999, color: '#3b82f6', image: '/game-assets/weapon_song_dao.png', wheel_type: 'spin', notify_on_win: false },
-                            { id: `WHEEL_CHEST_B_${Date.now() + 4}`, name: '+3 Hòm Boss', type: 'game_boss_chests', value: 3, rate: '20%', quantity: 999, color: '#10b981', image: '/game-assets/mystery_box_closed.png', wheel_type: 'spin', notify_on_win: false },
-                            { id: `WHEEL_CHEST_R_${Date.now() + 5}`, name: '+1 Hòm Hoàng Kim', type: 'game_royal_chests', value: 1, rate: '5%', quantity: 999, color: '#8b5cf6', image: '/game-assets/royal_chest.png', wheel_type: 'spin', notify_on_win: false },
-                            { id: `WHEEL_COINS_${Date.now() + 6}`, name: '+20 Xu Nâng Cấp', type: 'game_coins', value: 20, rate: '5%', quantity: 999, color: '#eab308', image: '/game-assets/gold_coin.png', wheel_type: 'spin', notify_on_win: false },
-                            { id: `WHEEL_NONE_${Date.now() + 7}`, name: 'Chúc may mắn lần sau', type: 'none', value: 0, rate: '34.5%', quantity: 999, color: '#475569', image: null, wheel_type: 'spin', notify_on_win: false }
-                          ];
-
-                          sampleItems.forEach(it => saveWheelNotifyFallback(it.id, it.notify_on_win));
-
-                          try {
-                            try {
-                              await supabase.from('wheel_items').delete().eq('wheel_type', 'spin');
-                            } catch { /* ignore */ }
-                            const { error } = await supabase.from('wheel_items').insert(sampleItems);
-                            if (error) {
-                              if (error.message && (error.message.includes('notify_on_win') || error.code === '42703')) {
-                                const safeSample = sampleItems.map((it) => {
-                                  const copy = { ...it };
-                                  delete copy.notify_on_win;
-                                  return copy;
-                                });
-                                await supabase.from('wheel_items').insert(safeSample);
-                              } else {
-                                showToast("Lỗi khi thêm mẫu: " + error.message, 'error');
-                                return;
-                              }
-                            }
-                            setWheelItemsSpinDb(sampleItems);
-                            localStorage.setItem('shop_wheel_spin', JSON.stringify(sampleItems));
-                            showToast("Đã cài đặt 8 phần thưởng mẫu In-Game & Giày Huyền Thoại thành công!", "success");
-                          } catch (err) {
-                            showToast("Lỗi: " + err.message, 'error');
-                          }
-                        }
-                      });
-                    }}
-                    className="bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 text-sm shadow-lg shadow-amber-600/20 transition-transform hover:scale-105"
-                  >
-                    <Sparkles size={18} /> Cài Mẫu Quà In-Game & Giày Huyền Thoại
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
-                {currentAdminWheelDb.map(w => {
-                  const isNotified = Boolean(w.notify_on_win ?? getWheelNotifyFallback(w.id));
-                  return (
-                  <div key={w.id} className="bg-[#0B1120] p-4 rounded-xl border border-slate-700 flex flex-col">
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className={`w-12 h-12 rounded-lg flex items-center justify-center shrink-0 overflow-hidden bg-slate-800 border border-slate-600`}>
-                        {w.image ? (
-                          <img
-                            src={isLegendaryShoes(w) ? getShoesImage(w.image) : w.image}
-                            className="w-full h-full object-cover"
-                            alt={w.name}
-                            onError={(e) => {
-                              if (isLegendaryShoes(w)) {
-                                e.target.src = LEGENDARY_SHOES_IMG;
-                              } else if (w.type === 'game_essence_stone' || w.name?.toLowerCase().includes('tinh hoa')) {
-                                e.target.src = '/game-assets/da_tinh_hoa.png';
-                              } else if (w.type === 'game_ring_crystal' || w.name?.toLowerCase().includes('tinh thể')) {
-                                e.target.src = '/game-assets/ring_crystal.png';
-                              } else if (w.type === 'game_coins' || w.name?.toLowerCase().includes('xu')) {
-                                e.target.src = '/game-assets/gold_coin.png';
-                              } else if (w.type === 'game_attacks' || w.name?.toLowerCase().includes('lượt đánh')) {
-                                e.target.src = '/game-assets/weapon_song_dao.png';
-                              } else {
-                                e.target.style.display = 'none';
-                              }
-                            }}
-                          />
-                        ) : (w.type === 'game_coins' || w.name?.toLowerCase().includes('xu')) ? (
-                          <img src="/game-assets/gold_coin.png" className="w-full h-full object-cover" alt={w.name} />
-                        ) : (w.type === 'game_attacks' || w.name?.toLowerCase().includes('lượt đánh')) ? (
-                          <img src="/game-assets/weapon_song_dao.png" className="w-full h-full object-cover" alt={w.name} />
-                        ) : (
-                          <Gift size={24} className="text-slate-500" />
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-white font-bold">{w.name}</p>
-                        <p className="text-[10px] text-slate-400 uppercase flex flex-wrap gap-2">
-                          <span className="font-bold text-amber-400">{
-                            w.type === 'game_shoes_legendary' ? `👟 Giày HT (Pity ${(Number(wheelConfig?.pityTarget) || 120) + 1})` :
-                            w.type === 'game_essence_stone' ? '💎 Đá Tinh Hoa' :
-                            w.type === 'game_ring_crystal' ? '🔮 Viên Tinh Thể' :
-                            w.type === 'game_attacks' ? '⚔️ Lượt Đánh' :
-                            w.type === 'game_boss_chests' ? '📦 Hòm Boss' :
-                            w.type === 'game_royal_chests' ? '👑 Hòm HK' :
-                            w.type === 'game_coins' ? '🪙 Xu Game' :
-                            w.type === 'money' ? 'Tiền' :
-                            w.type === 'spin' ? 'Lượt' :
-                            w.type === 'fund' ? 'Quỹ Thuê' :
-                            w.type === 'other' ? 'Khác' : 'Trượt'
-                          }</span>
-                          {w.value > 0 && (
-                            <span className="text-emerald-400 font-bold">
-                              {w.type === 'game_attacks' ? `Số lượng: ${new Intl.NumberFormat('vi-VN').format(w.value)} Lượt` :
-                               w.type === 'game_essence_stone' ? `Số lượng: ${w.value} Viên` :
-                               w.type === 'game_ring_crystal' ? `Số lượng: ${w.value} Viên` :
-                               w.type === 'game_boss_chests' ? `Số lượng: ${w.value} Hòm` :
-                               w.type === 'game_royal_chests' ? `Số lượng: ${w.value} Hòm HK` :
-                               w.type === 'game_coins' ? `Số lượng: ${new Intl.NumberFormat('vi-VN').format(w.value)} Xu` :
-                               w.type === 'game_shoes_legendary' ? `Số lượng: ${w.value} Đôi` :
-                               w.type === 'spin' ? `Số lượng: +${w.value} Vé` :
-                               w.type === 'money' ? `Số tiền: ${new Intl.NumberFormat('vi-VN').format(w.value)}đ` :
-                               w.type === 'fund' ? `Quỹ: ${new Intl.NumberFormat('vi-VN').format(w.value)}đ` :
-                               `Số lượng: ${new Intl.NumberFormat('vi-VN').format(w.value)}`}
-                            </span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex gap-2 mb-2">
-                      <div className="flex-1 bg-slate-900 px-2 py-1.5 rounded text-xs text-blue-400 font-bold border border-slate-800 text-center">Tỉ lệ: {w.rate}</div>
-                      <div className="flex-1 bg-slate-900 px-2 py-1.5 rounded text-xs text-emerald-400 font-bold border border-slate-800 text-center">Còn: {w.quantity ?? 999}</div>
-                    </div>
-
-                    {/* Nút tích chọn / chuyển đổi thông báo trực tiếp trên thẻ */}
-                    <div className="flex items-center justify-between mb-3 px-2.5 py-1.5 bg-slate-900/90 rounded-lg border border-slate-800 text-xs">
-                      <span className="text-[11px] text-slate-400 flex items-center gap-1.5 font-medium">
-                        <Bell size={12} className={isNotified ? "text-amber-400" : "text-slate-600"} />
-                        Thông báo trúng:
-                      </span>
+                  <div className="border-t border-[#E2E6ED] pt-5 space-y-4">
+                    <div className="flex justify-between items-center gap-3">
+                      <h3 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                        <Ticket size={16} className="text-[#D9820B]" aria-hidden="true" /> Quản lý mã khuyến mãi (Voucher)
+                      </h3>
                       <button
                         type="button"
-                        onClick={() => handleToggleWheelNotify(w)}
-                        title="Bấm để bật/tắt nhanh thông báo Discord khi quay trúng món này"
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all flex items-center gap-1 ${
-                          isNotified
-                            ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30'
-                            : 'bg-slate-800 text-slate-500 border border-slate-700 hover:text-slate-400'
-                        }`}
+                        onClick={() => { setEditingVoucher(null); setShowVoucherModal(true); }}
+                        className="btn-royal-primary rounded-lg !min-h-[36px] text-xs sm:text-sm cursor-pointer"
                       >
-                        {isNotified ? '🔔 Có Báo' : '🔕 Không Báo'}
+                        <PlusCircle size={15} aria-hidden="true" /> Tạo Voucher
                       </button>
                     </div>
+                    {vouchersDb.length === 0 ? (
+                      <p className="text-sm text-[#6B7280]">Chưa có mã khuyến mãi nào được tạo.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {vouchersDb.map(v => (
+                          <div key={v.id} className={`p-4 rounded-xl bg-white border border-[#E2E6ED] shadow-sm flex flex-col gap-2.5 ${v.isActive ? '' : 'opacity-60'}`}>
+                            <div className="flex justify-between items-center gap-2">
+                              <span className="font-bold text-[#0D1117] text-sm uppercase tracking-wide bg-[#F6F7F9] border border-[#E2E6ED] px-2.5 py-0.5 rounded-md tabular-nums">{v.code}</span>
+                              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${v.isActive ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]' : 'bg-[#EEF1F5] border-[#E2E6ED] text-[#6B7280]'}`}>
+                                {v.isActive ? 'Đang bật' : 'Đã tắt'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#4B5563]">
+                              Tặng thêm: <span className="tabular-nums font-semibold text-[#0D8A5E]">{v.percent}%</span> giá trị nạp
+                            </p>
+                            <div className="flex gap-2 mt-1 pt-3 border-t border-[#EEF1F5]">
+                              <button
+                                type="button"
+                                aria-label={`Sửa voucher ${v.code}`}
+                                onClick={() => { setEditingVoucher(v); setShowVoucherModal(true); }}
+                                className="flex-1 h-8 bg-white text-[#4B5563] hover:text-[#0D1117] border border-[#E2E6ED] rounded-lg hover:bg-[#F6F7F9] transition-colors duration-150 text-xs font-medium flex items-center justify-center cursor-pointer"
+                              >
+                                <Edit size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Xóa voucher ${v.code}`}
+                                onClick={() => setConfirmDialog({
+                                  title: 'Xoá Voucher',
+                                  message: 'Xoá mã khuyến mãi này?',
+                                  onConfirm: async () => {
+                                    await supabase.from('vouchers').delete().eq('id', v.id);
+                                    setVouchersDb(vouchersDb.filter(x => x.id !== v.id));
+                                    showToast("Đã xóa Voucher!");
+                                  }
+                                })}
+                                className="flex-1 h-8 bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 text-xs font-medium flex items-center justify-center cursor-pointer"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
-                    <div className="flex gap-2">
-                      <button onClick={() => {
-                        let editImg = w.image;
-                        if (!editImg) {
-                          if (w.type === 'game_coins' || (w.name && w.name.toLowerCase().includes('xu'))) editImg = '/game-assets/gold_coin.png';
-                          else if (w.type === 'game_attacks' || (w.name && w.name.toLowerCase().includes('lượt đánh'))) editImg = '/game-assets/weapon_song_dao.png';
-                        }
-                        setEditingWheel(w);
-                        setAdminWheelImage(editImg || null);
-                        setAdminWheelNotify(Boolean(w.notify_on_win ?? getWheelNotifyFallback(w.id)));
-                        setAdminWheelRewardType(w.type || (adminWheelType === 'spin' ? 'game_attacks' : 'money'));
-                        setShowWheelModal(true);
-                      }} className="flex-1 py-1.5 bg-blue-500/10 text-blue-400 rounded hover:bg-blue-500 hover:text-white transition-colors"><Edit size={14} className="mx-auto" /></button>
-                      <button onClick={() => {
-                        setConfirmDialog({
-                          title: 'Xoá phần thưởng', message: 'Xoá vật phẩm này khỏi vòng quay?', onConfirm: async () => {
-                            // 1. Xóa trên Supabase
-                            await supabase.from('wheel_items').delete().eq('id', w.id);
+                  <div className="border-t border-[#E2E6ED] pt-5 space-y-3">
+                    <h3 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                      <QrCode size={16} className="text-[#0A58CA]" aria-hidden="true" /> Danh sách yêu cầu duyệt nạp
+                    </h3>
+                    {depositRequests.length === 0 ? (
+                      <div className={`${panelCls} p-10 text-center text-[#6B7280] text-sm`}>
+                        Chưa có yêu cầu nạp tiền nào.
+                      </div>
+                    ) : (
+                      <div
+                        className={`${panelCls} overflow-auto max-h-[540px] custom-scrollbar`}
+                        onScroll={(e) => {
+                          const { scrollTop, scrollHeight, clientHeight } = e.target;
+                          if (scrollTop + clientHeight >= scrollHeight - 20) setVisibleDepsAdmin(prev => prev + 5);
+                        }}
+                      >
+                        <table className="w-full text-left text-sm min-w-[680px] border-collapse">
+                          <thead className={tableHeaderCls}>
+                            <tr>
+                              <th className="p-3.5 font-semibold">Mã GD / Ngày</th>
+                              <th className="p-3.5 font-semibold">Khách hàng</th>
+                              <th className="p-3.5 font-semibold">Số tiền duyệt</th>
+                              <th className="p-3.5 font-semibold text-center">Hành động</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EEF1F5]">
+                            {[...depositRequests].filter(d => d.type !== 'live_donate').sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleDepsAdmin).map(d => (
+                              <tr key={d.id} className="bg-white hover:bg-[#F6F7F9] transition-colors duration-150">
+                                <td className="p-3.5">
+                                  <div className="text-[#0D1117] tabular-nums text-xs font-semibold">{d.id}</div>
+                                  <div className="text-[11px] tabular-nums text-[#6B7280] mt-1">
+                                    {new Date(getRecordTime(d) || Date.now()).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}
+                                  </div>
+                                </td>
+                                <td className="p-3.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const foundUser = usersDb.find(u => u.id === d.userId);
+                                      if (foundUser) {
+                                        setEditingUser(foundUser);
+                                        setShowUserModal(true);
+                                      } else {
+                                        showToast("Không tìm thấy thông tin chi tiết khách hàng!");
+                                      }
+                                    }}
+                                    className="hover:underline text-left font-semibold text-[#0D1117] cursor-pointer"
+                                  >
+                                    {d.user}
+                                  </button>
+                                  <span className="text-[11px] text-[#6B7280] block mt-0.5 tabular-nums">ID: {d.userId}</span>
+                                </td>
+                                <td className="p-3.5">
+                                  <span className="text-[#0D8A5E] tabular-nums font-semibold text-sm block">
+                                    {(d.type === 'card' || (d.details && d.details.toLowerCase().includes('thẻ')) || String(d.id).startsWith('CARD')) ? 'Thẻ cào: ' : 'Chuyển khoản: '}
+                                    {new Intl.NumberFormat('vi-VN').format(d.amount)}đ
+                                  </span>
+                                  {d.bonusAmount > 0 && (
+                                    <span className="text-[11px] tabular-nums text-[#D9820B] font-medium block mt-0.5">
+                                      Khuyến mãi +{new Intl.NumberFormat('vi-VN').format(d.bonusAmount)}đ (Mã: {d.voucherCode})
+                                    </span>
+                                  )}
+                                  {d.status === 'Thất bại' && d.details && (
+                                    <span className="text-[11px] text-[#C81B3A] block mt-0.5 leading-tight">{d.details}</span>
+                                  )}
+                                </td>
+                                <td className="p-3.5">
+                                  <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                                    {d.status === 'Chờ duyệt' ? (
+                                      <>
+                                        {(d.type === 'card' || (d.details && d.details.toLowerCase().includes('thẻ')) || String(d.id).startsWith('CARD')) && (
+                                          <span className="text-[#8A4B00] font-semibold text-[11px] bg-[#FEF6E6] border border-[#FDE68A] px-2 py-1 rounded-md flex items-center gap-1 whitespace-nowrap">
+                                            Đang gạch thẻ
+                                          </span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => setApproveDepositModal(d)}
+                                          className={`${emeraldBtnCls} !min-h-[32px] !px-2.5 !py-1 text-xs whitespace-nowrap cursor-pointer`}
+                                        >
+                                          Duyệt cộng
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setConfirmDialog({
+                                              title: 'Từ chối Nạp', message: `Từ chối yêu cầu nạp #${d.id} của khách ${d.user || ''}?`, onConfirm: async () => {
+                                                await supabase.from('deposit_requests').update({ status: 'Từ chối' }).eq('id', d.id);
+                                                setDepositRequests(depositRequests.map(req => req.id === d.id ? { ...req, status: 'Từ chối' } : req));
+                                                supabase.functions.invoke('telegram-bot', {
+                                                  body: { type: 'web_rejected', requestId: d.id }
+                                                }).catch(err => console.error("Lỗi cập nhật Telegram:", err));
+                                                showToast("Đã từ chối lệnh!");
+                                              }
+                                            });
+                                          }}
+                                          className="btn-crimson-danger rounded-lg !min-h-[32px] !px-2.5 !py-1 text-xs whitespace-nowrap cursor-pointer"
+                                        >
+                                          Từ chối
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <div className="flex items-center gap-1.5">
+                                        <span className={`px-2 py-1 rounded-md text-xs font-semibold border ${
+                                          d.status === 'Thành công'
+                                            ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]'
+                                            : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                                        }`}>
+                                          {d.status}
+                                        </span>
+                                        {d.status !== 'Thành công' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setApproveDepositModal(d)}
+                                            className={`${emeraldBtnCls} !min-h-[28px] !px-2.5 !py-1 text-[11px] whitespace-nowrap cursor-pointer`}
+                                            title="Duyệt cộng bù tiền cho khách nếu đơn bị thất bại ngoài ý muốn"
+                                          >
+                                            Duyệt bù
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                    <button
+                                      type="button"
+                                      aria-label={`Xóa đơn nạp ${d.id}`}
+                                      onClick={() => setConfirmDialog({
+                                        title: 'Xoá Đơn Nạp',
+                                        message: `Bạn có chắc chắn muốn xoá vĩnh viễn đơn nạp #${d.id} (${d.user || ''}) khỏi hệ thống?`,
+                                        onConfirm: async () => {
+                                          try {
+                                            const { error } = await supabase.from('deposit_requests').delete().eq('id', d.id);
+                                            if (error) {
+                                              console.error("Lỗi xoá đơn nạp:", error);
+                                              showToast("Lỗi CSDL khi xoá đơn: " + (error.message || "vui lòng thử lại!"), "error");
+                                              return;
+                                            }
+                                            setDepositRequests(prev => prev.filter(x => String(x.id) !== String(d.id)));
+                                            if (d.telegram_message_id) {
+                                              supabase.functions.invoke('telegram-bot', {
+                                                body: { type: 'delete_request', requestId: d.id }
+                                              }).catch(err => console.error("Lỗi cập nhật Telegram:", err));
+                                            }
+                                            showToast("Đã xoá đơn nạp vĩnh viễn thành công!", "success");
+                                          } catch (err) {
+                                            console.error("Lỗi xoá đơn:", err);
+                                            showToast("Có lỗi xảy ra khi xoá đơn!", "error");
+                                          }
+                                        }
+                                      })}
+                                      className="p-1.5 bg-white border border-[#E2E6ED] text-[#6B7280] rounded-lg hover:text-[#C81B3A] hover:border-[#FECACA] hover:bg-[#FEF2F2] transition-colors duration-150 cursor-pointer"
+                                      title="Xoá vĩnh viễn đơn nạp này"
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
-                            // 2. Xóa trên màn hình
-                            if (adminWheelType === 'money') {
-                              setWheelItemsMoneyDb(wheelItemsMoneyDb.filter(x => x.id !== w.id));
-                            } else {
-                              setWheelItemsSpinDb(wheelItemsSpinDb.filter(x => x.id !== w.id));
-                            }
-                            showToast("Đã xóa vật phẩm khỏi hệ thống!");
-                          }
-                        })
-                      }} className="flex-1 py-1.5 bg-rose-500/10 text-rose-400 rounded hover:bg-rose-500 hover:text-white transition-colors"><Trash2 size={14} className="mx-auto" /></button>
+              {/* TAB THUÊ NICK */}
+              {adminTab === 'rentreqs' && (
+                <>
+                  <div className="flex items-start sm:items-center gap-2.5 text-[#4B5563] bg-white border border-[#E2E6ED] shadow-sm px-4 py-3 rounded-xl text-xs sm:text-sm">
+                    <AlertCircle size={16} className="shrink-0 text-[#D9820B] mt-0.5 sm:mt-0" aria-hidden="true" />
+                    <span>Hướng dẫn: Mở app điều khiển trên máy tính, nhập ID App &amp; Mật khẩu của khách để điều khiển máy khách và đăng nhập nick game.</span>
+                  </div>
+                  {rentRequests.length === 0 ? (
+                    <div className={`${panelCls} text-center text-[#6B7280] p-10 text-sm`}>
+                      Chưa có yêu cầu thuê nick nào.
+                    </div>
+                  ) : (
+                    <div
+                      className={`${panelCls} overflow-auto max-h-[600px] custom-scrollbar`}
+                      onScroll={(e) => {
+                        const { scrollTop, scrollHeight, clientHeight } = e.target;
+                        if (scrollTop + clientHeight >= scrollHeight - 20) setVisibleRentsAdmin(prev => prev + 5);
+                      }}
+                    >
+                      <table className="w-full text-left text-xs sm:text-sm min-w-[860px] border-collapse">
+                        <thead className={tableHeaderCls}>
+                          <tr>
+                            <th className="p-3.5 font-semibold">Trạng thái / Xác minh</th>
+                            <th className="p-3.5 font-semibold">Khách hàng / Thời gian</th>
+                            <th className="p-3.5 font-semibold">Nick &amp; Gói thuê</th>
+                            <th className="p-3.5 font-semibold">App điều khiển (ID / MK)</th>
+                            <th className="p-3.5 font-semibold text-center">Hành động</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EEF1F5]">
+                          {[...rentRequests].sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleRentsAdmin).map(r => {
+                            const accObj = accountsDb.find(a => a.code === r.accCode);
+                            const isStillRented = accObj?.rentedUntil && accObj.rentedUntil > Date.now() && rentRequests.find(req => req.accCode === r.accCode && req.status === 'Đã giao acc')?.id === r.id;
+
+                            return (
+                              <tr key={r.id} className="bg-white hover:bg-[#F6F7F9] transition-colors duration-150 align-top">
+                                <td className="p-3.5 w-[170px]">
+                                  <div className="space-y-2">
+                                    {r.status === 'Đã giao acc' && isStillRented && (
+                                      <span className="inline-block bg-[#EAF8F2] text-[#0D8A5E] border border-[#A7F3D0] text-[11px] font-semibold px-2 py-0.5 rounded-md">
+                                        Đang thuê
+                                      </span>
+                                    )}
+                                    {r.status === 'Đã giao acc' && !isStillRented && (
+                                      <span className="inline-block bg-[#EEF1F5] border border-[#E2E6ED] text-[#4B5563] text-[11px] font-semibold px-2 py-0.5 rounded-md">
+                                        Đã hết hạn
+                                      </span>
+                                    )}
+                                    {r.status === 'Đã trả acc' && (
+                                      <span className="inline-block bg-[#EEF1F5] border border-[#E2E6ED] text-[#4B5563] text-[11px] font-semibold px-2 py-0.5 rounded-md">
+                                        Đã trả acc
+                                      </span>
+                                    )}
+                                    {r.status === 'Từ chối' && (
+                                      <span className="inline-block bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] text-[11px] font-semibold px-2 py-0.5 rounded-md">
+                                        Đã từ chối
+                                      </span>
+                                    )}
+                                    {r.status === 'Chờ xử lý' && (
+                                      <span className="inline-block bg-[#FEF6E6] text-[#8A4B00] border border-[#FDE68A] text-[11px] font-semibold px-2 py-0.5 rounded-md">
+                                        Chờ xử lý
+                                      </span>
+                                    )}
+
+                                    <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-lg p-2">
+                                      {r.info?.kycMethod === 'vip' ? (
+                                        <div className="text-[#8A4B00]">
+                                          <p className="font-semibold text-[11px] flex items-center gap-1"><Sparkles size={11} aria-hidden="true" /> Khách VIP</p>
+                                          <p className="text-[10px] text-[#6B7280] mt-0.5">Miễn CCCD &amp; Cọc</p>
+                                        </div>
+                                      ) : r.info?.kycMethod === 'khach_quen' ? (
+                                        <div className="text-[#0D8A5E]">
+                                          <p className="font-semibold text-[11px] flex items-center gap-1"><CheckCircle2 size={11} aria-hidden="true" /> Khách quen</p>
+                                          <p className="text-[10px] text-[#6B7280] mt-0.5">Miễn CCCD &amp; Cọc</p>
+                                        </div>
+                                      ) : (r.info?.kycMethod === 'deposit' || r.info?.kycMethod === 'coc') ? (
+                                        <div className="text-[#C81B3A]">
+                                          <p className="font-semibold text-[11px] flex items-center gap-1"><Wallet size={11} aria-hidden="true" /> Đã cọc 500k</p>
+                                          <p className="text-[10px] text-[#6B7280] mt-0.5">Hoàn khi trả nick</p>
+                                        </div>
+                                      ) : (r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd' || r.info?.cccdNumber || r.info?.cccd_number) ? (
+                                        <div>
+                                          <span className="text-[10px] text-[#6B7280] block">Số CCCD:</span>
+                                          <span className="text-xs font-semibold text-[#0D1117] tabular-nums block mt-0.5">{r.info?.cccdNumber || r.info?.cccd_number || 'Đã xác minh'}</span>
+                                          <span className="text-[10px] text-[#0D8A5E] font-medium block mt-0.5">Miễn cọc</span>
+                                        </div>
+                                      ) : (
+                                        <span className="text-[11px] text-[#6B7280]">Chưa xác minh</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td className="p-3.5">
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const foundUser = usersDb.find(u => u.id === r.userId);
+                                          if (foundUser) {
+                                            setEditingUser(foundUser);
+                                            setShowUserModal(true);
+                                          } else {
+                                            showToast("Không tìm thấy thông tin chi tiết khách hàng!");
+                                          }
+                                        }}
+                                        className="text-[#0D1117] font-semibold hover:underline text-left cursor-pointer"
+                                      >
+                                        {r.user}
+                                      </button>
+                                      {r.info?.kycMethod === 'vip' && (
+                                        <span className="bg-[#FEF6E6] text-[#8A4B00] border border-[#FDE68A] text-[10px] font-semibold px-1.5 py-0.5 rounded">VIP</span>
+                                      )}
+                                    </div>
+                                    <div className="text-xs tabular-nums text-[#6B7280]">
+                                      SĐT: <span className="text-[#0D1117] font-medium">{r.info?.phone}</span>
+                                    </div>
+                                    {r.info?.kycMethod === 'cccd' && r.info?.cccdNumber && (
+                                      <div className="text-[11px] tabular-nums text-[#4B5563]">
+                                        CCCD: {r.info?.cccdNumber}
+                                      </div>
+                                    )}
+                                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] text-[#0A58CA] text-[11px] tabular-nums font-medium">
+                                      <Clock size={11} aria-hidden="true" /> {r.date}
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td className="p-3.5">
+                                  <div className="space-y-1.5">
+                                    <span className="inline-block font-semibold text-[#0D1117] bg-[#F6F7F9] px-2 py-0.5 rounded-md border border-[#E2E6ED] tabular-nums">
+                                      {r.accCode}
+                                    </span>
+                                    <p className="text-xs text-[#4B5563] tabular-nums">{r.time}</p>
+                                  </div>
+                                </td>
+
+                                <td className="p-3.5">
+                                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-lg flex items-center justify-between gap-2 max-w-[260px]">
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <p className="text-[#0A58CA] font-semibold text-[11px] flex items-center gap-1">
+                                        <Gamepad2 size={12} aria-hidden="true" /> App khách
+                                      </p>
+                                      <p className="text-xs tabular-nums text-[#4B5563] break-all">
+                                        ID: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.awesunId}</span>
+                                      </p>
+                                      <p className="text-xs tabular-nums text-[#4B5563] break-all">
+                                        MK: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.awesunPass}</span>
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      aria-label="Copy ID App và Mật khẩu"
+                                      onClick={() => copyToClipboard(`${r.info?.awesunId} ${r.info?.awesunPass}`)}
+                                      className="p-2 bg-white border border-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 shrink-0 cursor-pointer"
+                                      title="Copy cả ID App & Mật khẩu"
+                                    >
+                                      <Copy size={14} />
+                                    </button>
+                                  </div>
+                                </td>
+
+                                <td className="p-3.5">
+                                  <div className="flex flex-col gap-1.5 min-w-[160px]">
+                                    {r.status === 'Chờ xử lý' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmDialog({
+                                            title: 'Xác nhận giao', message: 'Bạn đã đăng nhập thành công vào máy khách?', onConfirm: async () => {
+                                              const parseTimeStr = (str) => {
+                                                if (!str) return 0;
+                                                const s = str.toLowerCase();
+                                                const match = s.match(/(\d+)/);
+                                                if (match) {
+                                                  const val = parseInt(match[1]);
+                                                  if (s.includes('phút') || s.includes('p')) return val * 60 * 1000;
+                                                  if (s.includes('giờ') || s.includes('h')) return val * 60 * 60 * 1000;
+                                                  if (s.includes('ngày') || s.includes('d')) return val * 24 * 60 * 60 * 1000;
+                                                }
+                                                return 0;
+                                              };
+
+                                              const timeStrLower = r.time.toLowerCase();
+                                              const now = new Date();
+                                              const bonusMs = r.info?.bonusTime ? parseTimeStr(r.info.bonusTime) : 0;
+                                              let endTime;
+
+                                              if (timeStrLower.includes('combo đêm')) {
+                                                let end = new Date(now);
+                                                end.setHours(8, 0, 0, 0);
+                                                if (now.getHours() >= 8) end.setDate(end.getDate() + 1);
+                                                endTime = end.getTime() + bonusMs;
+                                              }
+                                              else if (timeStrLower.includes('combo ngày')) {
+                                                let end = new Date(now);
+                                                end.setHours(23, 0, 0, 0);
+                                                if (now.getHours() >= 23) end.setDate(end.getDate() + 1);
+                                                endTime = end.getTime() + bonusMs;
+                                              }
+                                              else {
+                                                let durationMs = parseTimeStr(r.time) + bonusMs;
+                                                if (durationMs === 0) durationMs = 2 * 60 * 60 * 1000;
+                                                endTime = Date.now() + durationMs;
+                                              }
+
+                                              const { data: accData, error: accErr } = await supabase.from('accounts')
+                                                .update({
+                                                  rentedUntil: endTime,
+                                                  rentStartedAt: Date.now(),
+                                                  currentRenterId: r.userId
+                                                })
+                                                .eq('code', r.accCode)
+                                                .select();
+
+                                              if (accErr || !accData || accData.length === 0) {
+                                                alert("BẢNG ACCOUNTS TỪ CHỐI LƯU (0 dòng được sửa)!\n1. Hãy chắc chắn bạn đã chạy lệnh tắt RLS trong SQL.\n2. Mã acc này có thể bị sai lệch.");
+                                                return;
+                                              }
+
+                                              const { data: reqData, error: reqErr } = await supabase.from('rent_requests')
+                                                .update({ status: 'Đã giao acc' })
+                                                .eq('id', r.id)
+                                                .select();
+
+                                              if (reqErr || !reqData || reqData.length === 0) {
+                                                alert("BẢNG THUÊ NICK TỪ CHỐI LƯU (0 dòng được sửa)!\nHãy chạy lệnh tắt RLS cho bảng rent_requests.");
+                                                return;
+                                              }
+
+                                              setRentRequests(rentRequests.map(req => req.id === r.id ? { ...req, status: 'Đã giao acc' } : req));
+                                              setAccountsDb(accountsDb.map(a => a.code === r.accCode ? {
+                                                ...a,
+                                                rentedUntil: endTime,
+                                                rentStartedAt: Date.now(),
+                                                currentRenterId: r.userId
+                                              } : a));
+                                              showToast("Đã đánh dấu hoàn thành & Bắt đầu đếm ngược!");
+                                            }
+                                          });
+                                        }}
+                                        className="btn-royal-primary rounded-lg w-full !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer"
+                                      >
+                                        Đã đăng nhập xong
+                                      </button>
+                                    )}
+                                    {r.status === 'Chờ xử lý' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          let safeInfoPre = r.info;
+                                          if (typeof safeInfoPre === 'string') {
+                                            try { safeInfoPre = JSON.parse(safeInfoPre); } catch { safeInfoPre = {}; }
+                                          }
+                                          safeInfoPre = safeInfoPre || {};
+                                          const preTotalRefund = (safeInfoPre.paidFromFund || 0) + (safeInfoPre.paidFromMain || 0) + (safeInfoPre.depositAmount || 0);
+                                          setConfirmDialog({
+                                            title: preTotalRefund === 0 ? 'Cảnh báo: Hoàn tiền = 0đ' : 'Từ chối & Hoàn trả nguồn tiền',
+                                            message: preTotalRefund === 0
+                                              ? 'CẢNH BÁO: Đơn này bị lỗi mất dữ liệu nguồn tiền (Hoàn = 0đ). Bạn có chắc vẫn muốn từ chối không?'
+                                              : 'Hệ thống sẽ hoàn Tiền Quỹ và Tiền Ví về đúng túi ban đầu của khách. Bạn chắc chắn chứ?',
+                                            onConfirm: async () => {
+                                              let safeInfo = r.info;
+                                              if (typeof safeInfo === 'string') {
+                                                try { safeInfo = JSON.parse(safeInfo); } catch { safeInfo = {}; }
+                                              }
+                                              safeInfo = safeInfo || {};
+
+                                              const refundFromFund = safeInfo.paidFromFund || 0;
+                                              const refundFromMain = (safeInfo.paidFromMain || 0) + (safeInfo.depositAmount || 0);
+
+                                              const { data: targetUser } = await supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').eq('id', r.userId).single();
+                                              if (targetUser) {
+                                                const newBalance = targetUser.balance + refundFromMain;
+                                                const newRentFund = (targetUser.rentFund || 0) + refundFromFund;
+
+                                                const { error: userErr } = await supabase.from('users').update({
+                                                  balance: newBalance,
+                                                  rentFund: newRentFund
+                                                }).eq('id', r.userId);
+
+                                                if (userErr) return alert("Lỗi hoàn tiền: " + userErr.message);
+
+                                                const refundTxs = [];
+                                                if (refundFromMain > 0) {
+                                                  refundTxs.push({
+                                                    id: `TX${Date.now()}_M`, user: targetUser.name,
+                                                    action: `Hoàn tiền thuê Mã ${r.accCode} (bị từ chối)`, amount: -refundFromMain,
+                                                    date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                                                    status: 'Thành công', type: 'refund',
+                                                    accDetails: { balanceAfter: newBalance, fundAfter: newRentFund }
+                                                  });
+                                                }
+                                                if (refundFromFund > 0) {
+                                                  refundTxs.push({
+                                                    id: `TX${Date.now()}_F`, user: targetUser.name,
+                                                    action: `Hoàn Quỹ Bảo Lưu thuê Mã ${r.accCode} (bị từ chối)`,
+                                                    amount: -refundFromFund,
+                                                    date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                                                    status: 'Thành công', type: 'fund_refund',
+                                                    accDetails: { balanceAfter: newBalance, fundAfter: newRentFund }
+                                                  });
+                                                }
+
+                                                if (refundTxs.length > 0) await supabase.from('transactions').insert(refundTxs);
+
+                                                setTransactionsDb(prev => [...refundTxs, ...prev]);
+                                                const updatedTargetUser = { ...targetUser, balance: newBalance, rentFund: newRentFund };
+                                                setUsersDb(prev => prev.map(u => u.id === r.userId ? updatedTargetUser : u));
+                                                if (currentUser?.id === r.userId) setCurrentUser(updatedTargetUser);
+                                              }
+
+                                              await supabase.from('rent_requests').update({ status: 'Từ chối' }).eq('id', r.id);
+                                              setRentRequests(prev => prev.map(req => req.id === r.id ? { ...req, status: 'Từ chối' } : req));
+
+                                              if (currentUser && r.userId) {
+                                                const msg = {
+                                                  id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: r.userId,
+                                                  content: `Đơn thuê ${r.accCode} bị từ chối. Đã hoàn ${new Intl.NumberFormat('vi-VN').format(refundFromMain)}đ vào Ví và ${new Intl.NumberFormat('vi-VN').format(refundFromFund)}đ vào Quỹ thuê.`,
+                                                  timestamp: Date.now(), isRead: false
+                                                };
+                                                await supabase.from('messages').insert([msg]);
+                                              }
+
+                                              showToast("Đã từ chối & Hoàn tiền về đúng ví!");
+                                            }
+                                          });
+                                        }}
+                                        className="btn-crimson-danger rounded-lg w-full !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer"
+                                      >
+                                        Từ chối đơn
+                                      </button>
+                                    )}
+                                    {(r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd') && (() => {
+                                      const targetUser = usersDb.find(u => u.id === r.userId);
+                                      return !targetUser?.is_cccd_verified ? (
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const { error } = await supabase.from('users').update({ is_cccd_verified: true }).eq('id', r.userId);
+                                            if (error) return showToast("Lỗi: " + error.message, 'error');
+                                            setUsersDb(usersDb.map(u => u.id === r.userId ? { ...u, is_cccd_verified: true } : u));
+                                            showToast(`Đã đánh dấu CCCD hợp lệ cho ${r.user}!`);
+                                          }}
+                                          className={`${emeraldBtnCls} w-full !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer`}
+                                        >
+                                          <ShieldCheck size={13} aria-hidden="true" /> Xác minh CCCD
+                                        </button>
+                                      ) : (
+                                        <div className="w-full bg-[#EAF8F2] px-2.5 py-1.5 rounded-md text-[#0D8A5E] border border-[#A7F3D0] text-[11px] font-semibold flex items-center justify-center gap-1">
+                                          <CheckCircle2 size={12} aria-hidden="true" /> CCCD đã xác minh
+                                        </div>
+                                      );
+                                    })()}
+                                    <div className="flex gap-1.5">
+                                      {r.status === 'Đã giao acc' && isStillRented && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditRentModal({ req: r, acc: accObj })}
+                                          className="flex-1 btn-surface-secondary rounded-lg !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer"
+                                        >
+                                          <Edit size={12} aria-hidden="true" /> Sửa giờ
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        aria-label={`Xóa yêu cầu thuê ${r.accCode}`}
+                                        onClick={() => setConfirmDialog({ title: 'Xoá yêu cầu', message: 'Xoá yêu cầu thuê này?', onConfirm: () => setRentRequests(rentRequests.filter(x => x.id !== r.id)) })}
+                                        className="px-2.5 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 flex items-center justify-center cursor-pointer"
+                                        title="Xóa yêu cầu"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* TAB CÀY THUÊ */}
+              {adminTab === 'boosting' && (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-[#4B5563]">Dịch vụ đang quản lý:</span>
+                      <span className="text-xs tabular-nums px-2.5 py-0.5 rounded-md bg-white border border-[#E2E6ED] text-[#0D1117] font-semibold">
+                        {boostingDb.length} gói
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setEditingBoosting(null); setAdminBoostingImage([]); setAdminBoostType('rank'); setAdminRankOptions([{ rank: '', price: '', comboPrice: '', inputType: 'diem', maxPoints: '', basePoints: '', tierCount: 1 }]); setAdminGame(''); setAdminGameAvatar(null); setCrossfireText(''); setAdminConfigType('points_cumulative'); setIsEventMultiPackage(false); setAdminBoostingPriceUnit(''); setShowBoostingModal(true); }}
+                      className="btn-royal-primary rounded-lg !min-h-[36px] text-xs sm:text-sm cursor-pointer"
+                    >
+                      <PlusCircle size={15} aria-hidden="true" /> Thêm dịch vụ Cày Thuê
+                    </button>
+                  </div>
+
+                  {/* --- LỊCH SỬ ĐƠN CÀY THUÊ DÀNH CHO ADMIN --- */}
+                  {boostingRequests.length > 0 && (
+                    <div className={panelCls}>
+                      <div className="bg-[#F6F7F9] px-4 py-3 font-semibold text-[#0D1117] border-b border-[#E2E6ED] text-sm flex items-center gap-2">
+                        <History size={15} className="text-[#0A58CA]" aria-hidden="true" /> Đơn khách đặt cày thuê
+                      </div>
+                      <div className="divide-y divide-[#EEF1F5]">
+                        {boostingRequests.map(req => (
+                          <div key={req.id} className="p-4 bg-white hover:bg-[#F6F7F9] transition-colors duration-150 text-sm flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2 mb-2">
+                                <p className="font-medium text-[#0D1117]">
+                                  <button
+                                    type="button"
+                                    className="text-[#0A58CA] cursor-pointer hover:underline font-semibold"
+                                    onClick={() => {
+                                      const foundUser = usersDb.find(u => u.name === req.user);
+                                      if (foundUser) {
+                                        setEditingUser(foundUser);
+                                        setShowUserModal(true);
+                                      } else {
+                                        showToast("Không tìm thấy thông tin chi tiết khách hàng!", "error");
+                                      }
+                                    }}
+                                  >
+                                    {req.user}
+                                  </button>{' '}
+                                  đặt gói: {req.boostingTitle}{' '}
+                                  <span className="text-xs tabular-nums text-[#6B7280] font-normal">({req.date})</span>
+                                </p>
+                                <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                                  req.status === 'Hoàn thành'
+                                    ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]'
+                                    : req.status === 'Đang cày'
+                                    ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE]'
+                                    : req.status === 'Đã hủy'
+                                    ? 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                                    : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                                }`}>
+                                  {req.status || 'Chờ xử lý'}
+                                </span>
+                              </div>
+                              <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3 rounded-lg">
+                                <p className="text-xs text-[#4B5563]">
+                                  {req.info.loginMethod === 'Không Cần' ? (
+                                    <>Mã sự kiện / Link: <span className="text-[#0D1117] font-medium">{req.info.username}</span></>
+                                  ) : (
+                                    <>Nền tảng: <span className="text-[#0D1117] font-semibold">{req.info.loginMethod}</span> | TK: <span className="text-[#0D1117] font-medium">{req.info.username}</span> | MK: <span className="text-[#0D1117] font-medium">{req.info.password}</span></>
+                                  )}
+                                </p>
+                                {req.info.note && <p className="text-xs text-[#8A4B00] font-medium mt-1">Ghi chú: {req.info.note}</p>}
+                              </div>
+                            </div>
+                            <div className="flex flex-row md:flex-col gap-2 shrink-0 w-full md:w-auto">
+                              <select
+                                aria-label={`Trạng thái đơn ${req.boostingTitle}`}
+                                value={req.status || 'Chờ xử lý'}
+                                onChange={async (e) => {
+                                  const newStatus = e.target.value;
+
+                                  await supabase.from('boosting_requests').update({ status: newStatus }).eq('id', req.id);
+                                  await supabase.from('transactions').update({ status: newStatus }).eq('reqId', req.id);
+
+                                  const targetUser = usersDb.find(u => u.name === req.user);
+                                  if (targetUser && currentUser) {
+                                    let msgContent = `[HỆ THỐNG] Đơn cày thuê "${req.boostingTitle}" của bạn đã chuyển sang trạng thái: ${newStatus.toUpperCase()}`;
+                                    if (newStatus === 'Hoàn thành') {
+                                      msgContent = `Chúc mừng! Đơn cày thuê "${req.boostingTitle}" của bạn đã HOÀN THÀNH. Vui lòng vào game kiểm tra lại nhé! Cảm ơn bạn đã tin tưởng Shop.`;
+                                    } else if (newStatus === 'Đang cày') {
+                                      msgContent = `Đơn cày thuê "${req.boostingTitle}" của bạn ĐANG ĐƯỢC XỬ LÝ. Vui lòng KHÔNG đăng nhập vào game trong lúc này để tránh làm văng nick người cày nhé!`;
+                                    }
+
+                                    const newMsg = {
+                                      id: `MSG${Date.now()}`,
+                                      senderId: currentUser.id,
+                                      receiverId: targetUser.id,
+                                      content: msgContent,
+                                      timestamp: Date.now(),
+                                      isRead: false
+                                    };
+                                    await supabase.from('messages').insert([newMsg]);
+                                  }
+
+                                  setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: newStatus } : r));
+                                  setTransactionsDb(transactionsDb.map(tx => tx.reqId === req.id ? { ...tx, status: newStatus } : tx));
+                                  showToast(`Đã chuyển trạng thái & Gửi tin nhắn tự động cho ${req.user}!`);
+                                }}
+                                className="flex-1 md:flex-none h-9 px-2.5 input-light text-xs font-medium cursor-pointer"
+                              >
+                                <option value="Chờ xử lý">Chờ xử lý</option>
+                                <option value="Đang cày">Đang cày</option>
+                                <option value="Hoàn thành">Hoàn thành</option>
+                              </select>
+                              {req.status !== 'Đã hủy' && req.status !== 'Hoàn thành' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDialog({
+                                    title: 'Hủy đơn & Hoàn tiền', message: `Hủy đơn "${req.boostingTitle}" và hoàn ${new Intl.NumberFormat('vi-VN').format(req.info?.amount || 0)}đ cho ${req.user}?`, onConfirm: async () => {
+                                      const refundAmount = req.info?.amount || 0;
+                                      const targetUser = usersDb.find(u => u.name === req.user);
+                                      if (!targetUser) { showToast('Không tìm thấy người dùng!', 'error'); return; }
+
+                                      if (refundAmount > 0) {
+                                        const { error: refundErr } = await supabase.from('users').update({ balance: (targetUser.balance || 0) + refundAmount }).eq('id', targetUser.id);
+                                        if (refundErr) { showToast('Lỗi hoàn tiền: ' + refundErr.message, 'error'); return; }
+                                      }
+
+                                      await supabase.from('boosting_requests').update({ status: 'Đã hủy' }).eq('id', req.id);
+
+                                      const refundTx = {
+                                        id: `RF${Date.now()}`, user: req.user, action: `Hoàn tiền hủy đơn: ${req.boostingTitle}`,
+                                        amount: refundAmount, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                                        status: 'Thành công', type: 'boosting'
+                                      };
+                                      await supabase.from('transactions').insert([refundTx]);
+
+                                      if (targetUser && currentUser) {
+                                        const msg = {
+                                          id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: targetUser.id,
+                                          content: `Đơn cày thuê "${req.boostingTitle}" đã bị HỦY. Bạn đã được hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ vào số dư.`,
+                                          timestamp: Date.now(), isRead: false
+                                        };
+                                        await supabase.from('messages').insert([msg]);
+                                      }
+
+                                      setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: 'Đã hủy' } : r));
+                                      setUsersDb(usersDb.map(u => u.id === targetUser.id ? { ...u, balance: (u.balance || 0) + refundAmount } : u));
+                                      setTransactionsDb([refundTx, ...transactionsDb]);
+                                      showToast(`Đã hủy đơn & hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ cho ${req.user}!`);
+                                    }
+                                  })}
+                                  className="px-2.5 py-1.5 bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] rounded-lg hover:bg-[#D9820B] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold gap-1 whitespace-nowrap cursor-pointer"
+                                >
+                                  <RotateCcw size={12} aria-hidden="true" /> <span className="hidden md:inline">Hủy &amp; hoàn tiền</span><span className="md:hidden">Hủy đơn</span>
+                                </button>
+                              )}
+                              {req.status === 'Đã hủy' && (
+                                <span className="px-2 py-1 bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] rounded-md text-[11px] font-semibold text-center">Đã hủy</span>
+                              )}
+                              <button
+                                type="button"
+                                aria-label={`Xóa đơn cày thuê ${req.boostingTitle}`}
+                                onClick={() => setConfirmDialog({
+                                  title: 'Xoá đơn', message: 'Bạn có chắc chắn muốn xoá đơn cày thuê này không?', onConfirm: async () => {
+                                    await supabase.from('boosting_requests').delete().eq('id', req.id);
+                                    setBoostingRequests(boostingRequests.filter(x => x.id !== req.id));
+                                    showToast("Đã xóa đơn cày thuê khỏi Database!");
+                                  }
+                                })}
+                                className="px-2.5 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold cursor-pointer"
+                              >
+                                <Trash2 size={13} className="md:mr-0 mr-1" /> <span className="md:hidden">Xóa đơn</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ADMIN FILTER CHO DANH SÁCH CÀY THUÊ */}
+                  <div className="flex flex-col md:flex-row gap-3 justify-between items-start md:items-center border-b border-[#E2E6ED] pb-4">
+                    <div className="flex gap-2 w-full md:w-auto">
+                      <button
+                        type="button"
+                        onClick={() => { setAdminBoostingCategoryFilter('rank'); setAdminBoostingGameFilter('Tất cả'); }}
+                        className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
+                          adminBoostingCategoryFilter === 'rank'
+                            ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
+                            : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
+                        }`}
+                      >
+                        Cày Rank
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setAdminBoostingCategoryFilter('event'); setAdminBoostingGameFilter('Tất cả'); }}
+                        className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
+                          adminBoostingCategoryFilter === 'event'
+                            ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
+                            : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
+                        }`}
+                      >
+                        Cày Sự Kiện
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5 overflow-x-auto max-w-full scrollbar-hide">
+                      {['Tất cả', ...new Set(boostingDb.filter(b => (b.type || 'rank') === adminBoostingCategoryFilter).map(b => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } }))].map(game => (
+                        <button
+                          type="button"
+                          key={game}
+                          onClick={() => setAdminBoostingGameFilter(game)}
+                          className={`h-8 px-3 whitespace-nowrap text-xs rounded-lg shrink-0 transition-colors duration-150 border cursor-pointer ${
+                            adminBoostingGameFilter === game
+                              ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
+                              : 'bg-white text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:bg-[#F6F7F9] font-medium'
+                          }`}
+                        >
+                          {game === 'Tất cả' ? 'Tất cả Game' : game}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                );
-              })}
-              </div>
 
-              <div className="border-t border-slate-800 pt-8 overflow-x-auto">
-                <h3 className="text-xl font-bold text-white mb-4 flex items-center gap-2"><History className="text-blue-500" /> Lịch Sử Khách Quay Trúng Thưởng</h3>
-                <div className="bg-[#0B1120] rounded-xl border border-slate-800 overflow-auto max-h-[500px] custom-scrollbar" onScroll={(e) => {
-                  const { scrollTop, scrollHeight, clientHeight } = e.target;
-                  if (scrollTop + clientHeight >= scrollHeight - 20) setVisibleSpinsAdmin(prev => prev + 5);
-                }}>
-                  {transactionsDb.filter(t => t.type === 'spin_win').length === 0 ? (
-                    <div className="p-8 text-center text-slate-500">Chưa có ai quay trúng thưởng.</div>
-                  ) : (
-                    <table className="w-full text-left text-sm min-w-[600px]">
-                      <thead className="bg-slate-900 text-slate-400 uppercase text-xs">
-                        <tr><th className="p-4">Thời gian</th><th className="p-4">Khách hàng</th><th className="p-4">Phần thưởng trúng</th><th className="p-4 text-right">Giá trị quy đổi</th></tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800">
-                        {[...transactionsDb].filter(t => t.type === 'spin_win').sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleSpinsAdmin).map((tx, idx) => (
-                          <tr key={idx} className="hover:bg-slate-800/50 transition-colors">
-                            <td className="p-4 text-xs text-slate-400 font-mono">{tx.date}</td>
-                            <td className="p-4 font-bold text-blue-400">{tx.user}</td>
-                            <td className="p-4 text-white font-bold flex items-center gap-2"><Gift size={16} className="text-rose-500" /> {tx.action.replace('Trúng thưởng: ', '')}</td>
-                            <td className="p-4 text-right font-black text-emerald-400">
-                              {tx.amount === 0
-                                ? tx.status
-                                : (tx.isSpinCost ? `+${Math.abs(tx.amount)} Lượt` : `+${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`)
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {boostingDb.filter(b => { const gn = (() => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } })(); return (b.type || 'rank') === adminBoostingCategoryFilter && (adminBoostingGameFilter === 'Tất cả' || gn === adminBoostingGameFilter); }).map(b => {
+                      const adminGN = (() => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } })();
+                      let isFeatured = false;
+                      try { isFeatured = JSON.parse(b.game).isFeatured; } catch { /* ignore */ }
+                      return (
+                        <div key={b.id} className="bg-white border border-[#E2E6ED] hover:border-[#CBD5E1] shadow-sm p-4 rounded-xl flex flex-col transition-[border-color] duration-150">
+                          <div className="flex justify-between items-start gap-2 mb-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-semibold text-[#0A58CA] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded-md">
+                                {adminGN}
+                              </span>
+                              {isFeatured && (
+                                <span className="text-[11px] font-semibold text-[#8A4B00] bg-[#FEF6E6] border border-[#FDE68A] px-2 py-0.5 rounded-md">
+                                  Nổi bật
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[#0D1117] tabular-nums font-bold text-sm shrink-0">
+                              {new Intl.NumberFormat('vi-VN').format(b.price)}đ
+                              {b.priceUnit && <span className="text-[#6B7280] font-sans font-normal text-xs">/{b.priceUnit}</span>}
+                            </span>
+                          </div>
+                          <span className="text-[#0D1117] font-semibold text-sm mb-1.5 line-clamp-2">{b.title}</span>
+                          <p className="text-xs text-[#4B5563] mb-4 line-clamp-2">{b.desc}</p>
+                          <div className="flex gap-2 border-t border-[#EEF1F5] pt-3 mt-auto">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                let gName = b.game || '';
+                                let gAvatar = null;
+                                try { const p = JSON.parse(b.game); gName = p.name || ''; gAvatar = p.avatar || null; } catch { /* ignore */ }
+                                setEditingBoosting(b); setAdminBoostingImage(b.image ? b.image.split(',') : []); setAdminBoostType(b.type || 'rank'); setAdminRankOptions(b.rankOptions?.length > 0 ? b.rankOptions.map(o => ({ rank: o.rank || '', price: o.price || '', comboPrice: o.comboPrice || '', inputType: 'diem', maxPoints: o.maxPoints || '', basePoints: o.basePoints || '', tierCount: o.tierCount || 1 })) : [{ rank: '', price: '', comboPrice: '', inputType: 'diem', maxPoints: '', basePoints: '', tierCount: 1 }]); setAdminGame(gName); setAdminGameAvatar(gAvatar); setCrossfireText(b.rankOptions?.map(opt => `${opt.name || opt.rank} | ${opt.points || 0} | ${opt.price || 0}`).join('\n') || ''); setAdminConfigType('points_cumulative'); setIsEventMultiPackage(b.type === 'event' && b.rankOptions?.length > 0); setAdminBoostingPriceUnit(b.priceUnit || ''); setShowBoostingModal(true);
+                              }}
+                              className="flex-1 h-8 bg-white text-[#4B5563] hover:text-[#0D1117] border border-[#E2E6ED] rounded-lg hover:bg-[#F6F7F9] transition-colors duration-150 text-xs font-medium flex justify-center items-center gap-1 cursor-pointer"
+                            >
+                              <Edit size={13} aria-hidden="true" /> Sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDialog({
+                                title: 'Xoá dịch vụ', message: 'Xoá dịch vụ cày thuê này?', onConfirm: async () => {
+                                  await supabase.from('boosting').delete().eq('id', b.id);
+                                  setBoostingDb(boostingDb.filter(x => x.id !== b.id));
+                                  showToast("Đã xóa dịch vụ vĩnh viễn!");
+                                }
+                              })}
+                              className="flex-1 h-8 bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 text-xs font-medium flex justify-center items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 size={13} aria-hidden="true" /> Xoá
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB VÒNG QUAY */}
+              {adminTab === 'wheel' && (
+                <div className="space-y-6">
+                  {/* 1. KHỐI CẤU HÌNH TRẠNG THÁI, THỜI GIAN & MỐC NỔ BẢO HIỂM VQMM */}
+                  <div className={panelCls}>
+                    <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-[#0D1117] font-semibold text-sm sm:text-base">
+                          Cấu hình sự kiện &amp; Vòng Quay May Mắn
+                        </h3>
+                        <p className="text-xs text-[#6B7280] mt-0.5">
+                          Quản lý ẩn/mở sự kiện toàn website, hẹn giờ, mốc nổ bảo hiểm Giày Thần Tốc và giá quay.
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {wheelConfig.status === 'hidden' ? (
+                          <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] flex items-center gap-1.5">
+                            <EyeOff size={13} aria-hidden="true" /> Đang ẩn (Admin test)
+                          </span>
+                        ) : wheelConfig.status === 'closed' ? (
+                          <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#EEF1F5] border border-[#E2E6ED] text-[#4B5563] flex items-center gap-1.5">
+                            <AlertCircle size={13} aria-hidden="true" /> Đã đóng / Tạm dừng
+                          </span>
+                        ) : wheelConfig.status === 'auto' ? (
+                          <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#FEF6E6] text-[#8A4B00] border border-[#FDE68A] flex items-center gap-1.5">
+                            <Clock size={13} aria-hidden="true" /> Tự động theo lịch
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[#EAF8F2] text-[#0D8A5E] border border-[#A7F3D0] flex items-center gap-1.5">
+                            <CheckCircle2 size={13} aria-hidden="true" /> Đang mở công khai
+                          </span>
+                        )}
+
+                        <span className="px-2.5 py-1 rounded-md text-xs tabular-nums font-semibold bg-white border border-[#E2E6ED] text-[#0D1117]">
+                          {wheelCountdown.isExpired ? 'Đã hết hạn' : wheelCountdown.isUpcoming ? `Mở sau: ${wheelCountdown.days}N ${wheelCountdown.hours}:${wheelCountdown.minutes}:${wheelCountdown.seconds}` : `Còn: ${wheelCountdown.days}N ${wheelCountdown.hours}:${wheelCountdown.minutes}:${wheelCountdown.seconds}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-5 space-y-5">
+                      {/* THANH THAO TÁC NHANH 1-CHẠM */}
+                      <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs font-semibold text-[#4B5563] flex items-center gap-1.5">
+                          <Zap size={13} className="text-[#D9820B]" aria-hidden="true" /> Thao tác nhanh:
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const newConfig = { ...wheelConfig, status: 'active', updated_at: new Date().toISOString() };
+                              setWheelConfig(newConfig);
+                              localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
+                              try {
+                                await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
+                              } catch { /* ignore */ }
+                              showToast("Đã MỞ sự kiện Vòng Quay May Mắn công khai cho toàn bộ khách hàng!", "success");
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 flex items-center gap-1.5 border cursor-pointer ${
+                              wheelConfig.status === 'active'
+                                ? 'bg-[#10B981] text-white border-[#0D8A5E] font-semibold'
+                                : 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0] hover:bg-[#D1FAE5] font-medium'
+                            }`}
+                          >
+                            <Eye size={13} aria-hidden="true" /> Mở sự kiện
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const newConfig = { ...wheelConfig, status: 'hidden', updated_at: new Date().toISOString() };
+                              setWheelConfig(newConfig);
+                              localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
+                              try {
+                                await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
+                              } catch { /* ignore */ }
+                              showToast("Đã ẨN sự kiện Vòng Quay May Mắn (Chỉ Admin thấy để test)!", "info");
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 flex items-center gap-1.5 border cursor-pointer ${
+                              wheelConfig.status === 'hidden'
+                                ? 'bg-[#C81B3A] text-white border-[#A61630] font-semibold'
+                                : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA] hover:bg-[#FEE2E2] font-medium'
+                            }`}
+                          >
+                            <EyeOff size={13} aria-hidden="true" /> Ẩn sự kiện
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const newConfig = { ...wheelConfig, status: 'auto', updated_at: new Date().toISOString() };
+                              setWheelConfig(newConfig);
+                              localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
+                              try {
+                                await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
+                              } catch { /* ignore */ }
+                              showToast("Đã chuyển sang chế độ TỰ ĐỘNG THEO LỊCH (Bắt đầu & Kết thúc)!", "success");
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 flex items-center gap-1.5 border cursor-pointer ${
+                              wheelConfig.status === 'auto'
+                                ? 'bg-[#D9820B] text-white border-[#8A4B00] font-semibold'
+                                : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A] hover:bg-[#FEF3C7] font-medium'
+                            }`}
+                          >
+                            <Clock size={13} aria-hidden="true" /> Tự động theo giờ
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const newConfig = { ...wheelConfig, status: 'closed', updated_at: new Date().toISOString() };
+                              setWheelConfig(newConfig);
+                              localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
+                              try {
+                                await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
+                              } catch { /* ignore */ }
+                              showToast("Đã TẮT / ĐÓNG hẳn sự kiện Vòng Quay May Mắn trên toàn website!", "info");
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs transition-colors duration-150 flex items-center gap-1 border cursor-pointer ${
+                              wheelConfig.status === 'closed'
+                                ? 'bg-[#0D1117] text-white border-[#0D1117] dark:bg-[#0A58CA] dark:border-[#0A58CA] font-semibold'
+                                : 'bg-white text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:bg-[#EEF1F5] font-medium'
+                            }`}
+                          >
+                            <X size={13} aria-hidden="true" /> Đóng sự kiện
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* FORM CẤU HÌNH CHI TIẾT */}
+                      <form
+                        key={wheelConfig.updated_at || wheelConfig.status || 'wheel-form'}
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const form = e.target;
+                          const rawStart = form.startTime.value;
+                          const rawEnd = form.endTime.value;
+
+                          const formattedStartTime = rawStart ? (rawStart.includes('+') ? rawStart : `${rawStart}:00+07:00`) : (wheelConfig.startTime || '2026-10-15T00:00:00+07:00');
+                          const formattedEndTime = rawEnd ? (rawEnd.includes('+') ? rawEnd : `${rawEnd}:00+07:00`) : (wheelConfig.endTime || '2026-10-31T23:59:59+07:00');
+
+                          const newConfig = {
+                            ...wheelConfig,
+                            status: form.status.value,
+                            startTime: formattedStartTime,
+                            endTime: formattedEndTime,
+                            pityTarget: Math.max(1, parseInt(form.pityTarget.value) || 120),
+                            moneyCost: Math.max(1000, parseInt(form.moneyCost.value) || 20000),
+                            spinCost: Math.max(1, parseInt(form.spinCost.value) || 1),
+                            ticketPrice: Math.max(1000, parseInt(form.ticketPrice?.value) || 20000),
+                            updated_at: new Date().toISOString()
+                          };
+
+                          setWheelConfig(newConfig);
+                          localStorage.setItem('shop_wheel_config', JSON.stringify(newConfig));
+                          try {
+                            await supabase.from('site_config').upsert({ id: 'wheel_config', value: newConfig });
+                          } catch (err) {
+                            console.warn("Lỗi lưu site_config wheel_config:", err);
+                          }
+                          showToast("Lưu toàn bộ cài đặt Vòng Quay May Mắn thành công!", "success");
+                        }}
+                        className="space-y-4"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div>
+                            <label htmlFor="wheel-cfg-status" className="text-xs text-[#4B5563] font-medium flex items-center gap-1.5 mb-1.5">
+                              <Settings size={13} className="text-[#6B7280]" aria-hidden="true" /> Trạng thái sự kiện
+                            </label>
+                            <select
+                              id="wheel-cfg-status"
+                              name="status"
+                              defaultValue={wheelConfig.status || 'closed'}
+                              className={`${inputCls} font-medium`}
+                            >
+                              <option value="active">Luôn mở (Khách quay bình thường)</option>
+                              <option value="hidden">Đang ẩn (Chỉ Admin thấy để test)</option>
+                              <option value="auto">Tự động (Theo giờ bắt đầu &amp; kết thúc)</option>
+                              <option value="closed">Đã kết thúc (Tắt hẳn toàn web)</option>
+                            </select>
+                            <span className="text-[11px] text-[#6B7280] block mt-1">Nút ẩn/mở sự kiện toàn website</span>
+                          </div>
+
+                          <div>
+                            <label htmlFor="wheel-cfg-start" className="text-xs text-[#4B5563] font-medium flex items-center gap-1.5 mb-1.5">
+                              <Clock size={13} className="text-[#0A58CA]" aria-hidden="true" /> Thời gian bắt đầu (UTC+7)
+                            </label>
+                            <input
+                              id="wheel-cfg-start"
+                              name="startTime"
+                              type="datetime-local"
+                              defaultValue={formatDateTimeLocal(wheelConfig.startTime || '2026-10-15T00:00:00+07:00')}
+                              className={`${inputCls} tabular-nums`}
+                              required
+                            />
+                            <span className="text-[11px] text-[#6B7280] block mt-1">Thời điểm chính thức mở sự kiện</span>
+                          </div>
+
+                          <div>
+                            <label htmlFor="wheel-cfg-end" className="text-xs text-[#4B5563] font-medium flex items-center gap-1.5 mb-1.5">
+                              <Clock size={13} className="text-[#C81B3A]" aria-hidden="true" /> Thời gian kết thúc (UTC+7)
+                            </label>
+                            <input
+                              id="wheel-cfg-end"
+                              name="endTime"
+                              type="datetime-local"
+                              defaultValue={formatDateTimeLocal(wheelConfig.endTime || '2026-10-31T23:59:59+07:00')}
+                              className={`${inputCls} tabular-nums`}
+                              required
+                            />
+                            <span className="text-[11px] text-[#6B7280] block mt-1">Hạn chót đếm ngược kết thúc sự kiện</span>
+                          </div>
+
+                          <div>
+                            <label htmlFor="wheel-cfg-pity" className="text-xs text-[#4B5563] font-medium flex items-center justify-between mb-1.5">
+                              <span className="flex items-center gap-1.5">
+                                <Shield size={13} className="text-[#D9820B]" aria-hidden="true" /> Mốc bảo hiểm
+                              </span>
+                              <span className="text-[11px] text-[#8A4B00] tabular-nums font-semibold">Lần {Number(wheelConfig.pityTarget || 120) + 1} nổ</span>
+                            </label>
+                            <input
+                              id="wheel-cfg-pity"
+                              name="pityTarget"
+                              type="number"
+                              min="1"
+                              max="1000"
+                              defaultValue={wheelConfig.pityTarget || 120}
+                              className={`${inputCls} tabular-nums font-semibold text-[#D9820B]`}
+                              required
+                            />
+                            <span className="text-[11px] text-[#6B7280] block mt-1">
+                              Quay đủ {wheelConfig.pityTarget || 120} lượt -&gt; Lần {(wheelConfig.pityTarget || 120) + 1} nổ Giày Thần Tốc
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end pt-3 border-t border-[#E2E6ED]">
+                          <div>
+                            <label htmlFor="wheel-cfg-money" className="text-xs text-[#4B5563] font-medium block mb-1.5">Giá quay tiền (VNĐ/lần)</label>
+                            <input
+                              id="wheel-cfg-money"
+                              name="moneyCost"
+                              type="number"
+                              step="1000"
+                              defaultValue={wheelConfig.moneyCost || 20000}
+                              className={`${inputCls} tabular-nums font-semibold text-[#0D8A5E]`}
+                              required
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor="wheel-cfg-spin" className="text-xs text-[#4B5563] font-medium block mb-1.5">Giá quay lượt (Số vé/lần)</label>
+                            <input
+                              id="wheel-cfg-spin"
+                              name="spinCost"
+                              type="number"
+                              min="1"
+                              defaultValue={wheelConfig.spinCost || 1}
+                              className={`${inputCls} tabular-nums font-semibold text-[#D9820B]`}
+                              required
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor="wheel-cfg-ticket" className="text-xs text-[#4B5563] font-medium block mb-1.5">Giá mua vé lẻ (VNĐ/vé)</label>
+                            <input
+                              id="wheel-cfg-ticket"
+                              name="ticketPrice"
+                              type="number"
+                              step="1000"
+                              defaultValue={wheelConfig.ticketPrice || 20000}
+                              className={`${inputCls} tabular-nums font-semibold text-[#0A58CA]`}
+                              required
+                            />
+                          </div>
+
+                          <div>
+                            <button
+                              type="submit"
+                              className="btn-royal-primary rounded-lg w-full !min-h-[36px] !h-9 text-xs sm:text-sm cursor-pointer"
+                            >
+                              <Save size={14} aria-hidden="true" /> Lưu cài đặt vòng quay
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+
+                      <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2 text-[#4B5563]">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-[#0D1117]">Tóm tắt:</span>
+                          <span className="bg-[#FEF6E6] border border-[#FDE68A] px-2 py-0.5 rounded-md text-[#8A4B00] tabular-nums font-medium">
+                            Bảo hiểm: {wheelConfig.pityTarget || 120} lượt (Lần {(wheelConfig.pityTarget || 120) + 1} nổ)
+                          </span>
+                          <span className="bg-[#EAF8F2] border border-[#A7F3D0] px-2 py-0.5 rounded-md text-[#0D8A5E] tabular-nums font-medium">
+                            Bắt đầu: {wheelConfig.startTime ? new Date(wheelConfig.startTime).toLocaleString('vi-VN') : '15/10/2026'}
+                          </span>
+                          <span className="bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 rounded-md text-[#C81B3A] tabular-nums font-medium">
+                            Kết thúc: {wheelConfig.endTime ? new Date(wheelConfig.endTime).toLocaleString('vi-VN') : '31/10/2026'}
+                          </span>
+                        </div>
+                        <span className="text-[#6B7280]">Đồng bộ ngay lập tức cho người chơi.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* TAB CHỌN LOẠI VÒNG QUAY ĐỂ SỬA */}
+                  <div className="flex border-b border-[#E2E6ED] gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelType('money')}
+                      className={`px-4 py-2.5 text-sm border-b-2 transition-colors duration-150 cursor-pointer ${
+                        adminWheelType === 'money'
+                          ? 'border-[#0A58CA] text-[#0A58CA] font-semibold'
+                          : 'border-transparent text-[#6B7280] hover:text-[#0D1117] font-medium'
+                      }`}
+                    >
+                      Cấu hình Vòng Quay Tiền
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelType('spin')}
+                      className={`px-4 py-2.5 text-sm border-b-2 transition-colors duration-150 cursor-pointer ${
+                        adminWheelType === 'spin'
+                          ? 'border-[#0A58CA] text-[#0A58CA] font-semibold'
+                          : 'border-transparent text-[#6B7280] hover:text-[#0D1117] font-medium'
+                      }`}
+                    >
+                      Cấu hình Vòng Quay Lượt
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => { setEditingWheel(null); setAdminWheelImage(null); setAdminWheelNotify(false); setAdminWheelRewardType(adminWheelType === 'spin' ? 'game_attacks' : 'money'); setShowWheelModal(true); }}
+                      className="btn-royal-primary rounded-lg !min-h-[36px] text-xs sm:text-sm cursor-pointer"
+                    >
+                      <PlusCircle size={15} aria-hidden="true" /> Thêm phần thưởng ({adminWheelType === 'money' ? 'Vòng Quay Tiền' : 'Vòng Quay Lượt'})
+                    </button>
+                    {adminWheelType === 'spin' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetPity = Number(wheelConfig?.pityTarget) || 120;
+                          setConfirmDialog({
+                            title: 'Cài Đặt Mẫu Quà In-Game & Giày Huyền Thoại',
+                            message: `Bạn có muốn tự động cài đặt 8 phần thưởng chuẩn cho Vòng Quay Lượt gồm: Giày Thần Tốc (Huyền Thoại 0.5% - Bảo hiểm ${targetPity + 1}), Đá Tinh Hoa (10%), Viên Tinh Thể (10%), Lượt Đánh Boss (15%), Hòm Boss (20%), Hòm Hoàng Kim (5%), 20 Xu Nâng Cấp (5%), và Trượt (34.5%) không? (Mặc định chỉ Giày Thần Tốc mới bật thông báo Discord, các món còn lại tắt thông báo để tránh spam).`,
+                            onConfirm: async () => {
+                              const sampleItems = [
+                                { id: `WHEEL_SHOES_${Date.now()}`, name: 'Giày Thần Tốc (Huyền Thoại)', type: 'game_shoes_legendary', value: 1, rate: '0.5%', quantity: 999, color: '#f59e0b', image: LEGENDARY_SHOES_IMG, wheel_type: 'spin', notify_on_win: true },
+                                { id: `WHEEL_STONE_${Date.now() + 1}`, name: '+5 Đá Tinh Hoa', type: 'game_essence_stone', value: 5, rate: '10%', quantity: 999, color: '#a855f7', image: '/game-assets/da_tinh_hoa.png', wheel_type: 'spin', notify_on_win: false },
+                                { id: `WHEEL_CRYSTAL_${Date.now() + 2}`, name: '+10 Viên Tinh Thể', type: 'game_ring_crystal', value: 10, rate: '10%', quantity: 999, color: '#ec4899', image: '/game-assets/ring_crystal.png', wheel_type: 'spin', notify_on_win: false },
+                                { id: `WHEEL_ATK_${Date.now() + 3}`, name: '+50.000 Lượt Đánh Boss', type: 'game_attacks', value: 50000, rate: '15%', quantity: 999, color: '#3b82f6', image: '/game-assets/weapon_song_dao.png', wheel_type: 'spin', notify_on_win: false },
+                                { id: `WHEEL_CHEST_B_${Date.now() + 4}`, name: '+3 Hòm Boss', type: 'game_boss_chests', value: 3, rate: '20%', quantity: 999, color: '#10b981', image: '/game-assets/mystery_box_closed.png', wheel_type: 'spin', notify_on_win: false },
+                                { id: `WHEEL_CHEST_R_${Date.now() + 5}`, name: '+1 Hòm Hoàng Kim', type: 'game_royal_chests', value: 1, rate: '5%', quantity: 999, color: '#8b5cf6', image: '/game-assets/royal_chest.png', wheel_type: 'spin', notify_on_win: false },
+                                { id: `WHEEL_COINS_${Date.now() + 6}`, name: '+20 Xu Nâng Cấp', type: 'game_coins', value: 20, rate: '5%', quantity: 999, color: '#eab308', image: '/game-assets/gold_coin.png', wheel_type: 'spin', notify_on_win: false },
+                                { id: `WHEEL_NONE_${Date.now() + 7}`, name: 'Chúc may mắn lần sau', type: 'none', value: 0, rate: '34.5%', quantity: 999, color: '#4B5563', image: null, wheel_type: 'spin', notify_on_win: false }
+                              ];
+
+                              sampleItems.forEach(it => saveWheelNotifyFallback(it.id, it.notify_on_win));
+
+                              try {
+                                try {
+                                  await supabase.from('wheel_items').delete().eq('wheel_type', 'spin');
+                                } catch { /* ignore */ }
+                                const { error } = await supabase.from('wheel_items').insert(sampleItems);
+                                if (error) {
+                                  if (error.message && (error.message.includes('notify_on_win') || error.code === '42703')) {
+                                    const safeSample = sampleItems.map((it) => {
+                                      const copy = { ...it };
+                                      delete copy.notify_on_win;
+                                      return copy;
+                                    });
+                                    await supabase.from('wheel_items').insert(safeSample);
+                                  } else {
+                                    showToast("Lỗi khi thêm mẫu: " + error.message, 'error');
+                                    return;
+                                  }
+                                }
+                                setWheelItemsSpinDb(sampleItems);
+                                localStorage.setItem('shop_wheel_spin', JSON.stringify(sampleItems));
+                                showToast("Đã cài đặt 8 phần thưởng mẫu In-Game & Giày Huyền Thoại thành công!", "success");
+                              } catch (err) {
+                                showToast("Lỗi: " + err.message, 'error');
                               }
-                            </td></tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB LẬT THẺ PHÙ THỦY */}
-          {adminTab === 'wizard' && (
-            <Suspense fallback={<div className="py-16 text-center text-slate-400 text-sm">Đang tải...</div>}>
-              <WizardAdminPanel
-                wizardEventConfig={wizardEventConfig}
-                config={wizardEventConfig}
-                setWizardEventConfig={setWizardEventConfig}
-                onSaveConfig={async (newCfg) => {
-                  setWizardEventConfig(newCfg);
-                  localStorage.setItem('shop_wizard_event_config', JSON.stringify(newCfg));
-                  try {
-                    await supabase.from('site_config').upsert({ id: 'wizard_event_config', value: newCfg });
-                  } catch (e) {
-                    console.warn("Lỗi lưu wizard_event_config:", e);
-                  }
-                  showToast("Lưu cấu hình Sự Kiện Phù Thủy thành công!");
-                }}
-                wizardItems={wizardCardItems}
-                rewards={wizardCardItems}
-                setWizardItems={setWizardCardItems}
-                onSaveRewards={async (newRewards) => {
-                  setWizardCardItems(newRewards);
-                  localStorage.setItem('shop_wizard_card_items', JSON.stringify(newRewards));
-                  try {
-                    await supabase.from('site_config').upsert({ id: 'wizard_card_items', value: newRewards });
-                  } catch (e) {
-                    console.warn("Lỗi lưu wizard_card_items:", e);
-                  }
-                  showToast("Cập nhật danh sách phần thưởng Lật Thẻ thành công!");
-                }}
-                showToast={showToast}
-              />
-            </Suspense>
-          )}
-
-          {/* TAB MỘNG THIÊN CỬU H5 (ẨN/HIỆN & CẤU HÌNH CẦU NỐI TẢI + NẠP) */}
-          {adminTab === 'mtc' && (
-            <div className="p-5 sm:p-6 space-y-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0B1120] border border-amber-500/30 p-5 rounded-2xl">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <Flame className="text-amber-400" size={20} />
-                    <h3 className="text-lg font-black text-white">Quản Lý Cổng Game Mộng Thiên Cửu H5</h3>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase ${isMtcGameOpen ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-400 border border-rose-500/40'}`}>
-                      {isMtcGameOpen ? '🌐 Đang Công Khai' : '🔒 Đang Ẩn (Chỉ Admin Thấy)'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    Khi đặt ở chế độ <strong>Ẩn</strong>, chỉ tài khoản <strong className="text-amber-400">Admin</strong> nhìn thấy nút &quot;🐉 Mộng Thiên Cửu&quot; trên menu để tải APK và test nạp. Bật <strong>Công Khai</strong> khi sẵn sàng mở cho tất cả người chơi!
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleSaveMtcGameConfig({ ...mtcGameConfig, status: isMtcGameOpen ? 'hidden' : 'public' }, isMtcGameOpen ? 'Đã ẨN cổng Mộng Thiên Cửu H5 khỏi khách thường!' : 'Đã HIỆN CÔNG KHAI cổng Mộng Thiên Cửu H5!')}
-                    className={`px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg ${isMtcGameOpen ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}`}
-                  >
-                    {isMtcGameOpen ? <><EyeOff size={16} /> Ẩn Khỏi Khách</> : <><Eye size={16} /> Bật Hiện Công Khai</>}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentView('mongthiencuu')}
-                    className="px-4 py-2.5 rounded-xl font-bold text-xs bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 transition-all cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Gamepad2 size={16} /> Mở Trang Game
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0B1120] border border-cyan-500/30 p-5 rounded-2xl">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <Globe className="text-cyan-400" size={20} />
-                    <h3 className="text-base sm:text-lg font-black text-white">Chế Độ Chơi Trên Web (<span className="font-mono text-cyan-300">shoptiengaming.com/play</span>)</h3>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase ${isMtcWebPlayPublic ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-400 border border-rose-500/40'}`}>
-                      {isMtcWebPlayPublic ? '🌐 Đang Mở Công Khai' : '🔒 Chỉ Nội Bộ (Đang ẩn khỏi khách)'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    Khi đặt ở chế độ <strong className="text-amber-300">Chỉ Nội Bộ</strong>, nút &quot;Chơi Ngay Trên Web&quot; và link <span className="font-mono text-slate-300">/play/</span> bị ẩn khỏi khách thường (khách chỉ thấy nút tải APK Android), còn Admin vẫn dùng bình thường để test nội bộ.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleSaveMtcGameConfig(
-                      { ...mtcGameConfig, webPlayStatus: isMtcWebPlayPublic ? 'hidden' : 'public' },
-                      isMtcWebPlayPublic ? 'Đã ẨN nút Chơi Trên Web (chỉ nội bộ Admin dùng)!' : 'Đã HIỆN CÔNG KHAI nút Chơi Trên Web cho mọi người!'
+                            }
+                          });
+                        }}
+                        className="btn-surface-secondary rounded-lg !min-h-[36px] text-xs sm:text-sm cursor-pointer"
+                      >
+                        <Sparkles size={15} className="text-[#D9820B]" aria-hidden="true" /> Cài mẫu quà In-Game &amp; Giày Huyền Thoại
+                      </button>
                     )}
-                    className={`px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg ${isMtcWebPlayPublic ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}`}
-                  >
-                    {isMtcWebPlayPublic ? <><Lock size={16} /> Ẩn Chơi Trên Web (Chỉ Nội Bộ)</> : <><Globe size={16} /> Mở Chơi Web Công Khai</>}
-                  </button>
-                  <a
-                    href="/play/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2.5 rounded-xl font-bold text-xs bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 transition-all cursor-pointer flex items-center gap-1.5"
-                  >
-                    🎮 Vào Chơi Web Nội Bộ (/play/)
-                  </a>
-                </div>
-              </div>
+                  </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleSaveMtcGameConfig({
-                    ...mtcGameConfig,
-                    webPlayStatus: mtcGameConfig?.webPlayStatus === 'public' ? 'public' : 'hidden',
-                    apkUrl: e.target.apkUrl.value.trim() || '/download/MongThienCuu_s0_beta_online.apk',
-                    webPlayUrl: e.target.webPlayUrl.value.trim() || 'https://shoptiengaming.com/play/',
-                    version: e.target.version.value.trim() || '2.6.0-s0-beta',
-                    notice: e.target.notice.value.trim()
-                  });
-                }}
-                className="bg-[#0B1120] border border-slate-800 p-5 rounded-2xl space-y-4"
-              >
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h4 className="text-sm font-bold text-blue-400 flex items-center gap-2"><Settings2 size={16} /> Cấu Hình Đường Dẫn Tải APK Cố Định &amp; Web H5</h4>
-                  <button
-                    type="button"
-                    onClick={() => handleRefreshMtcTunnel(false)}
-                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw size={13} /> Đồng Bộ Link Tunnel Live
-                  </button>
-                </div>
-                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div>
-                    <span className="font-bold text-emerald-300">🌐 Địa chỉ chơi Web cố định: </span>
-                    <a href="/play/" target="_blank" rel="noopener noreferrer" className="font-mono font-bold text-white underline decoration-emerald-400/60 hover:text-emerald-200">
-                      https://shoptiengaming.com/play/
-                    </a>
-                    <span className="text-slate-300 ml-2">(tự động nối Tunnel đang live: <span className="font-mono text-cyan-300">{mtcServerRegistry?.server_url || mtcServerRegistry?.base_url || 'Đang chờ đồng bộ'}</span>)</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs text-slate-400 font-bold block mb-1">Link Tải APK Cố Định</label>
-                    <input name="apkUrl" type="text" defaultValue={mtcGameConfig.apkUrl || '/download/MongThienCuu_s0_beta_online.apk'} className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-emerald-400 font-mono outline-none focus:border-emerald-500" />
-                  </div>
-                  <div>
-                    <label className="text-xs text-slate-400 font-bold block mb-1">Địa Chỉ Chơi Web Cố Định (Tự nối Tunnel đang live: {mtcServerRegistry?.server_url || 'Chưa đồng bộ'})</label>
-                    <input name="webPlayUrl" type="text" defaultValue={mtcGameConfig.webPlayUrl || 'https://shoptiengaming.com/play/'} className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-cyan-300 font-mono outline-none focus:border-cyan-500" />
-                  </div>
-                  <div>
-                    <label className="text-xs text-slate-400 font-bold block mb-1">Phiên Bản Hiển Thị</label>
-                    <input name="version" type="text" defaultValue={mtcGameConfig.version || '2.6.0-s0-beta'} className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-white outline-none focus:border-blue-500" />
-                  </div>
-                  <div>
-                    <label className="text-xs text-slate-400 font-bold block mb-1">Thông Báo Nhanh Ngoài Cổng Game</label>
-                    <input name="notice" type="text" defaultValue={mtcGameConfig.notice || ''} className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-amber-300 outline-none focus:border-amber-500" />
-                  </div>
-                </div>
-                <button type="submit" className="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm rounded-xl shadow-lg cursor-pointer flex items-center gap-2">
-                  <Save size={16} /> Lưu Cấu Hình
-                </button>
-              </form>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {currentAdminWheelDb.map(w => {
+                      const isNotified = Boolean(w.notify_on_win ?? getWheelNotifyFallback(w.id));
+                      return (
+                        <div key={w.id} className="bg-white border border-[#E2E6ED] hover:border-[#CBD5E1] shadow-sm p-4 rounded-xl flex flex-col transition-[border-color] duration-150">
+                          <div className="flex items-center gap-3 mb-3">
+                            <div className="w-11 h-11 rounded-lg flex items-center justify-center shrink-0 overflow-hidden bg-[#F6F7F9] border border-[#E2E6ED]">
+                              {w.image ? (
+                                <img
+                                  src={isLegendaryShoes(w) ? getShoesImage(w.image) : w.image}
+                                  className="w-full h-full object-contain p-1"
+                                  alt={w.name}
+                                  onError={(e) => {
+                                    if (isLegendaryShoes(w)) {
+                                      e.target.src = LEGENDARY_SHOES_IMG;
+                                    } else if (w.type === 'game_essence_stone' || w.name?.toLowerCase().includes('tinh hoa')) {
+                                      e.target.src = '/game-assets/da_tinh_hoa.png';
+                                    } else if (w.type === 'game_ring_crystal' || w.name?.toLowerCase().includes('tinh thể')) {
+                                      e.target.src = '/game-assets/ring_crystal.png';
+                                    } else if (w.type === 'game_coins' || w.name?.toLowerCase().includes('xu')) {
+                                      e.target.src = '/game-assets/gold_coin.png';
+                                    } else if (w.type === 'game_attacks' || w.name?.toLowerCase().includes('lượt đánh')) {
+                                      e.target.src = '/game-assets/weapon_song_dao.png';
+                                    } else {
+                                      e.target.style.display = 'none';
+                                    }
+                                  }}
+                                />
+                              ) : (w.type === 'game_coins' || w.name?.toLowerCase().includes('xu')) ? (
+                                <img src="/game-assets/gold_coin.png" className="w-full h-full object-contain p-1" alt={w.name} />
+                              ) : (w.type === 'game_attacks' || w.name?.toLowerCase().includes('lượt đánh')) ? (
+                                <img src="/game-assets/weapon_song_dao.png" className="w-full h-full object-contain p-1" alt={w.name} />
+                              ) : (
+                                <Gift size={20} className="text-[#94A3B8]" aria-hidden="true" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[#0D1117] font-semibold text-sm truncate">{w.name}</p>
+                              <p className="text-[11px] text-[#4B5563] flex flex-wrap gap-2 mt-0.5">
+                                <span className="font-semibold text-[#8A4B00]">{
+                                  w.type === 'game_shoes_legendary' ? `Giày HT (Pity ${(Number(wheelConfig?.pityTarget) || 120) + 1})` :
+                                  w.type === 'game_essence_stone' ? 'Đá Tinh Hoa' :
+                                  w.type === 'game_ring_crystal' ? 'Viên Tinh Thể' :
+                                  w.type === 'game_attacks' ? 'Lượt Đánh' :
+                                  w.type === 'game_boss_chests' ? 'Hòm Boss' :
+                                  w.type === 'game_royal_chests' ? 'Hòm HK' :
+                                  w.type === 'game_coins' ? 'Xu Game' :
+                                  w.type === 'money' ? 'Tiền' :
+                                  w.type === 'spin' ? 'Lượt' :
+                                  w.type === 'fund' ? 'Quỹ Thuê' :
+                                  w.type === 'other' ? 'Khác' : 'Trượt'
+                                }</span>
+                                {w.value > 0 && (
+                                  <span className="text-[#0D8A5E] tabular-nums font-semibold">
+                                    {w.type === 'game_attacks' ? `${new Intl.NumberFormat('vi-VN').format(w.value)} Lượt` :
+                                     w.type === 'game_essence_stone' ? `${w.value} Viên` :
+                                     w.type === 'game_ring_crystal' ? `${w.value} Viên` :
+                                     w.type === 'game_boss_chests' ? `${w.value} Hòm` :
+                                     w.type === 'game_royal_chests' ? `${w.value} Hòm HK` :
+                                     w.type === 'game_coins' ? `${new Intl.NumberFormat('vi-VN').format(w.value)} Xu` :
+                                     w.type === 'game_shoes_legendary' ? `${w.value} Đôi` :
+                                     w.type === 'spin' ? `+${w.value} Vé` :
+                                     w.type === 'money' ? `${new Intl.NumberFormat('vi-VN').format(w.value)}đ` :
+                                     w.type === 'fund' ? `Quỹ ${new Intl.NumberFormat('vi-VN').format(w.value)}đ` :
+                                     `${new Intl.NumberFormat('vi-VN').format(w.value)}`}
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex gap-2 mb-2.5">
+                            <div className="flex-1 bg-[#EFF6FF] border border-[#BFDBFE] px-2.5 py-1.5 rounded-lg text-xs text-[#0A58CA] tabular-nums font-semibold text-center">
+                              Tỉ lệ: {w.rate}
+                            </div>
+                            <div className="flex-1 bg-[#EAF8F2] border border-[#A7F3D0] px-2.5 py-1.5 rounded-lg text-xs text-[#0D8A5E] tabular-nums font-semibold text-center">
+                              Còn: {w.quantity ?? 999}
+                            </div>
+                          </div>
 
-              <div className="bg-[#0B1120] border border-slate-800 rounded-2xl overflow-hidden">
-                <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2"><History size={16} className="text-amber-400" /> Lịch Sử Nạp Ví Game Mộng Thiên Cửu H5</h4>
-                  <span className="text-xs text-slate-400">Tổng: {transactionsDb.filter(t => t.type === 'mtc_game_topup').length} đơn</span>
+                          <div className="flex items-center justify-between mb-3 px-2.5 py-1.5 bg-[#F6F7F9] border border-[#E2E6ED] rounded-lg text-xs">
+                            <span className="text-[11px] text-[#4B5563] flex items-center gap-1.5 font-medium">
+                              <Bell size={12} className={isNotified ? "text-[#D9820B]" : "text-[#6B7280]"} aria-hidden="true" />
+                              Thông báo trúng:
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleWheelNotify(w)}
+                              title="Bấm để bật/tắt nhanh thông báo Discord khi quay trúng món này"
+                              className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors duration-150 border cursor-pointer ${
+                                isNotified
+                                  ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                                  : 'bg-white text-[#6B7280] border-[#E2E6ED] hover:text-[#0D1117]'
+                              }`}
+                            >
+                              {isNotified ? 'Có báo' : 'Không báo'}
+                            </button>
+                          </div>
+
+                          <div className="flex gap-2 mt-auto">
+                            <button
+                              type="button"
+                              aria-label={`Sửa ${w.name}`}
+                              onClick={() => {
+                                let editImg = w.image;
+                                if (!editImg) {
+                                  if (w.type === 'game_coins' || (w.name && w.name.toLowerCase().includes('xu'))) editImg = '/game-assets/gold_coin.png';
+                                  else if (w.type === 'game_attacks' || (w.name && w.name.toLowerCase().includes('lượt đánh'))) editImg = '/game-assets/weapon_song_dao.png';
+                                }
+                                setEditingWheel(w);
+                                setAdminWheelImage(editImg || null);
+                                setAdminWheelNotify(Boolean(w.notify_on_win ?? getWheelNotifyFallback(w.id)));
+                                setAdminWheelRewardType(w.type || (adminWheelType === 'spin' ? 'game_attacks' : 'money'));
+                                setShowWheelModal(true);
+                              }}
+                              className="flex-1 h-8 bg-white border border-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] rounded-lg hover:bg-[#F6F7F9] transition-colors duration-150 flex items-center justify-center cursor-pointer"
+                            >
+                              <Edit size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Xóa ${w.name}`}
+                              onClick={() => {
+                                setConfirmDialog({
+                                  title: 'Xoá phần thưởng', message: 'Xoá vật phẩm này khỏi vòng quay?', onConfirm: async () => {
+                                    await supabase.from('wheel_items').delete().eq('id', w.id);
+                                    if (adminWheelType === 'money') {
+                                      setWheelItemsMoneyDb(wheelItemsMoneyDb.filter(x => x.id !== w.id));
+                                    } else {
+                                      setWheelItemsSpinDb(wheelItemsSpinDb.filter(x => x.id !== w.id));
+                                    }
+                                    showToast("Đã xóa vật phẩm khỏi hệ thống!");
+                                  }
+                                });
+                              }}
+                              className="flex-1 h-8 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="border-t border-[#E2E6ED] pt-6 space-y-3">
+                    <h3 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                      <History size={16} className="text-[#0A58CA]" aria-hidden="true" /> Lịch sử khách quay trúng thưởng
+                    </h3>
+                    <div
+                      className={`${panelCls} overflow-auto max-h-[500px] custom-scrollbar`}
+                      onScroll={(e) => {
+                        const { scrollTop, scrollHeight, clientHeight } = e.target;
+                        if (scrollTop + clientHeight >= scrollHeight - 20) setVisibleSpinsAdmin(prev => prev + 5);
+                      }}
+                    >
+                      {transactionsDb.filter(t => t.type === 'spin_win').length === 0 ? (
+                        <div className="p-8 text-center text-[#6B7280] text-sm">Chưa có ai quay trúng thưởng.</div>
+                      ) : (
+                        <table className="w-full text-left text-sm min-w-[600px] border-collapse">
+                          <thead className={tableHeaderCls}>
+                            <tr>
+                              <th className="p-3.5 font-semibold">Thời gian</th>
+                              <th className="p-3.5 font-semibold">Khách hàng</th>
+                              <th className="p-3.5 font-semibold">Phần thưởng trúng</th>
+                              <th className="p-3.5 font-semibold text-right">Giá trị quy đổi</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EEF1F5]">
+                            {[...transactionsDb].filter(t => t.type === 'spin_win').sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleSpinsAdmin).map((tx, idx) => (
+                              <tr key={idx} className="bg-white hover:bg-[#F6F7F9] transition-colors duration-150">
+                                <td className="p-3.5 text-xs text-[#6B7280] tabular-nums">{tx.date}</td>
+                                <td className="p-3.5 font-semibold text-[#0D1117]">{tx.user}</td>
+                                <td className="p-3.5 text-[#0D1117]">
+                                  <span className="inline-flex items-center gap-2">
+                                    <Gift size={14} className="text-[#D9820B] shrink-0" aria-hidden="true" />
+                                    <span>{tx.action.replace('Trúng thưởng: ', '')}</span>
+                                  </span>
+                                </td>
+                                <td className="p-3.5 text-right tabular-nums font-semibold text-[#0D8A5E]">
+                                  {tx.amount === 0
+                                    ? tx.status
+                                    : (tx.isSpinCost ? `+${Math.abs(tx.amount)} Lượt` : `+${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`)
+                                  }
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="overflow-x-auto max-h-[360px] custom-scrollbar">
-                  <table className="w-full text-left text-xs min-w-[600px]">
-                    <thead className="bg-slate-900 text-slate-400 uppercase">
-                      <tr><th className="p-3">Mã Đơn</th><th className="p-3">Khách Web</th><th className="p-3">Chi Tiết Gói</th><th className="p-3">Thời Gian</th><th className="p-3 text-right">Số Tiền</th></tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800">
-                      {transactionsDb.filter(t => t.type === 'mtc_game_topup').length === 0 ? (
-                        <tr><td colSpan="5" className="p-6 text-center text-slate-500 italic">Chưa có đơn nạp Mộng Thiên Cửu H5 nào.</td></tr>
-                      ) : transactionsDb.filter(t => t.type === 'mtc_game_topup').map((tx, idx) => (
-                        <tr key={idx} className="hover:bg-slate-800/40">
-                          <td className="p-3 font-mono text-amber-400">{tx.id}</td>
-                          <td className="p-3 font-bold text-white">{tx.user}</td>
-                          <td className="p-3 text-slate-300">{tx.action}</td>
-                          <td className="p-3 text-slate-400">{tx.date}</td>
-                          <td className="p-3 text-right font-bold text-emerald-400">{new Intl.NumberFormat('vi-VN').format(tx.amount)}đ</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              )}
+
+              {/* TAB LẬT THẺ PHÙ THỦY */}
+              {adminTab === 'wizard' && (
+                <Suspense fallback={<div className="py-16 text-center text-[#6B7280] text-sm">Đang tải…</div>}>
+                  <WizardAdminPanel
+                    wizardEventConfig={wizardEventConfig}
+                    config={wizardEventConfig}
+                    setWizardEventConfig={setWizardEventConfig}
+                    onSaveConfig={async (newCfg) => {
+                      setWizardEventConfig(newCfg);
+                      localStorage.setItem('shop_wizard_event_config', JSON.stringify(newCfg));
+                      try {
+                        await supabase.from('site_config').upsert({ id: 'wizard_event_config', value: newCfg });
+                      } catch (e) {
+                        console.warn("Lỗi lưu wizard_event_config:", e);
+                      }
+                      showToast("Lưu cấu hình Sự Kiện Phù Thủy thành công!");
+                    }}
+                    wizardItems={wizardCardItems}
+                    rewards={wizardCardItems}
+                    setWizardItems={setWizardCardItems}
+                    onSaveRewards={async (newRewards) => {
+                      setWizardCardItems(newRewards);
+                      localStorage.setItem('shop_wizard_card_items', JSON.stringify(newRewards));
+                      try {
+                        await supabase.from('site_config').upsert({ id: 'wizard_card_items', value: newRewards });
+                      } catch (e) {
+                        console.warn("Lỗi lưu wizard_card_items:", e);
+                      }
+                      showToast("Cập nhật danh sách phần thưởng Lật Thẻ thành công!");
+                    }}
+                    showToast={showToast}
+                  />
+                </Suspense>
+              )}
+
+              {/* TAB MỘNG THIÊN CỬU H5 (ẨN/HIỆN & CẤU HÌNH CẦU NỐI TẢI + NẠP) */}
+              {adminTab === 'mtc' && (
+                <div className="space-y-5">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white border border-[#E2E6ED] shadow-sm p-5 rounded-xl">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                        <Flame className="text-[#D9820B]" size={16} aria-hidden="true" />
+                        <h3 className="text-sm sm:text-base font-semibold text-[#0D1117]">Quản lý cổng game Mộng Thiên Cửu H5</h3>
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                          isMtcGameOpen
+                            ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]'
+                            : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                        }`}>
+                          {isMtcGameOpen ? 'Đang công khai' : 'Đang ẩn (Chỉ Admin)'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#4B5563]">
+                        Khi đặt ở chế độ <strong className="text-[#0D1117]">Ẩn</strong>, chỉ tài khoản <strong className="text-[#0D1117]">Admin</strong> nhìn thấy nút &quot;Mộng Thiên Cửu&quot; trên menu để tải APK và test nạp. Bật <strong className="text-[#0D1117]">Công khai</strong> khi sẵn sàng mở cho người chơi.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveMtcGameConfig({ ...mtcGameConfig, status: isMtcGameOpen ? 'hidden' : 'public' }, isMtcGameOpen ? 'Đã ẨN cổng Mộng Thiên Cửu H5 khỏi khách thường!' : 'Đã HIỆN CÔNG KHAI cổng Mộng Thiên Cửu H5!')}
+                        className={`${isMtcGameOpen ? 'btn-crimson-danger' : 'btn-royal-primary'} rounded-lg !min-h-[36px] text-xs cursor-pointer`}
+                      >
+                        {isMtcGameOpen ? <><EyeOff size={14} aria-hidden="true" /> Ẩn khỏi khách</> : <><Eye size={14} aria-hidden="true" /> Bật hiện công khai</>}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentView('mongthiencuu')}
+                        className="btn-surface-secondary rounded-lg !min-h-[36px] text-xs cursor-pointer"
+                      >
+                        <Gamepad2 size={14} aria-hidden="true" /> Mở trang game
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white border border-[#E2E6ED] shadow-sm p-5 rounded-xl">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                        <Globe className="text-[#0A58CA]" size={16} aria-hidden="true" />
+                        <h3 className="text-sm sm:text-base font-semibold text-[#0D1117]">
+                          Chế độ chơi trên Web (<span className="text-[#4B5563]">shoptiengaming.com/play</span>)
+                        </h3>
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                          isMtcWebPlayPublic
+                            ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]'
+                            : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                        }`}>
+                          {isMtcWebPlayPublic ? 'Đang mở công khai' : 'Chỉ nội bộ'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#4B5563]">
+                        Khi đặt ở chế độ <strong className="text-[#0D1117]">Chỉ nội bộ</strong>, nút &quot;Chơi ngay trên Web&quot; và link <span className="text-[#0D1117] font-medium">/play/</span> bị ẩn khỏi khách thường (khách chỉ thấy nút tải APK Android), còn Admin vẫn dùng để test nội bộ.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveMtcGameConfig(
+                          { ...mtcGameConfig, webPlayStatus: isMtcWebPlayPublic ? 'hidden' : 'public' },
+                          isMtcWebPlayPublic ? 'Đã ẨN nút Chơi Trên Web (chỉ nội bộ Admin dùng)!' : 'Đã HIỆN CÔNG KHAI nút Chơi Trên Web cho mọi người!'
+                        )}
+                        className={`${isMtcWebPlayPublic ? 'btn-crimson-danger' : 'btn-royal-primary'} rounded-lg !min-h-[36px] text-xs cursor-pointer`}
+                      >
+                        {isMtcWebPlayPublic ? <><Lock size={14} aria-hidden="true" /> Ẩn chơi trên Web (Chỉ nội bộ)</> : <><Globe size={14} aria-hidden="true" /> Mở chơi Web công khai</>}
+                      </button>
+                      <a
+                        href="/play/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-surface-secondary rounded-lg !min-h-[36px] text-xs cursor-pointer"
+                      >
+                        <Gamepad2 size={14} aria-hidden="true" /> Vào chơi Web nội bộ (/play/)
+                      </a>
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSaveMtcGameConfig({
+                        ...mtcGameConfig,
+                        webPlayStatus: mtcGameConfig?.webPlayStatus === 'public' ? 'public' : 'hidden',
+                        apkUrl: e.target.apkUrl.value.trim() || '/download/MongThienCuu_s0_beta_online.apk',
+                        webPlayUrl: e.target.webPlayUrl.value.trim() || 'https://shoptiengaming.com/play/',
+                        version: e.target.version.value.trim() || '2.6.0-s0-beta',
+                        notice: e.target.notice.value.trim()
+                      });
+                    }}
+                    className={panelCls}
+                  >
+                    <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex items-center justify-between flex-wrap gap-2">
+                      <h4 className="text-sm font-semibold text-[#0D1117] flex items-center gap-2">
+                        <Settings2 size={15} className="text-[#0A58CA]" aria-hidden="true" /> Cấu hình đường dẫn tải APK cố định &amp; Web H5
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => handleRefreshMtcTunnel(false)}
+                        className="btn-surface-secondary rounded-lg !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer"
+                      >
+                        <RefreshCw size={13} aria-hidden="true" /> Đồng bộ link Tunnel Live
+                      </button>
+                    </div>
+                    <div className="p-5 space-y-4">
+                      <div className="rounded-lg bg-[#F6F7F9] border border-[#E2E6ED] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                          <span className="font-medium text-[#4B5563]">Địa chỉ chơi Web cố định: </span>
+                          <a href="/play/" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#0A58CA] underline hover:text-[#0847A6]">
+                            https://shoptiengaming.com/play/
+                          </a>
+                          <span className="text-[#6B7280] ml-2">
+                            (tự động nối Tunnel đang live: <span className="text-[#0D1117] font-medium">{mtcServerRegistry?.server_url || mtcServerRegistry?.base_url || 'Đang chờ đồng bộ'}</span>)
+                          </span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="mtc-apk-url" className="text-xs text-[#4B5563] font-medium block mb-1.5">Link tải APK cố định</label>
+                          <input id="mtc-apk-url" name="apkUrl" type="text" defaultValue={mtcGameConfig.apkUrl || '/download/MongThienCuu_s0_beta_online.apk'} className={`${inputCls} text-[#0D8A5E] font-medium`} />
+                        </div>
+                        <div>
+                          <label htmlFor="mtc-web-play-url" className="text-xs text-[#4B5563] font-medium block mb-1.5">Địa chỉ chơi Web cố định (Tunnel: {mtcServerRegistry?.server_url || 'Chưa đồng bộ'})</label>
+                          <input id="mtc-web-play-url" name="webPlayUrl" type="text" defaultValue={mtcGameConfig.webPlayUrl || 'https://shoptiengaming.com/play/'} className={`${inputCls} text-[#0A58CA] font-medium`} />
+                        </div>
+                        <div>
+                          <label htmlFor="mtc-version" className="text-xs text-[#4B5563] font-medium block mb-1.5">Phiên bản hiển thị</label>
+                          <input id="mtc-version" name="version" type="text" defaultValue={mtcGameConfig.version || '2.6.0-s0-beta'} className={`${inputCls}`} />
+                        </div>
+                        <div>
+                          <label htmlFor="mtc-notice" className="text-xs text-[#4B5563] font-medium block mb-1.5">Thông báo nhanh ngoài cổng game</label>
+                          <input id="mtc-notice" name="notice" type="text" defaultValue={mtcGameConfig.notice || ''} className={inputCls} />
+                        </div>
+                      </div>
+                      <button type="submit" className="btn-royal-primary rounded-lg !min-h-[36px] text-xs sm:text-sm cursor-pointer">
+                        <Save size={14} aria-hidden="true" /> Lưu cấu hình
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className={panelCls}>
+                    <div className="px-5 py-3.5 border-b border-[#E2E6ED] bg-[#F6F7F9] flex items-center justify-between">
+                      <h4 className="text-sm font-semibold text-[#0D1117] flex items-center gap-2">
+                        <History size={15} className="text-[#0A58CA]" aria-hidden="true" /> Lịch sử nạp ví game Mộng Thiên Cửu H5
+                      </h4>
+                      <span className="text-xs tabular-nums text-[#4B5563] font-medium">
+                        Tổng: {transactionsDb.filter(t => t.type === 'mtc_game_topup').length} đơn
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto max-h-[360px] custom-scrollbar">
+                      <table className="w-full text-left text-xs min-w-[600px] border-collapse">
+                        <thead className={tableHeaderCls}>
+                          <tr>
+                            <th className="p-3.5 font-semibold">Mã đơn</th>
+                            <th className="p-3.5 font-semibold">Khách Web</th>
+                            <th className="p-3.5 font-semibold">Chi tiết gói</th>
+                            <th className="p-3.5 font-semibold">Thời gian</th>
+                            <th className="p-3.5 font-semibold text-right">Số tiền</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EEF1F5]">
+                          {transactionsDb.filter(t => t.type === 'mtc_game_topup').length === 0 ? (
+                            <tr><td colSpan="5" className="p-6 text-center text-[#6B7280]">Chưa có đơn nạp Mộng Thiên Cửu H5 nào.</td></tr>
+                          ) : transactionsDb.filter(t => t.type === 'mtc_game_topup').map((tx, idx) => (
+                            <tr key={idx} className="bg-white hover:bg-[#F6F7F9] transition-colors duration-150">
+                              <td className="p-3.5 tabular-nums text-[#D9820B] font-semibold">{tx.id}</td>
+                              <td className="p-3.5 font-semibold text-[#0D1117]">{tx.user}</td>
+                              <td className="p-3.5 text-[#4B5563]">{tx.action}</td>
+                              <td className="p-3.5 tabular-nums text-[#6B7280]">{tx.date}</td>
+                              <td className="p-3.5 text-right tabular-nums font-semibold text-[#0D8A5E]">
+                                {new Intl.NumberFormat('vi-VN').format(tx.amount)}đ
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
-
         </div>
+      </div>
 
-        {/* --- ADMIN MODALS --- */}
+      {/* --- ADMIN MODALS (8 MODALS) --- */}
 
-        {approveDepositModal && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm py-10">
-            <div className="bg-[#151D2F] border border-emerald-500/50 w-full max-w-sm rounded-2xl p-6 shadow-[0_0_40px_rgba(16,185,129,0.2)]">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-bold text-emerald-400 flex items-center gap-2"><CheckCircle2 /> Duyệt Lệnh Nạp</h3>
-                <button onClick={() => setApproveDepositModal(null)} className="text-slate-400 hover:text-white"><X size={20} /></button>
-              </div>
-              <div className="mb-4 text-sm text-slate-300 bg-[#0B1120] p-3 rounded-lg border border-slate-700">
-                <p>Khách: <strong className="text-white">{approveDepositModal.user}</strong></p>
-                <p>Số tiền báo: <strong className="text-blue-400">{new Intl.NumberFormat('vi-VN').format(approveDepositModal.amount)}đ</strong></p>
-                {approveDepositModal.bonusAmount > 0 && <p className="text-rose-400">Khuyến mãi voucher: +{new Intl.NumberFormat('vi-VN').format(approveDepositModal.bonusAmount)}đ</p>}
+      {/* 1. MODAL DUYỆT LỆNH NẠP */}
+      {approveDepositModal && (
+        <div className={modalBackdropCls}>
+          <div className={`${modalShellCls} w-full max-w-sm`}>
+            <div className={modalHeaderCls}>
+              <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-[#0D8A5E]" aria-hidden="true" /> Duyệt lệnh nạp
+              </h3>
+              <button type="button" aria-label="Đóng" onClick={() => setApproveDepositModal(null)} className={modalCloseBtnCls}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="text-xs sm:text-sm text-[#4B5563] bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl space-y-1">
+                <p>Khách: <strong className="text-[#0D1117]">{approveDepositModal.user}</strong></p>
+                <p>Số tiền báo: <strong className="text-[#0D8A5E] tabular-nums">{new Intl.NumberFormat('vi-VN').format(approveDepositModal.amount)}đ</strong></p>
+                {approveDepositModal.bonusAmount > 0 && (
+                  <p className="text-[#8A4B00] tabular-nums font-medium">Khuyến mãi voucher: +{new Intl.NumberFormat('vi-VN').format(approveDepositModal.bonusAmount)}đ</p>
+                )}
               </div>
 
               <form onSubmit={async (e) => {
@@ -2668,7 +3245,6 @@ const AdminScreen = ({
                   const targetModal = approveDepositModal;
                   setApproveDepositModal(null);
 
-                  // Lấy Data sống của khách từ Database trước khi cộng tiền nạp
                   const { data: userToUpdate } = await supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').eq('id', targetModal.userId).single();
                   if (!userToUpdate) {
                     showToast("Lỗi: Không tìm thấy khách hàng!", "error");
@@ -2678,7 +3254,6 @@ const AdminScreen = ({
                   const newBalance = userToUpdate.balance + finalAmount;
                   const newSpins = (userToUpdate.spins || 0) + bonusSpins;
 
-                  // 1. CỘNG TIỀN VÀO BẢNG USERS
                   const { error: userError } = await supabase
                     .from('users')
                     .update({ balance: newBalance, spins: newSpins })
@@ -2689,16 +3264,13 @@ const AdminScreen = ({
                     return;
                   }
 
-                  // 2. SỬA TRẠNG THÁI ĐƠN NẠP THÀNH 'Thành công' TRÊN BẢNG deposit_requests
                   await supabase
                     .from('deposit_requests')
                     .update({ status: 'Thành công' })
                     .eq('id', targetModal.id);
 
-                  // Cập nhật lại giao diện web
                   setDepositRequests(depositRequests.map(req => req.id === targetModal.id ? { ...req, status: 'Thành công' } : req));
 
-                  // GHI LỊCH SỬ GIAO DỊCH
                   const newTx = {
                     id: `TX_WEB_${Date.now()}`,
                     user: userToUpdate.name || userToUpdate.phone || 'Khách Vô Danh',
@@ -2720,54 +3292,56 @@ const AdminScreen = ({
                   if (currentUser && currentUser?.id === targetModal.userId) {
                     setCurrentUser({ ...currentUser, balance: newBalance, spins: newSpins });
                   }
-                  // --- GỌI HÀM GỬI MAIL TỰ ĐỘNG CHO KHÁCH ---
                   if (userToUpdate && userToUpdate.email) {
                     sendDepositSuccessEmail(userToUpdate.email, userToUpdate.name, finalAmount);
                   }
-                  // -----------------------------------------
 
-                  // --- CẬP NHẬT TIN NHẮN TELEGRAM (Xóa nút Duyệt/Từ chối, đổi thành "Đã duyệt") ---
                   supabase.functions.invoke('telegram-bot', {
                     body: { type: 'web_approved', requestId: targetModal.id }
                   }).catch(err => console.error("Lỗi cập nhật Telegram:", err));
-                  // ---------------------------------------------------------------------------------
 
                   showToast(`Đã cộng ${new Intl.NumberFormat('vi-VN').format(finalAmount)}đ và ${bonusSpins} lượt quay!`);
                 } finally { isProcessingActionRef.current = false; }
               }} className="space-y-4">
                 <div>
-                  <label className="text-xs text-emerald-400 font-bold block mb-1">Số Tiền Thực Cộng (VNĐ)</label>
-                  <input name="finalAmount" type="number" defaultValue={approveDepositModal.amount + (approveDepositModal.bonusAmount || 0)} className="w-full p-3 bg-[#0B1120] border border-emerald-500/50 rounded-lg text-emerald-400 font-bold outline-none focus:border-emerald-400" required />
+                  <label htmlFor="approve-final-amount" className="text-xs text-[#4B5563] font-medium block mb-1.5">Số tiền thực cộng (VNĐ)</label>
+                  <input id="approve-final-amount" name="finalAmount" type="number" defaultValue={approveDepositModal.amount + (approveDepositModal.bonusAmount || 0)} className={`${inputCls} text-[#0D8A5E] tabular-nums font-semibold`} required />
                 </div>
                 <div>
-                  <label className="text-xs text-rose-400 font-bold block mb-1">Thưởng thêm Lượt Quay (Tự động tính + Voucher)</label>
-                  <input name="bonusSpins" type="number" defaultValue={Math.floor(approveDepositModal.amount / depositBonusConfig.minAmount) * depositBonusConfig.bonusSpins + (approveDepositModal.voucherSpins || 0)} className="w-full p-3 bg-[#0B1120] border border-rose-500/50 rounded-lg text-rose-400 font-bold outline-none focus:border-rose-400" />
-                  <p className="text-[10px] text-slate-400 mt-1 italic">
+                  <label htmlFor="approve-bonus-spins" className="text-xs text-[#4B5563] font-medium block mb-1.5">Thưởng thêm lượt quay (Tự động + Voucher)</label>
+                  <input id="approve-bonus-spins" name="bonusSpins" type="number" defaultValue={Math.floor(approveDepositModal.amount / depositBonusConfig.minAmount) * depositBonusConfig.bonusSpins + (approveDepositModal.voucherSpins || 0)} className={`${inputCls} text-[#D9820B] tabular-nums font-semibold`} />
+                  <p className="text-[11px] text-[#6B7280] mt-1.5">
                     Gợi ý: Mốc nạp tặng {Math.floor(approveDepositModal.amount / depositBonusConfig.minAmount) * depositBonusConfig.bonusSpins} lượt
                     {approveDepositModal.voucherSpins > 0 ? ` + Voucher tặng ${approveDepositModal.voucherSpins} lượt` : ''}.
                   </p>
                 </div>
 
-                <div className="flex gap-3 pt-2">
-                  <button type="button" onClick={() => setApproveDepositModal(null)} className="w-1/3 bg-slate-800 hover:bg-slate-700 text-white font-bold py-3 rounded-xl transition-colors">Hủy</button>
-                  <button type="submit" className="w-2/3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl transition-colors">Xác Nhận Cộng</button>
+                <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
+                  <button type="button" onClick={() => setApproveDepositModal(null)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer">Hủy</button>
+                  <button type="submit" className={`w-2/3 ${emeraldBtnCls} !min-h-[38px] text-xs sm:text-sm cursor-pointer`}>Xác nhận cộng</button>
                 </div>
               </form>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Modal Edit Rent Time (ADMIN) */}
-        {editRentModal && (
-          <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#151D2F] border border-blue-500/50 w-full max-w-sm rounded-2xl p-6 shadow-[0_0_40px_rgba(59,130,246,0.2)]">
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2"><Clock className="text-blue-500" /> Sửa Thời Gian Thuê</h3>
-                <button onClick={() => setEditRentModal(null)} className="text-slate-400 hover:text-white"><X size={20} /></button>
-              </div>
-              <div className="mb-4 text-sm bg-[#0B1120] p-3 rounded-lg border border-slate-700">
-                <p className="text-slate-400">Khách thuê: <strong className="text-white">{editRentModal.req.user}</strong></p>
-                <p className="text-slate-400 mt-1">Nick mã: <strong className="text-rose-400">{editRentModal.req.accCode}</strong></p>
+      {/* 2. MODAL SỬA THỜI GIAN THUÊ */}
+      {editRentModal && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-[#0D1117]/60">
+          <div className={`${modalShellCls} w-full max-w-sm`}>
+            <div className={modalHeaderCls}>
+              <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                <Clock size={16} className="text-[#0A58CA]" aria-hidden="true" /> Sửa thời gian thuê
+              </h3>
+              <button type="button" aria-label="Đóng" onClick={() => setEditRentModal(null)} className={modalCloseBtnCls}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="text-xs sm:text-sm bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl space-y-1">
+                <p className="text-[#4B5563]">Khách thuê: <strong className="text-[#0D1117]">{editRentModal.req.user}</strong></p>
+                <p className="text-[#4B5563]">Nick mã: <strong className="text-[#0D1117] tabular-nums">{editRentModal.req.accCode}</strong></p>
               </div>
               <form onSubmit={async (e) => {
                 e.preventDefault();
@@ -2781,7 +3355,6 @@ const AdminScreen = ({
                     const acc = targetModal.acc;
                     const currentReq = targetModal.req;
 
-                    // 1. Lấy Data sống từ Database để tính toán số dư chính xác
                     const { data: targetUser } = await supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').eq('id', currentReq.userId).single();
                     if (!targetUser) return showToast("Lỗi: Không tìm thấy data khách hàng để hoàn tiền!", "error");
 
@@ -2789,31 +3362,24 @@ const AdminScreen = ({
                     const startTime = acc.rentStartedAt || nowTime;
                     const endTime = acc.rentedUntil;
 
-                    // 2. CÔNG THỨC QUY ĐỔI GIỜ (Y hệt sảnh khách)
                     const totalHours = (endTime - startTime) / 3600000;
                     const usedHours = (nowTime - startTime) / 3600000;
-                    const deducted = Math.max(2, usedHours); // Khấu trừ tối thiểu 2h
+                    const deducted = Math.max(2, usedHours);
                     let savedHours = totalHours - deducted;
                     if (savedHours < 0) savedHours = 0;
 
-                    // 3. Tính tiền quỹ hoàn trả
                     const refundAmount = currentReq.info?.depositAmount || 0;
                     const selectedOption = acc.rentOptions?.find(opt => opt.time === currentReq.time);
                     const paidPrice = selectedOption ? selectedOption.price : (acc.rentPricePerHour * totalHours);
                     const effectiveHourlyRate = totalHours > 0 ? (paidPrice / totalHours) : 0;
                     const savedMoney = Math.floor(savedHours * effectiveHourlyRate);
 
-                    // 4. Cập nhật DATABASE (Supabase)
-                    // - Trả Acc về trạng thái trống
                     await supabase.from('accounts').update({ rentedUntil: null, rentStartedAt: null, currentRenterId: null }).eq('id', acc.id);
-                    // - Đổi trạng thái đơn thuê
                     await supabase.from('rent_requests').update({ status: 'Đã trả acc' }).eq('id', currentReq.id);
-                    // - Hoàn tiền vào Quỹ và Ví cho khách
                     const newFund = (targetUser.rentFund || 0) + savedMoney;
                     const newBalance = targetUser.balance + refundAmount;
                     await supabase.from('users').update({ rentFund: newFund, balance: newBalance }).eq('id', targetUser.id);
 
-                    // 5. Ghi Lịch sử Giao dịch cho khách dễ theo dõi
                     const newTxs = [];
                     if (refundAmount > 0) {
                       newTxs.push({
@@ -2837,12 +3403,10 @@ const AdminScreen = ({
                       setTransactionsDb(prev => [...newTxs, ...prev]);
                     }
 
-                    // 6. Cập nhật GIAO DIỆN (RAM)
                     setAccountsDb(accountsDb.map(a => a.id === acc.id ? { ...a, rentedUntil: null, currentRenterId: null, rentStartedAt: null } : a));
                     setRentRequests(rentRequests.map(r => r.id === currentReq.id ? { ...r, status: 'Đã trả acc' } : r));
                     setUsersDb(usersDb.map(u => u.id === targetUser.id ? { ...u, rentFund: newFund, balance: newBalance } : u));
 
-                    // Nếu Admin đang dùng acc Admin để test thuê luôn
                     if (currentUser.id === targetUser.id) {
                       setCurrentUser({ ...currentUser, rentFund: newFund, balance: newBalance });
                     }
@@ -2854,994 +3418,1152 @@ const AdminScreen = ({
                     const extraMs = (addHours * 3600000) + (addMins * 60000);
                     const newRentedUntil = (targetModal.acc.rentedUntil || Date.now()) + extraMs;
 
-                    // Lưu lên Supabase
                     await supabase.from('accounts').update({ rentedUntil: newRentedUntil }).eq('id', targetModal.acc.id);
 
-                    // Cập nhật UI
                     setAccountsDb(accountsDb.map(a => a.id === targetModal.acc.id ? { ...a, rentedUntil: newRentedUntil } : a));
                     showToast(`Đã cộng thêm ${addHours} giờ ${addMins} phút vào thời gian thuê!`);
                   }
                 } catch (e) { console.error(e); } finally { isProcessingActionRef.current = false; }
               }} className="space-y-4">
                 <div>
-                  <label className="text-xs text-slate-400 font-bold block mb-2">Hành động</label>
-                  <select name="actionType" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500 font-bold"
+                  <label htmlFor="rent-action-type" className="text-xs text-[#4B5563] font-medium block mb-1.5">Hành động</label>
+                  <select
+                    id="rent-action-type"
+                    name="actionType"
+                    className={`${inputCls} font-medium`}
                     onChange={(e) => { document.getElementById('timeInputGroup').style.display = e.target.value === 'add' ? 'flex' : 'none'; }}
                   >
                     <option value="add">Thuê tiếp (Cộng thêm thời gian)</option>
                     <option value="stop">Ngừng thuê (Kết thúc ngay lập tức)</option>
                   </select>
                 </div>
-                <div id="timeInputGroup" className="flex gap-2">
+                <div id="timeInputGroup" className="flex gap-3">
                   <div className="flex-1">
-                    <label className="text-xs text-slate-400 font-bold block mb-1">Cộng thêm Giờ</label>
-                    <input name="addHours" type="number" defaultValue="0" min="-24" max="24" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none" />
+                    <label htmlFor="rent-add-hours" className="text-xs text-[#4B5563] font-medium block mb-1.5">Cộng thêm giờ</label>
+                    <input id="rent-add-hours" name="addHours" type="number" defaultValue="0" min="-24" max="24" className={`${inputCls} tabular-nums`} />
                   </div>
                   <div className="flex-1">
-                    <label className="text-xs text-slate-400 font-bold block mb-1">Cộng thêm Phút</label>
-                    <input name="addMins" type="number" defaultValue="0" min="-60" max="60" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none" />
+                    <label htmlFor="rent-add-mins" className="text-xs text-[#4B5563] font-medium block mb-1.5">Cộng thêm phút</label>
+                    <input id="rent-add-mins" name="addMins" type="number" defaultValue="0" min="-60" max="60" className={`${inputCls} tabular-nums`} />
                   </div>
                 </div>
-                <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl mt-4 transition-colors">Lưu Thay Đổi</button>
+                <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
+                  <button type="button" onClick={() => setEditRentModal(null)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-sm cursor-pointer">Hủy</button>
+                  <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-sm cursor-pointer">Lưu thay đổi</button>
+                </div>
               </form>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Modal User Edit */}
-        {showUserModal && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-md rounded-2xl p-6 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
-              <div className="flex justify-between items-center mb-6 shrink-0">
-                <div className="flex items-center gap-3">
-                  <h3 className="text-xl font-bold text-white flex items-center gap-2"><User className="text-blue-500" /> Thông tin khách hàng</h3>
-                  {editingUser && (
-                    <button type="button" onClick={() => { setShowUserModal(false); setActiveChatUser(editingUser); setAdminTab('messages'); setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100); }} className="px-2.5 py-1.5 bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500 hover:text-white rounded-lg flex items-center gap-1.5 text-xs font-bold transition-colors shadow-sm border border-emerald-500/30" title="Nhắn tin cho khách này">
-                      <MessageCircle size={14} /> Nhắn tin
-                    </button>
-                  )}
-                </div>
-                <button type="button" onClick={() => setShowUserModal(false)} className="text-slate-400 hover:text-white"><X size={20} /></button>
-              </div>
-              <div className="flex-1 overflow-y-auto custom-scrollbar pr-2 relative">
-                <form onSubmit={handleSaveUser} className="space-y-4">
-                  <div><label className="text-xs text-slate-400">Tên</label><input name="name" defaultValue={editingUser?.name} className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white" required /></div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div><label className="text-xs text-slate-400">Số ĐT</label><input name="phone" type="tel" pattern="[0-9]{10,11}" maxLength="11" onInput={enforceNumberInput} defaultValue={editingUser?.phone} className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white" title="Nhập 10-11 số" required /></div>
-                    <div><label className="text-xs text-slate-400">Mật khẩu (Đã bảo mật)</label><input type="password" disabled value="********" className="w-full mt-1 p-3 bg-[#0B1120]/50 border border-slate-800 rounded-lg text-slate-500 cursor-not-allowed" title="Chuẩn bảo mật: Admin không thể xem hoặc sửa mật khẩu của khách" /></div>                  </div>
-                  <div><label className="text-xs text-slate-400">Email</label><input name="email" defaultValue={editingUser?.email} className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white" required />
-                    {/* --- KHU VỰC HIỂN THỊ CCCD CỦA KHÁCH --- */}
-                    <div className="bg-slate-800/30 p-4 rounded-xl border border-slate-700 mt-4">
-                      <label className="block text-sm font-medium text-slate-400 mb-3"><ShieldCheck size={16} className="inline text-emerald-400 mb-1" /> Ảnh CCCD xác minh</label>
-
-                      {editingUser?.is_cccd_verified || editingUser?.cccd_number ? (
-                        <div className="flex flex-col items-center gap-4">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              showToast('Đang tải ảnh từ máy chủ...', 'info');
-                              const { data } = await supabase.from('users').select('cccd_image').eq('id', editingUser.id).single();
-                              if (data?.cccd_image) setFullScreenImage(data.cccd_image);
-                              else showToast('Khách hàng này chưa tải ảnh CCCD!', 'error');
-                            }}
-                            className="w-full py-3 bg-rose-600/20 text-rose-400 font-bold border border-rose-600/30 rounded hover:bg-rose-600/30 transition-colors flex items-center justify-center gap-2 shadow-inner"
-                          >
-                            <ImageIcon size={18} /> Xem ảnh CCCD gốc
-                          </button>
-
-                          {/* Nút tùy chọn để Admin đánh dấu đã duyệt */}
-                          <div className="flex items-center gap-3 mt-1 w-full p-3 bg-slate-900 rounded-lg border border-slate-700 shadow-inner">
-                            <input
-                              type="checkbox"
-                              name="is_cccd_verified"
-                              defaultChecked={editingUser.is_cccd_verified || false}
-                              className="w-5 h-5 rounded cursor-pointer accent-blue-500"
-                            />
-                            <div className="flex flex-col">
-                              <span className="text-sm text-slate-300 font-bold">Đánh dấu đã xác minh CCCD hợp lệ</span>
-                              <span className="text-[10px] text-slate-500">Khách sẽ không phải up ảnh ở các lần thuê sau.</span>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-center py-6 border-2 border-dashed border-slate-700 bg-slate-900 rounded-lg">
-                          <p className="text-sm text-slate-500 italic">Người dùng này chưa cập nhật CCCD.</p>
-                        </div>
-                      )}
-                    </div></div>
-                  <div className="grid grid-cols-4 gap-2 bg-slate-800/50 p-3 rounded-xl border border-slate-700">
-                    <div>
-                      <label className="text-[10px] text-emerald-400 font-bold block mb-1">Số Dư (VNĐ)</label>
-                      <input name="balance" type="number" defaultValue={editingUser?.balance} className="w-full p-2 bg-[#0B1120] border border-slate-600 rounded text-emerald-400 font-bold outline-none" required />
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-rose-400 font-bold block mb-1">Lượt quay</label>
-                      <input name="spins" type="number" defaultValue={editingUser?.spins || 0} className="w-full p-2 bg-[#0B1120] border border-slate-600 rounded text-rose-400 font-bold outline-none" required />
-                    </div>
-                    {/* BẮT ĐẦU ĐOẠN CODE THÊM MỚI */}
-                    <div>
-                      <label className="text-[10px] text-yellow-400 font-bold block mb-1">Quỹ Thuê</label>
-                      <input name="rentFund" type="number" defaultValue={editingUser?.rentFund || 0} className="w-full p-2 bg-[#0B1120] border border-slate-600 rounded text-yellow-400 font-bold outline-none" required />
-                    </div>
-                    {/* KẾT THÚC ĐOẠN CODE THÊM MỚI */}
-                    <div>
-                      <label className="text-[10px] text-blue-400 font-bold block mb-1">Quyền</label>
-                      <select name="role" defaultValue={editingUser?.role} className="w-full p-2 bg-[#0B1120] border border-slate-600 rounded text-blue-400 font-bold outline-none">
-                        <option value="user">User</option>
-                        <option value="admin">Admin</option>
-                      </select>
-                    </div>
-                    {/* TÍCH CHỌN KHÁCH QUEN NẰM Ở ĐÂY */}
-                    <div className="col-span-4 mt-1 border-t border-slate-700 pt-2">
-                      <label className="flex items-center gap-2 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg cursor-pointer hover:bg-emerald-500/20 transition-colors shadow-inner">
-                        <input type="checkbox" name="is_trusted" defaultChecked={editingUser?.is_trusted} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
-                        <span className="text-sm font-bold text-emerald-400">Đánh dấu là Khách Quen (Miễn nạp cọc & CCCD)</span>
-                      </label>
-                    </div>
-                  </div>                  <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl mt-4 sticky bottom-0 z-10 shadow-[0_-10px_20px_rgba(15,23,42,0.8)]">Lưu Thay Đổi</button>
-                </form>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Modal Account */}
-        {showAccModal && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm py-10">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-3xl rounded-2xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
-              <div className="flex justify-between items-center p-6 border-b border-slate-800 shrink-0 bg-[#151D2F] z-10">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2"><Gamepad2 className="text-blue-500" /> {editingAccount ? 'Chỉnh sửa Nick' : 'Đăng bán Nick mới'}</h3>
-                <button onClick={() => setShowAccModal(false)} className="p-2 bg-slate-800 rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"><X size={20} /></button>
-              </div>
-              <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
-                <form onSubmit={handleSaveAccount} className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div><label className="text-xs text-slate-400 font-bold">Tên Game</label><input name="game" defaultValue={getGameInfo(editingAccount?.game).name} placeholder="VD: Liên Quân, Valorant..." className="w-full mt-1.5 p-3 bg-[#0B1120] border border-slate-700 focus:border-blue-500 outline-none rounded-lg text-white" required /></div>
-                  <div>
-                    <label className="text-xs text-slate-400 font-bold">Avatar Game (Không bắt buộc)</label>
-                    <div className="flex gap-2 items-center mt-1.5">
-                      {adminAccGameAvatar && <img src={adminAccGameAvatar} className="w-10 h-10 rounded shadow-md object-cover border border-slate-600 shrink-0" />}
-                      <input type="file" accept="image/*" onChange={handleAccGameAvatarUpload} className="w-full p-2 bg-[#0B1120] border border-slate-700 rounded-lg text-white text-xs outline-none focus:border-blue-500" />
-                    </div>
-                  </div>
-                  <div><label className="text-xs text-slate-400 font-bold">Mã Nick</label><input name="code" defaultValue={editingAccount?.code} placeholder="VD: 12345" className="w-full mt-1.5 p-3 bg-[#0B1120] border border-slate-700 focus:border-blue-500 outline-none rounded-lg text-white" required /></div>
-                  <div><label className="text-xs text-slate-400 font-bold">Số lượng tồn kho</label><input name="stock" type="number" min="0" defaultValue={editingAccount?.stock !== undefined ? editingAccount.stock : 1} placeholder="VD: 1" className="w-full mt-1.5 p-3 bg-[#0B1120] border border-slate-700 focus:border-emerald-500 outline-none rounded-lg text-emerald-400 font-bold" required /></div>
-
-                  {/* CHÈN THÊM Ô PHÂN LOẠI ACC (TIER) Ở ĐÂY */}
-                  <div className="md:col-span-2">
-                    <label className="text-xs text-slate-400 font-bold">Phân loại Đẳng cấp (Tier)</label>
-                    <select name="tier" defaultValue={editingAccount?.tier || 'VIP'} className="w-full mt-1.5 p-3 bg-[#0B1120] border border-yellow-500/50 focus:border-yellow-400 outline-none rounded-lg text-yellow-500 font-bold">
-                      <option value="VIP">Tài khoản VIP (Thường)</option>
-                      <option value="SVIP">Tài khoản SUPER VIP (Cao cấp)</option>
-                      <option value="ULVIP">Tài khoản ULTRA VIP (Đỉnh cao)</option>
-                    </select>
-                  </div>
-                  <div className="md:col-span-2"><label className="text-xs text-slate-400 font-bold">Tiêu đề (Giật tít)</label><textarea name="title" defaultValue={editingAccount?.title} placeholder="Đột Kích Mã 02&#10;(Chuyên Zombie & C4)" rows="2" className="w-full mt-1.5 p-3 bg-[#0B1120] border border-slate-700 focus:border-blue-500 outline-none rounded-lg text-white resize-none" required></textarea></div>
-                  <div className="md:col-span-2 flex flex-col sm:flex-row gap-4">
-                    <label className="flex-1 flex items-center gap-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg cursor-pointer transition-colors hover:bg-amber-500/20 shadow-inner">
-                      <input type="checkbox" name="isFeatured" defaultChecked={getGameInfo(editingAccount?.game).isFeatured || false} className="w-5 h-5 accent-amber-500 cursor-pointer" />
-                      <span className="text-sm font-bold text-amber-500">🔥 Dịch vụ Nổi Bật</span>
-                    </label>
-                    <div className="flex-1 flex flex-col gap-2 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg shadow-inner">
-                      <label className="flex items-center gap-3 cursor-pointer">
-                        <input type="checkbox" name="allowQuantity" defaultChecked={getGameInfo(editingAccount?.game).allowQuantity || false} className="w-5 h-5 accent-blue-500 cursor-pointer" />
-                        <div className="flex flex-col">
-                          <span className="text-sm font-bold text-blue-400">Cho phép mua nhiều</span>
-                          <span className="text-[10px] text-slate-400">Khách tự điền số lượng mua</span>
-                        </div>
-                      </label>
-                      <div className="flex items-center justify-between gap-2 border-t border-blue-500/20 pt-2">
-                        <span className="text-[11px] font-bold text-slate-300">Giới hạn 1 lần mua:</span>
-                        <input type="number" name="maxQuantityPerOrder" min="0" defaultValue={getGameInfo(editingAccount?.game).maxQuantityPerOrder || 0} placeholder="0 = Tối đa Tồn Kho" className="w-24 p-1.5 bg-[#0B1120] border border-blue-500/50 rounded text-xs text-white font-bold outline-none focus:border-blue-400 text-center" />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="md:col-span-2"><label className="text-xs text-slate-400 font-bold">Tags nổi bật (Cách bằng dấu phẩy)</label><input name="tags" defaultValue={Array.isArray(editingAccount?.tags) ? editingAccount.tags.join(', ') : (editingAccount?.tags || '')} placeholder="VD: Rank Cao Thủ, Trắng TT, 120 Skin" className="w-full mt-1.5 p-3 bg-[#0B1120] border border-slate-700 focus:border-blue-500 outline-none rounded-lg text-white" required /></div>
-
-                  {/* UPLOAD ẢNH */}
-                  <div className="md:col-span-2 bg-slate-800/30 p-5 rounded-xl border border-slate-700 space-y-4">
-                    <h4 className="text-sm font-bold text-white flex items-center gap-2"><Upload size={16} className="text-blue-400" /> Quản lý Hình ảnh</h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="border border-dashed border-slate-500 rounded-xl p-4 text-center hover:bg-slate-800/50 transition-colors relative group">
-                        <input type="file" accept="image/*" onChange={(e) => handleFileUpload(e, true)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
-                        {adminCoverImage ? <div className="relative"><img src={adminCoverImage} className="w-full h-32 object-cover rounded-lg mb-2 shadow-md" /><div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-sm font-bold transition-opacity rounded-lg">Đổi Ảnh Khác</div></div> : <div className="h-32 flex flex-col items-center justify-center text-slate-400 mb-2 bg-slate-900 rounded-lg"><ImageIcon size={30} className="mb-2 text-slate-500" /><span className="text-xs">Bấm để tải Ảnh Bìa lên</span></div>}
-                        <span className="text-xs font-bold text-blue-400 bg-blue-500/10 px-3 py-1.5 rounded-md border border-blue-500/20">Ảnh Bìa Chính (1 ảnh)</span>
-                      </div>
-                      <div className="border border-dashed border-slate-500 rounded-xl p-4 text-center hover:bg-slate-800/50 transition-colors relative">
-                        <input type="file" accept="image/*" multiple onChange={(e) => handleFileUpload(e, false)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" title="Tải ảnh phụ" />
-                        {adminDetailImages.length > 0 ? (
-                          <div className="flex gap-2 h-32 overflow-x-auto custom-scrollbar mb-2 relative z-20 pb-2">
-                            {adminDetailImages.map((img, i) => (
-                              <div key={i} className="relative flex-shrink-0 w-32 h-full group">
-                                <img src={img} className="w-full h-full object-cover rounded-lg shadow-md" />
-                                <button type="button" onClick={() => setAdminDetailImages(adminDetailImages.filter((_, idx) => idx !== i))} className="absolute top-1 right-1 bg-rose-500 text-white p-1 rounded-full z-30 hover:bg-rose-600 shadow-lg opacity-0 group-hover:opacity-100 transition-opacity"><X size={12} /></button>
-                              </div>
-                            ))}
-                            <div className="flex-shrink-0 w-20 h-full border-2 border-dashed border-slate-600 rounded-lg flex items-center justify-center text-slate-500 pointer-events-none bg-slate-900/50"><Plus size={24} /></div>
-                          </div>
-                        ) : <div className="h-32 flex flex-col items-center justify-center text-slate-400 mb-2 bg-slate-900 rounded-lg"><ImageIcon size={30} className="mb-2 text-slate-500" /><span className="text-xs">Bấm để tải nhiều Ảnh Phụ</span></div>}
-                        <span className="text-xs font-bold text-slate-400 bg-slate-800 px-3 py-1.5 rounded-md border border-slate-700">Ảnh Phụ (nhiều ảnh)</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="grid grid-cols-2 gap-3 bg-emerald-900/10 p-4 rounded-xl border border-emerald-500/20 h-fit shadow-xl">
-                      <div>
-                        <label className="text-[11px] text-emerald-400 font-bold mb-2 flex items-center gap-1 whitespace-nowrap"><Wallet size={14} /> GIÁ BÁN GỐC</label>
-                        <input name="basePrice" type="number" defaultValue={editingAccount ? (editingAccount.oldPrice || editingAccount.price) : ''} placeholder="Ví dụ: 500000" className="w-full p-3 bg-[#0B1120] border border-emerald-500/50 focus:border-emerald-400 outline-none rounded-lg text-emerald-400 font-black text-sm shadow-inner" required />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-rose-400 font-bold mb-2 flex items-center gap-1 whitespace-nowrap"><Wallet size={14} /> GIÁ BÁN GIẢM</label>
-                        <input name="discountedPrice" type="number" defaultValue={editingAccount?.oldPrice ? editingAccount.price : ''} placeholder="Giá giảm..." className="w-full p-3 bg-[#0B1120] border border-rose-500/50 focus:border-rose-400 outline-none rounded-lg text-rose-400 font-black text-sm shadow-inner" />
-                      </div>
-                      <div className="col-span-2 border-t border-emerald-500/20 my-1"></div>
-                      <div>
-                        <label className="text-[11px] text-blue-400 font-bold mb-2 flex items-center gap-1 whitespace-nowrap"><Clock size={14} /> GIÁ THUÊ/GIỜ</label>
-                        <input id="baseRentPriceInput" name="baseRentPrice" type="number" defaultValue={editingAccount ? (editingAccount.oldRentPrice || editingAccount.rentPricePerHour) : 0} placeholder="Ví dụ: 10000" className="w-full p-3 bg-[#0B1120] border border-blue-500/50 focus:border-blue-400 outline-none rounded-lg text-blue-400 font-black text-sm shadow-inner transition-colors" onChange={(e) => {
-                          const baseVal = parseFloat(e.target.value) || 0;
-                          const percentInput = document.getElementById('rentDiscountPercentInput');
-                          const discountInput = document.getElementById('discountedRentPriceInput');
-                          if (percentInput && discountInput) {
-                            const percent = parseFloat(percentInput.value) || 0;
-                            if (percent > 0 && baseVal > 0) {
-                              discountInput.value = baseVal - Math.floor(baseVal * (percent / 100));
-                            }
-                          }
-                        }} />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-rose-400 font-bold mb-2 flex items-center gap-1 whitespace-nowrap"><Clock size={14} /> GIÁ THUÊ GIẢM</label>
-                        <input id="discountedRentPriceInput" name="discountedRentPrice" type="number" defaultValue={editingAccount?.oldRentPrice ? editingAccount.rentPricePerHour : ''} placeholder="Giá giảm..." className="w-full p-3 bg-[#0B1120] border border-rose-500/50 focus:border-rose-400 outline-none rounded-lg text-rose-400 font-black text-sm shadow-inner transition-colors" />
-                      </div>
-                      <div className="col-span-2 border-t border-emerald-500/20 my-1"></div>
-                      <div className="col-span-2">
-                        <label className="text-[11px] text-rose-400 font-bold mb-2 uppercase flex items-center gap-1"><Wallet size={14} /> Giảm giá các gói thuê chung (%)</label>
-                        <input id="rentDiscountPercentInput" name="rentDiscountPercent" type="number" min="0" max="100" defaultValue={editingAccount?.rentDiscountPercent || ''} placeholder="VD: 10 (Sẽ giảm 10% cho MỌI gói thuê bên dưới)" className="w-full p-3 bg-[#0B1120] border border-rose-500/50 focus:border-rose-400 outline-none rounded-lg text-rose-400 font-black text-sm shadow-inner transition-colors" onChange={(e) => {
-                          const percent = parseFloat(e.target.value) || 0;
-                          const baseInput = document.getElementById('baseRentPriceInput');
-                          const discountInput = document.getElementById('discountedRentPriceInput');
-                          if (baseInput && discountInput) {
-                            const baseVal = parseFloat(baseInput.value) || 0;
-                            if (percent > 0 && baseVal > 0) {
-                              discountInput.value = baseVal - Math.floor(baseVal * (percent / 100));
-                            } else if (percent === 0) {
-                              discountInput.value = '';
-                            }
-                          }
-                        }} />
-                      </div>
-                    </div>
-                    <div className="bg-blue-900/10 p-4 rounded-xl border border-blue-500/30">
-                      <div className="flex justify-between items-center mb-3 border-b border-blue-500/20 pb-2">
-                        <label className="text-sm text-blue-400 font-bold flex items-center gap-2"><Clock size={16} /> CÁC GÓI THUÊ</label>
-                        <button type="button" onClick={() => setAdminRentOptions([...adminRentOptions, { time: '', bonusTime: '', price: '' }])} className="bg-blue-600 hover:bg-blue-500 text-white text-xs px-2.5 py-1.5 rounded flex items-center gap-1 transition-colors"><Plus size={14} /> Thêm gói</button>
-                      </div>
-                      <div className="space-y-3 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
-                        {adminRentOptions.map((opt, index) => (
-                          <div key={index} className="flex gap-2 items-center bg-[#0B1120] p-2 rounded-lg border border-slate-700">
-                            <input type="text" placeholder="Giờ thuê" value={opt.time} onChange={e => { const n = [...adminRentOptions]; n[index].time = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-2 bg-transparent outline-none text-xs text-white" title="VD: 2 Giờ" />
-                            <div className="w-[1px] h-6 bg-slate-700"></div>
-                            <input type="text" placeholder="Tặng thêm" value={opt.bonusTime || ''} onChange={e => { const n = [...adminRentOptions]; n[index].bonusTime = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-2 bg-transparent outline-none text-xs text-emerald-400" title="VD: 30 Phút hoặc 1 Giờ" />
-                            <div className="w-[1px] h-6 bg-slate-700"></div>
-                            <input type="number" placeholder="Giá (đ)" value={opt.price} onChange={e => { const n = [...adminRentOptions]; n[index].price = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-2 bg-transparent outline-none text-xs text-white font-bold" />
-                            <button type="button" onClick={() => setAdminRentOptions(adminRentOptions.filter((_, i) => i !== index))} className="w-[10%] text-slate-500 hover:text-rose-500 flex justify-center transition-colors"><X size={18} /></button>
-                          </div>
-                        ))}
-                        {adminRentOptions.length === 0 && <p className="text-xs text-slate-500 italic text-center py-2">Không có gói thuê nào. Nick chỉ được bán đứt.</p>}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="md:col-span-2 bg-rose-900/10 p-5 rounded-xl border border-rose-500/30">
-                    <p className="text-sm font-bold text-rose-400 mb-4 flex items-center gap-2"><Key size={16} /> Tài khoản & Mật khẩu Game (Bảo mật)</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-[10px] text-slate-400 mb-1 block">Tài khoản đăng nhập</label>
-                        <input name="accUsername" defaultValue={editingAccount?.accUsername} placeholder="Tài khoản..." className="w-full p-3 bg-[#0B1120] border border-slate-700 focus:border-rose-500 outline-none rounded-lg text-white font-mono" required />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 mb-1 block">Mật khẩu</label>
-                        <input name="accPassword" defaultValue={editingAccount?.accPassword} placeholder="Mật khẩu..." className="w-full p-3 bg-[#0B1120] border border-slate-700 focus:border-rose-500 outline-none rounded-lg text-white font-mono" required />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 mb-1 block">Email (Nếu có)</label>
-                        <input name="accEmail" defaultValue={editingAccount?.accEmail} placeholder="VD: lienquan@gmail.com" className="w-full p-3 bg-[#0B1120] border border-slate-700 focus:border-rose-500 outline-none rounded-lg text-white font-mono" />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 mb-1 block">SĐT (Nếu có)</label>
-                        <input name="accPhone" type="tel" pattern="[0-9]{10,11}" maxLength="11" onInput={enforceNumberInput} defaultValue={editingAccount?.accPhone} placeholder="VD: 0912345678" className="w-full p-3 bg-[#0B1120] border border-slate-700 focus:border-rose-500 outline-none rounded-lg text-white font-mono" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="md:col-span-2"><label className="text-xs text-slate-400 font-bold block mb-1">Mô tả chi tiết</label><textarea name="desc" defaultValue={editingAccount?.description} placeholder="Viết vài dòng mô tả chi tiết về nick này để khách dễ chọn..." rows="4" className="w-full p-3 bg-[#0B1120] border border-slate-700 focus:border-blue-500 outline-none rounded-xl text-white resize-none" required></textarea></div>
-
-                  <div className="md:col-span-2 flex gap-4 mt-6">
-                    <button type="button" onClick={() => setShowAccModal(false)} disabled={isGlobalProcessing} className={`w-1/3 bg-slate-800 hover:bg-slate-700 text-white font-bold py-4 rounded-xl transition-colors ${isGlobalProcessing ? 'opacity-50 cursor-not-allowed' : ''}`}>Hủy Bỏ</button>
-                    <button type="submit" disabled={isGlobalProcessing} className={`w-2/3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 rounded-xl shadow-lg shadow-emerald-600/20 transition-colors flex items-center justify-center gap-2 ${isGlobalProcessing ? 'opacity-70 cursor-not-allowed' : ''}`}>
-                      {isGlobalProcessing ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />}
-                      {isGlobalProcessing ? 'Đang lưu dữ liệu...' : 'Hoàn Tất Lưu'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {showVoucherModal && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-sm rounded-2xl p-6 shadow-2xl">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2"><Ticket className="text-rose-500" /> {editingVoucher ? 'Sửa Voucher' : 'Tạo Voucher Khuyến Mãi'}</h3>
-                <button onClick={() => setShowVoucherModal(false)} className="text-slate-400 hover:text-white"><X size={20} /></button>
-              </div>
-              <form onSubmit={handleSaveVoucher} className="space-y-4">
-                <div>
-                  <label className="text-xs text-slate-400 font-bold">Mã Voucher (Ghi Liền, Không Dấu)</label>
-                  <input name="code" defaultValue={editingVoucher?.code} placeholder="VD: TET2024" className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-rose-400 font-bold uppercase outline-none focus:border-rose-500" required />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-400 font-bold">Phần Trăm Khuyến Mãi (%)</label>
-                  <input name="percent" type="number" defaultValue={editingVoucher ? editingVoucher.percent : 0} placeholder="VD: 0" min="0" max="100" className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-rose-500" required />
-                </div><div>
-                  <label className="text-xs text-slate-400 font-bold">Tặng thêm Lượt Quay (Spins)</label>
-                  <input name="bonusSpins" type="number" defaultValue={editingVoucher?.bonusSpins || 0} placeholder="VD: 5" min="0" className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-rose-500" required />
-                </div>
-                {/* --- 2 Ô GIỚI HẠN VOUCHER THÊM VÀO ĐÂY --- */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[10px] text-slate-400 font-bold">Tổng lượt (0 = Vô hạn)</label>
-                    <input name="usageLimit" type="number" defaultValue={editingVoucher?.usageLimit || 0} min="0" className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-rose-500" required />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 font-bold">Lượt / 1 Khách</label>
-                    <input name="userLimit" type="number" defaultValue={editingVoucher?.userLimit || 1} min="1" className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-rose-500" required />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs text-slate-400 font-bold">Trạng thái</label>
-                  <select name="isActive" defaultValue={editingVoucher ? editingVoucher.isActive : 'true'} className="w-full mt-1 p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-rose-500">
-                    <option value="true">Đang Bật (Hoạt động)</option>
-                    <option value="false">Tắt (Ngưng dùng)</option>
-                  </select>
-                </div>
-                <button type="submit" className="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-3 rounded-xl mt-4 transition-colors">Lưu Voucher</button>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {viewUserHistory && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh]">
-              <div className="p-5 border-b border-slate-800 flex justify-between items-center bg-[#0B1120] rounded-t-2xl">
-                <div>
-                  <h3 className="text-xl font-bold text-white flex items-center gap-2"><History className="text-indigo-500" /> Lịch sử khách: {viewUserHistory.name}</h3>
-                  <p className="text-xs text-slate-400 mt-1">SĐT: {viewUserHistory.phone} - Email: {viewUserHistory.email}</p>
-                </div>
-                <button onClick={() => setViewUserHistory(null)} className="text-slate-400 hover:text-white bg-slate-800 p-2 rounded-full"><X size={20} /></button>
-              </div>
-              <div className="p-5 overflow-y-auto custom-scrollbar flex-1">
-                {transactionsDb.filter(t => t.user === viewUserHistory.name && !t.isSpinCost && !(t.type === 'spin_win' && t.amount === 0)).length === 0 ? (
-                  <div className="text-center text-slate-500 py-10">Khách hàng chưa có giao dịch bằng tiền nào.</div>
-                ) : (
-                  <div className="space-y-3">
-                    {transactionsDb.filter(t => t.user === viewUserHistory.name && !t.isSpinCost && !(t.type === 'spin_win' && t.amount === 0)).map((tx, idx) => (
-                      <div key={idx} className="bg-[#0B1120] p-4 rounded-xl border border-slate-800 flex flex-col gap-2">
-                        <div className="flex justify-between items-start md:items-center w-full">
-                          <div>
-                            <p className="font-bold text-white text-sm">{tx.action}</p>
-                            <p className="text-[10px] text-slate-500 mt-1">{tx.date}</p>
-
-                            {/* --- THÊM ĐOẠN NÀY CHO ADMIN XEM SỐ DƯ --- */}
-                            {tx.accDetails && tx.accDetails.balanceAfter !== undefined && (
-                              <div className="flex items-center gap-1.5 mt-1 bg-slate-800/40 w-fit px-2 py-0.5 rounded border border-slate-700/50">
-                                <span className="text-[9px] text-slate-400">Số dư:</span>
-                                <span className="text-[9px] font-bold text-emerald-400">{new Intl.NumberFormat('vi-VN').format(tx.accDetails.balanceAfter)}đ</span>
-                                {tx.accDetails.fundAfter !== undefined && (
-                                  <>
-                                    <span className="text-slate-600 ml-1">|</span>
-                                    <span className="text-[9px] text-slate-400 ml-1">Quỹ:</span>
-                                    <span className="text-[9px] font-bold text-yellow-400">{new Intl.NumberFormat('vi-VN').format(tx.accDetails.fundAfter)}đ</span>
-                                  </>
-                                )}
-                              </div>
-                            )}
-                            {/* ----------------------------------------- */}
-                          </div>
-                          <div className="text-left md:text-right">
-                            <p className={`font-black text-sm ${tx.amount > 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
-                              {tx.isSpinCost ?
-                                `${tx.amount > 0 ? '-' : '+'}${Math.abs(tx.amount)} Lượt`
-                                :
-                                `${tx.amount > 0 ? '-' : '+'}${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`
-                              }
-                            </p>
-                            <div className="flex items-center justify-start md:justify-end gap-2 mt-1">
-                              <p className={`text-[10px] font-bold inline-block px-2 py-0.5 rounded 
-                                 ${tx.status.includes('Hoàn tác') ? 'text-slate-400 bg-slate-800 border border-slate-700'
-                                  : tx.status.includes('+') || tx.status === 'Thành công' || tx.status === 'Hoàn thành' ? 'text-emerald-500 bg-emerald-500/10'
-                                    : tx.status === 'Đang cày' ? 'text-blue-400 bg-blue-500/10'
-                                      : tx.status === 'Chờ xử lý' ? 'text-yellow-500 bg-yellow-500/10'
-                                        : 'text-blue-400 bg-blue-500/10'}`}>
-                                {tx.status}
-                              </p>
-
-                              {/* NÚT HOÀN TÁC */}
-                              {!tx.status.includes('Hoàn tác') && (
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); handleUndoTransaction(tx, viewUserHistory); }}
-                                  className="text-[10px] bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white px-2 py-0.5 rounded transition-colors flex items-center gap-1 font-bold border border-rose-500/20 shadow-sm"
-                                  title="Hoàn trả tiền/lượt của GD này"
-                                >
-                                  <RefreshCw size={10} /> Hoàn tác
-                                </button>
-                              )}
-                            </div>                             </div>
-                        </div>
-
-                        {tx.type === 'buy_acc' && tx.accDetails && (
-                          <div className="mt-2 pt-2 border-t border-slate-800 grid grid-cols-2 gap-2 text-xs bg-slate-900/50 p-2 rounded-lg">
-                            <div><span className="text-slate-500">TK Game:</span> <span className="text-emerald-400 font-mono font-bold">{tx.accDetails.username}</span></div>
-                            <div><span className="text-slate-500">MK Game:</span> <span className="text-emerald-400 font-mono font-bold">{tx.accDetails.password}</span></div>
-                            <div><span className="text-slate-500">Email:</span> <span className="text-white">{tx.accDetails.email}</span></div>
-                            <div><span className="text-slate-500">SĐT:</span> <span className="text-white">{tx.accDetails.phone}</span></div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+      {/* 3. MODAL SỬA KHÁCH HÀNG */}
+      {showUserModal && (
+        <div className={modalBackdropCls}>
+          <div className={`${modalShellCls} w-full max-w-md max-h-[90vh]`}>
+            <div className={modalHeaderCls}>
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                  <User size={16} className="text-[#0A58CA]" aria-hidden="true" /> Thông tin khách hàng
+                </h3>
+                {editingUser && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowUserModal(false); setActiveChatUser(editingUser); setAdminTab('messages'); setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100); }}
+                    className="btn-surface-secondary rounded-lg !min-h-[28px] !px-2.5 !py-1 text-xs cursor-pointer"
+                    title="Nhắn tin cho khách này"
+                  >
+                    <MessageCircle size={12} aria-hidden="true" /> Nhắn tin
+                  </button>
                 )}
               </div>
+              <button type="button" aria-label="Đóng" onClick={() => setShowUserModal(false)} className={modalCloseBtnCls}>
+                <X size={18} />
+              </button>
             </div>
-          </div>
-        )}
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
+              <form onSubmit={handleSaveUser} className="space-y-4">
+                <div>
+                  <label htmlFor="user-edit-name" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tên</label>
+                  <input id="user-edit-name" name="name" defaultValue={editingUser?.name} className={inputCls} required />
+                </div>
+                <div className="grid grid-cols-2 gap-3.5">
+                  <div>
+                    <label htmlFor="user-edit-phone" className="text-xs text-[#4B5563] font-medium block mb-1.5">Số ĐT</label>
+                    <input id="user-edit-phone" name="phone" type="tel" pattern="[0-9]{10,11}" maxLength="11" onInput={enforceNumberInput} defaultValue={editingUser?.phone} className={`${inputCls} tabular-nums`} title="Nhập 10-11 số" required />
+                  </div>
+                  <div>
+                    <label htmlFor="user-edit-pass" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mật khẩu (Bảo mật)</label>
+                    <input id="user-edit-pass" type="password" disabled value="********" className="w-full h-9 px-3 input-light bg-[#EEF1F5] opacity-70 text-sm text-[#6B7280] cursor-not-allowed" title="Chuẩn bảo mật: Admin không thể xem hoặc sửa mật khẩu của khách" />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="user-edit-email" className="text-xs text-[#4B5563] font-medium block mb-1.5">Email</label>
+                  <input id="user-edit-email" name="email" defaultValue={editingUser?.email} className={inputCls} required />
+                  <div className="bg-[#F6F7F9] p-3.5 rounded-xl border border-[#E2E6ED] mt-3.5">
+                    <span className="block text-xs font-semibold text-[#4B5563] mb-2.5 flex items-center gap-1.5">
+                      <ShieldCheck size={14} className="text-[#0D8A5E]" aria-hidden="true" /> Ảnh CCCD xác minh
+                    </span>
 
-        {showBoostingModal && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-md md:max-w-3xl rounded-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2"><Target className="text-blue-500" /> {editingBoosting ? 'Sửa Dịch Vụ' : 'Thêm Dịch Vụ Cày Thuê'}</h3>
-                <button onClick={() => setShowBoostingModal(false)} className="text-slate-400 hover:text-white"><X size={20} /></button>
-              </div>
-              <form onSubmit={handleSaveBoosting}>
-                <div className="md:grid md:grid-cols-2 md:gap-6">
-                  {/* === CỘT TRÁI === */}
-                  <div className="space-y-4">
-                    {/* --- KHU VỰC UP ẢNH CÀY THUÊ CÓ NÚT X --- */}
-                    <div>
-                      <label className="text-xs text-slate-400 font-bold">Ảnh mô tả dịch vụ (Tùy chọn)</label>
-                      <div className="mt-1 border border-dashed border-slate-600 rounded-xl p-4 text-center hover:bg-slate-800/50 transition-colors relative group bg-[#0B1120]">
-                        <input type="file" accept="image/*" multiple onChange={handleBoostingImageUpload} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
-                        {adminBoostingImage && adminBoostingImage.length > 0 ? (
-                          <div className="relative z-20 grid grid-cols-2 md:grid-cols-3 gap-2">
-                            {adminBoostingImage.map((img, idx) => (
-                              <div key={idx} className="relative">
-                                <img src={img} className="mx-auto h-24 object-cover rounded-lg shadow-md w-full" alt="Preview" />
-                                <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setAdminBoostingImage(prev => prev.filter((_, i) => i !== idx)); }} className="absolute top-1 right-1 bg-rose-500 hover:bg-rose-600 text-white p-1 rounded-full shadow-lg transition-colors z-30" title="Xóa ảnh này"><X size={12} /></button>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="text-slate-500 flex flex-col items-center"><ImageIcon size={28} className="mb-2" /><span className="text-[10px] font-bold">Bấm hoặc Kéo thả nhiều ảnh</span></div>
-                        )}
-                      </div>
-                    </div>
+                    {editingUser?.is_cccd_verified || editingUser?.cccd_number ? (
+                      <div className="flex flex-col items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            showToast('Đang tải ảnh từ máy chủ...', 'info');
+                            const { data } = await supabase.from('users').select('cccd_image').eq('id', editingUser.id).single();
+                            if (data?.cccd_image) setFullScreenImage(data.cccd_image);
+                            else showToast('Khách hàng này chưa tải ảnh CCCD!', 'error');
+                          }}
+                          className="btn-surface-secondary rounded-lg w-full !min-h-[36px] text-xs cursor-pointer"
+                        >
+                          <ImageIcon size={15} aria-hidden="true" /> Xem ảnh CCCD gốc
+                        </button>
 
-                    {/* CHỌN LOẠI CÀY VÀ TÊN GAME */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Cày gì?</label>
-                        <select name="boostType" value={adminBoostType} onChange={(e) => setAdminBoostType(e.target.value)} className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500">
-                          <option value="rank">Cày Rank</option>
-                          <option value="event">Cày Sự Kiện</option>
-                        </select>
-                      </div>
-                      {/* LUÔN HIỆN Ô TÊN GAME CHO CẢ 2 LOẠI */}
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Tên Game</label>
-                        <input name="game" value={adminGame} onChange={(e) => setAdminGame(e.target.value)} placeholder="VD: Liên Quân, Tốc Chiến..." className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" required />
-                      </div>
-                      {/* ẢNH AVATAR GAME */}
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Avatar Game (Icon)</label>
-                        <div className="flex gap-2 items-center">
-                          {adminGameAvatar && <img src={adminGameAvatar} className="w-10 h-10 rounded shadow-md object-cover border border-slate-600 shrink-0" />}
-                          <input type="file" accept="image/*" onChange={handleGameAvatarUpload} className="w-full p-2 bg-[#0B1120] border border-slate-700 rounded-lg text-white text-xs outline-none focus:border-blue-500" />
-                        </div>
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg cursor-pointer transition-colors hover:bg-amber-500/20 mt-4 mb-2 shadow-inner">
-                      <input type="checkbox" name="isFeatured" defaultChecked={getGameInfo(editingBoosting?.game).isFeatured || false} className="w-5 h-5 accent-amber-500 cursor-pointer" />
-                      <span className="text-sm font-bold text-amber-500">🔥 Dịch vụ Nổi Bật (Ưu tiên hiển thị sảnh trang chủ)</span>
-                    </label>
-
-                    {/* Nếu chọn Cày Sự Kiện thì hiện thêm ô Tên Sự Kiện */}
-                    {adminBoostType === 'event' && (
-                      <div>
-                        <label className="text-xs text-rose-400 font-bold block mb-1">Sự Kiện Gì?</label>
-                        <input name="eventName" defaultValue={editingBoosting?.type === 'event' ? editingBoosting.title : ''} placeholder="VD: Cày Sổ Sứ Mệnh, Sự kiện Tết..." className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-rose-500" required />
-                      </div>
-                    )}
-                    {/* 1. HIỆN Ô TÍCH CHỌN KHI LÀ CÀY SỰ KIỆN */}
-                    {adminBoostType === 'event' && (
-                      <>
-                        <label className="flex items-center gap-3 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg cursor-pointer mb-4 transition-colors hover:bg-blue-500/20 shadow-inner">
+                        <label className="flex items-center gap-3 w-full p-2.5 bg-white border border-[#E2E6ED] rounded-lg cursor-pointer">
                           <input
                             type="checkbox"
-                            checked={isEventMultiPackage}
-                            onChange={(e) => setIsEventMultiPackage(e.target.checked)}
-                            className="w-5 h-5 accent-blue-500 cursor-pointer"
+                            name="is_cccd_verified"
+                            defaultChecked={editingUser.is_cccd_verified || false}
+                            className="w-4 h-4 rounded cursor-pointer accent-[#0D8A5E]"
                           />
                           <div className="flex flex-col">
-                            <span className="text-sm font-bold text-blue-400">Bật chia nhiều Gói nhỏ</span>
-                            <span className="text-[10px] text-slate-500">Tích vào nếu muốn khách chọn mốc (VD: Mốc 1, Mốc 2...)</span>
+                            <span className="text-xs text-[#0D1117] font-medium">Đánh dấu đã xác minh CCCD hợp lệ</span>
+                            <span className="text-[11px] text-[#6B7280]">Khách không phải tải ảnh ở các lần thuê sau.</span>
                           </div>
                         </label>
-                        {!isEventMultiPackage && (
-                          <div className="flex flex-col gap-2 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg mb-4 shadow-inner">
-                            <label className="flex items-center gap-3 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                name="allowQuantity"
-                                defaultChecked={editingBoosting?.allow_quantity || false}
-                                className="w-5 h-5 accent-emerald-500 cursor-pointer"
-                              />
-                              <div className="flex flex-col">
-                                <span className="text-sm font-bold text-emerald-400">Cho phép khách điền số lượng</span>
-                                <span className="text-[10px] text-slate-500">Tự động nhân giá với số lượng khách điền</span>
-                              </div>
-                            </label>
-                            <div className="flex items-center justify-between gap-2 border-t border-emerald-500/20 pt-2">
-                              <span className="text-[11px] font-bold text-slate-300">Giới hạn 1 lần mua:</span>
-                              <input type="number" name="maxQuantityPerOrder" min="0" defaultValue={getGameInfo(editingBoosting?.game).maxQuantityPerOrder || 0} placeholder="0 = Không giới hạn" className="w-24 p-1.5 bg-[#0B1120] border border-emerald-500/50 rounded text-xs text-white font-bold outline-none focus:border-emerald-400 text-center" />
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-
-                    {adminBoostType === 'rank' ? (
-                      <>
-                        <div><label className="text-xs text-slate-400 block mb-1">Tiêu đề Gói</label><input name="title" defaultValue={editingBoosting?.title} className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" required /></div>
-                        <div><label className="text-xs text-slate-400 block mb-1">Mô tả chi tiết</label><textarea name="desc" defaultValue={editingBoosting?.desc} rows="3" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" required></textarea></div>
-                        <div><label className="text-xs text-slate-400 block mb-1">Đơn vị hiển thị sau giá <span className="text-slate-600">(VD: điểm, bậc, gói...)</span></label><input name="priceUnit" value={adminBoostingPriceUnit} onChange={e => setAdminBoostingPriceUnit(e.target.value)} placeholder="Để trống nếu không cần" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-emerald-500" /></div>
-                      </>
-                    ) : (
-                      <>
-                        <div><label className="text-xs text-slate-400 block mb-1">Số lượng / Mô tả chi tiết</label><textarea name="amount" defaultValue={editingBoosting?.type === 'event' ? editingBoosting.desc : ''} rows="3" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" required></textarea></div>
-                        <div><label className="text-xs text-slate-400 block mb-1">Đơn vị hiển thị sau giá <span className="text-slate-600">(VD: điểm, bậc, gói...)</span></label><input name="priceUnit" value={adminBoostingPriceUnit} onChange={e => setAdminBoostingPriceUnit(e.target.value)} placeholder="Để trống nếu không cần" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-emerald-500" /></div>
-                        <label className="flex items-center gap-3 p-3 bg-rose-500/10 border border-rose-500/30 rounded-lg cursor-pointer">
-                          <input type="checkbox" name="requireLogin" defaultChecked={editingBoosting?.type === 'event' ? editingBoosting.require_login : false} className="w-5 h-5 accent-rose-500 cursor-pointer" />
-                          <span className="text-sm font-bold text-rose-400">Yêu cầu cung cấp TK/MK?</span>
-                        </label>
-                      </>
-                    )}
-                  </div>
-                  {/* === CỘT PHẢI: Chỉ chứa Bảng giá mốc === */}
-                  <div className="space-y-4 mt-4 md:mt-0">
-                    {(adminBoostType === 'rank' || (adminBoostType === 'event' && isEventMultiPackage)) ? (
-                      <div>
-                        <div className="mb-4 bg-rose-900/10 p-4 rounded-xl border border-rose-500/30">
-                          <label className="text-xs text-rose-400 font-bold block mb-1">Giảm Giá Chung (%) (Tùy chọn)</label>
-                          <input name="discountPercent" type="number" min="0" max="100" defaultValue={editingBoosting?.discountPercent || ''} placeholder="VD: 10 (Sẽ trừ thẳng 10% khi khách thanh toán)" className="w-full p-3 bg-[#0B1120] border border-rose-500/50 rounded-lg text-rose-400 font-bold outline-none focus:border-rose-400" />
-                        </div>
-                        <div className="bg-blue-900/10 p-4 rounded-xl border border-blue-500/30">
-                          <div className="flex justify-between items-center mb-3">
-                            <label className="text-sm text-blue-400 font-bold flex items-center gap-2">
-                              <Target size={16} /> CẤU HÌNH MỐC ĐIỂM (Cộng dồn)
-                            </label>
-                          </div>
-                          <div className="space-y-2">
-                            <p className="text-xs text-emerald-400 mb-2">Nhập danh sách theo định dạng: <span className="font-bold text-white">Tên Rank | Điểm mốc | Giá</span> (Mỗi rank 1 dòng)</p>
-                            <p className="text-[10px] text-slate-500 mb-2">Cột giá hỗ trợ: <span className="text-cyan-400">300k/200 điểm</span> (tự tính 1500đ/điểm), <span className="text-cyan-400">25k/100</span> (tự tính 250đ/điểm), hoặc số thuần <span className="text-cyan-400">1500</span></p>
-                            <textarea
-                              value={crossfireText}
-                              onChange={(e) => setCrossfireText(e.target.value)}
-                              placeholder={`Ví dụ:\nVàng | 1800 | 25k/100 điểm\nBạch Kim | 2100 | 30k/100 điểm\nHuyền Thoại | 3300 | 300k/200 điểm\nThần Thoại | 3500 | 450k/200 điểm\nTruyền Kỳ | 3700 | 0`}
-                              className="w-full h-[250px] p-3 bg-[#0B1120] border border-emerald-500/50 rounded-lg text-emerald-400 font-mono text-sm outline-none focus:border-emerald-400"
-                              required
-                            ></textarea>
-                          </div>
-                        </div>
                       </div>
                     ) : (
-                      /* HIỆN Ô NHẬP GIÁ TRỌN GÓI NẾU KHÔNG TÍCH Ô CHIA GÓI */
-                      <div className="mb-4 grid grid-cols-2 gap-4">
-                        <div>
-                          <label className="text-xs text-emerald-400 block mb-1">Giá tiền gốc (VNĐ)</label>
-                          <input name="basePrice" type="number" defaultValue={editingBoosting ? (editingBoosting.oldPrice || editingBoosting.price) : ''} className="w-full p-3 bg-[#0B1120] border border-emerald-500/50 rounded-lg text-emerald-400 font-bold outline-none focus:border-emerald-500" required />
-                        </div>
-                        <div>
-                          <label className="text-xs text-rose-400 block mb-1">Giá đã giảm (Tùy chọn)</label>
-                          <input name="discountedPrice" type="number" defaultValue={editingBoosting?.oldPrice ? editingBoosting.price : ''} className="w-full p-3 bg-[#0B1120] border border-rose-500/50 rounded-lg text-rose-400 font-bold outline-none focus:border-rose-400" />
-                        </div>
+                      <div className="text-center py-4 border border-dashed border-[#CBD5E1] rounded-lg bg-white">
+                        <p className="text-xs text-[#6B7280]">Người dùng này chưa cập nhật CCCD.</p>
                       </div>
                     )}
                   </div>
                 </div>
-                <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl mt-6 shadow-lg shadow-blue-600/20">Lưu Dịch Vụ</button>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[#F6F7F9] p-3.5 rounded-xl border border-[#E2E6ED]">
+                  <div>
+                    <label htmlFor="user-edit-balance" className="text-[11px] text-[#0D8A5E] font-semibold block mb-1">Số dư (VNĐ)</label>
+                    <input id="user-edit-balance" name="balance" type="number" defaultValue={editingUser?.balance} className="w-full h-8 px-2 input-light text-[#0D8A5E] tabular-nums font-semibold text-xs" required />
+                  </div>
+                  <div>
+                    <label htmlFor="user-edit-spins" className="text-[11px] text-[#D9820B] font-semibold block mb-1">Lượt quay</label>
+                    <input id="user-edit-spins" name="spins" type="number" defaultValue={editingUser?.spins || 0} className="w-full h-8 px-2 input-light text-[#D9820B] tabular-nums font-semibold text-xs" required />
+                  </div>
+                  <div>
+                    <label htmlFor="user-edit-fund" className="text-[11px] text-[#D9820B] font-semibold block mb-1">Quỹ thuê</label>
+                    <input id="user-edit-fund" name="rentFund" type="number" defaultValue={editingUser?.rentFund || 0} className="w-full h-8 px-2 input-light text-[#D9820B] tabular-nums font-semibold text-xs" required />
+                  </div>
+                  <div>
+                    <label htmlFor="user-edit-role" className="text-[11px] text-[#0A58CA] font-semibold block mb-1">Quyền</label>
+                    <select id="user-edit-role" name="role" defaultValue={editingUser?.role} className="w-full h-8 px-2 input-light text-[#0A58CA] font-semibold text-xs">
+                      <option value="user">User</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                  <div className="col-span-2 sm:col-span-4 mt-1 border-t border-[#E2E6ED] pt-2.5">
+                    <label className="flex items-center gap-2.5 p-2.5 bg-[#EAF8F2] border border-[#A7F3D0] rounded-lg cursor-pointer hover:bg-[#D1FAE5]/60 transition-colors duration-150">
+                      <input type="checkbox" name="is_trusted" defaultChecked={editingUser?.is_trusted} className="w-4 h-4 accent-[#0D8A5E] cursor-pointer" />
+                      <span className="text-xs font-semibold text-[#0D8A5E]">Đánh dấu là Khách Quen (Miễn nạp cọc &amp; CCCD)</span>
+                    </label>
+                  </div>
+                </div>
+                <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED] sticky bottom-0 bg-white pb-1">
+                  <button type="button" onClick={() => setShowUserModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-sm cursor-pointer">Đóng</button>
+                  <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-sm cursor-pointer">Lưu thay đổi</button>
+                </div>
               </form>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {showWheelModal && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-lg rounded-2xl p-6 shadow-2xl overflow-y-auto max-h-[90vh] custom-scrollbar">
-              <div className="flex justify-between items-center mb-5 pb-3 border-b border-slate-700/60">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                  <Gift className="text-rose-500" /> {editingWheel ? 'Sửa Phần Thưởng' : 'Thêm Phần Thưởng'}
+      {/* 4. MODAL ĐĂNG BÁN / SỬA NICK */}
+      {showAccModal && (
+        <div className={modalBackdropCls}>
+          <div className={`${modalShellCls} w-full max-w-3xl max-h-[90vh]`}>
+            <div className={modalHeaderCls}>
+              <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                <Gamepad2 size={16} className="text-[#0A58CA]" aria-hidden="true" /> {editingAccount ? 'Chỉnh sửa Nick' : 'Đăng bán Nick mới'}
+              </h3>
+              <button type="button" aria-label="Đóng" onClick={() => setShowAccModal(false)} className={modalCloseBtnCls}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto custom-scrollbar flex-1">
+              <form onSubmit={handleSaveAccount} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="acc-game" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tên game</label>
+                  <select
+                    id="acc-game"
+                    name="game"
+                    value={accGameSelection}
+                    onChange={(e) => handleAccGameChange(e.target.value)}
+                    className={`${inputCls} font-medium cursor-pointer`}
+                    required
+                  >
+                    <option value="" disabled>-- Chọn game --</option>
+                    {accGameOptions.map((opt) => (
+                      <option key={opt.name} value={opt.name}>{opt.name}</option>
+                    ))}
+                    <option value={CUSTOM_GAME_OPTION}>+ Nhập tên game khác…</option>
+                  </select>
+                  {accGameSelection === CUSTOM_GAME_OPTION && (
+                    <input
+                      id="acc-game-custom"
+                      name="customGame"
+                      value={accCustomGameName}
+                      onChange={(e) => setAccCustomGameName(e.target.value)}
+                      placeholder="Nhập tên game mới…"
+                      className={`${inputCls} mt-2`}
+                      required
+                    />
+                  )}
+                </div>
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label htmlFor="acc-game-avatar" className="text-xs text-[#4B5563] font-medium">Avatar game</label>
+                    {isPresetGameAvatar(adminAccGameAvatar) ? (
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EAF8F2] text-[#065F46] border border-[#A7F3D0]">
+                        Tự động lấy ảnh game
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-[#6B7280] font-medium">Không bắt buộc</span>
+                    )}
+                  </div>
+                  <div className="flex gap-2.5 items-center">
+                    {adminAccGameAvatar && (
+                      <img
+                        src={adminAccGameAvatar}
+                        alt="Game Avatar"
+                        className="w-10 h-10 rounded-lg object-cover border border-[#E2E6ED] shrink-0"
+                      />
+                    )}
+                    <input id="acc-game-avatar" type="file" accept="image/*" onChange={handleAccGameAvatarUpload} className="w-full h-10 px-2 py-2 input-light text-xs" />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="acc-code" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mã nick</label>
+                  <input id="acc-code" name="code" defaultValue={editingAccount?.code} placeholder="VD: 12345" className={`${inputCls}`} required />
+                </div>
+                <div>
+                  <label htmlFor="acc-stock" className="text-xs text-[#4B5563] font-medium block mb-1.5">Số lượng tồn kho</label>
+                  <input id="acc-stock" name="stock" type="number" min="0" defaultValue={editingAccount?.stock !== undefined ? editingAccount.stock : 1} placeholder="VD: 1" className={`${inputCls} text-[#0D8A5E] tabular-nums font-semibold`} required />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label htmlFor="acc-tier" className="text-xs text-[#4B5563] font-medium block mb-1.5">Phân loại đẳng cấp (Tier)</label>
+                  <select id="acc-tier" name="tier" defaultValue={editingAccount?.tier || 'VIP'} className={`${inputCls} font-medium`}>
+                    <option value="VIP">Tài khoản VIP (Thường)</option>
+                    <option value="SVIP">Tài khoản SUPER VIP (Cao cấp)</option>
+                    <option value="ULVIP">Tài khoản ULTRA VIP (Đỉnh cao)</option>
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <label htmlFor="acc-title" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tiêu đề</label>
+                  <textarea id="acc-title" name="title" defaultValue={editingAccount?.title} placeholder={"Đột Kích Mã 02\n(Chuyên Zombie & C4)"} rows="2" className={`${textareaCls} resize-none`} required></textarea>
+                </div>
+                <div className="md:col-span-2 flex flex-col sm:flex-row gap-3.5">
+                  <label className="flex-1 flex items-center gap-3 p-3 bg-[#FEF6E6] border border-[#FDE68A] rounded-xl cursor-pointer hover:bg-[#FEF3C7]/60 transition-colors duration-150">
+                    <input type="checkbox" name="isFeatured" defaultChecked={getGameInfo(editingAccount?.game).isFeatured || false} className="w-4 h-4 accent-[#D9820B] cursor-pointer" />
+                    <span className="text-xs sm:text-sm font-semibold text-[#8A4B00]">Dịch vụ nổi bật</span>
+                  </label>
+                  <div className="flex-1 flex flex-col gap-2 p-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl">
+                    <label className="flex items-center gap-3 cursor-pointer">
+                      <input type="checkbox" name="allowQuantity" defaultChecked={getGameInfo(editingAccount?.game).allowQuantity || false} className="w-4 h-4 accent-[#0A58CA] cursor-pointer" />
+                      <div className="flex flex-col">
+                        <span className="text-xs sm:text-sm font-semibold text-[#0A58CA]">Cho phép mua nhiều</span>
+                        <span className="text-[11px] text-[#4B5563]">Khách tự điền số lượng mua</span>
+                      </div>
+                    </label>
+                    <div className="flex items-center justify-between gap-2 border-t border-[#BFDBFE] pt-2">
+                      <label htmlFor="acc-max-qty" className="text-[11px] font-medium text-[#4B5563]">Giới hạn 1 lần mua:</label>
+                      <input id="acc-max-qty" type="number" name="maxQuantityPerOrder" min="0" defaultValue={getGameInfo(editingAccount?.game).maxQuantityPerOrder || 0} placeholder="0 = Tối đa" className="w-24 h-8 px-2 input-light text-xs tabular-nums font-semibold text-center" />
+                    </div>
+                  </div>
+                </div>
+                <div className="md:col-span-2">
+                  <label htmlFor="acc-tags" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tags nổi bật (Cách bằng dấu phẩy)</label>
+                  <input id="acc-tags" name="tags" defaultValue={Array.isArray(editingAccount?.tags) ? editingAccount.tags.join(', ') : (editingAccount?.tags || '')} placeholder="VD: Rank Cao Thủ, Trắng TT, 120 Skin…" className={inputCls} required />
+                </div>
+
+                {/* UPLOAD ẢNH */}
+                <div className="md:col-span-2 bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED] space-y-3.5">
+                  <h4 className="text-sm font-semibold text-[#0D1117] flex items-center gap-2"><Upload size={14} className="text-[#0A58CA]" aria-hidden="true" /> Quản lý hình ảnh</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="border border-dashed border-[#CBD5E1] rounded-xl p-3.5 text-center hover:bg-white transition-colors duration-150 relative group bg-white">
+                      <input type="file" aria-label="Tải ảnh bìa chính" accept="image/*" onChange={(e) => handleFileUpload(e, true)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
+                      {adminCoverImage ? (
+                        <div className="relative">
+                          <img src={adminCoverImage} alt="Cover" className="w-full h-32 object-cover rounded-lg mb-2" />
+                          <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-xs font-semibold transition-opacity duration-150 rounded-lg">Đổi ảnh khác</div>
+                        </div>
+                      ) : (
+                        <div className="h-32 flex flex-col items-center justify-center text-[#6B7280] mb-2 bg-[#F6F7F9] rounded-lg">
+                          <ImageIcon size={24} className="mb-1.5" aria-hidden="true" />
+                          <span className="text-xs">Bấm để tải ảnh bìa lên</span>
+                        </div>
+                      )}
+                      <span className="text-xs font-semibold text-[#0A58CA] bg-[#EFF6FF] px-2.5 py-1 rounded-md border border-[#BFDBFE] inline-block">Ảnh bìa chính (1 ảnh)</span>
+                    </div>
+                    <div className="border border-dashed border-[#CBD5E1] rounded-xl p-3.5 text-center hover:bg-white transition-colors duration-150 relative bg-white">
+                      <input type="file" aria-label="Tải nhiều ảnh phụ" accept="image/*" multiple onChange={(e) => handleFileUpload(e, false)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" title="Tải ảnh phụ" />
+                      {adminDetailImages.length > 0 ? (
+                        <div className="flex gap-2 h-32 overflow-x-auto custom-scrollbar mb-2 relative z-20 pb-2">
+                          {adminDetailImages.map((img, i) => (
+                            <div key={i} className="relative flex-shrink-0 w-32 h-full group">
+                              <img src={img} alt={`Detail ${i + 1}`} className="w-full h-full object-cover rounded-lg" />
+                              <button type="button" aria-label={`Xóa ảnh phụ ${i + 1}`} onClick={() => setAdminDetailImages(adminDetailImages.filter((_, idx) => idx !== i))} className="absolute top-1 right-1 bg-[#C81B3A] text-white p-1 rounded-full z-30 hover:bg-[#A61630] opacity-0 group-hover:opacity-100 transition-opacity duration-150 cursor-pointer"><X size={12} /></button>
+                            </div>
+                          ))}
+                          <div className="flex-shrink-0 w-20 h-full border border-dashed border-[#CBD5E1] rounded-lg flex items-center justify-center text-[#6B7280] pointer-events-none bg-[#F6F7F9]"><Plus size={20} aria-hidden="true" /></div>
+                        </div>
+                      ) : (
+                        <div className="h-32 flex flex-col items-center justify-center text-[#6B7280] mb-2 bg-[#F6F7F9] rounded-lg">
+                          <ImageIcon size={24} className="mb-1.5" aria-hidden="true" />
+                          <span className="text-xs">Bấm để tải nhiều ảnh phụ</span>
+                        </div>
+                      )}
+                      <span className="text-xs font-medium text-[#4B5563] bg-[#EEF1F5] px-2.5 py-1 rounded-md border border-[#E2E6ED] inline-block">Ảnh phụ (nhiều ảnh)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-3 bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED] h-fit">
+                    <div>
+                      <label htmlFor="acc-base-price" className="text-[11px] text-[#0D8A5E] font-semibold mb-1.5 flex items-center gap-1 whitespace-nowrap"><Wallet size={12} aria-hidden="true" /> Giá bán gốc</label>
+                      <input id="acc-base-price" name="basePrice" type="number" defaultValue={editingAccount ? (editingAccount.oldPrice || editingAccount.price) : ''} placeholder="500000" className={`${inputCls} text-[#0D8A5E] tabular-nums font-semibold`} required />
+                    </div>
+                    <div>
+                      <label htmlFor="acc-disc-price" className="text-[11px] text-[#C81B3A] font-semibold mb-1.5 flex items-center gap-1 whitespace-nowrap"><Wallet size={12} aria-hidden="true" /> Giá bán giảm</label>
+                      <input id="acc-disc-price" name="discountedPrice" type="number" defaultValue={editingAccount?.oldPrice ? editingAccount.price : ''} placeholder="Giá giảm…" className={`${inputCls} text-[#C81B3A] tabular-nums font-semibold`} />
+                    </div>
+                    <div className="col-span-2 border-t border-[#E2E6ED] my-0.5" />
+                    <div>
+                      <label htmlFor="baseRentPriceInput" className="text-[11px] text-[#0A58CA] font-semibold mb-1.5 flex items-center gap-1 whitespace-nowrap"><Clock size={12} aria-hidden="true" /> Giá thuê/giờ</label>
+                      <input id="baseRentPriceInput" name="baseRentPrice" type="number" defaultValue={editingAccount ? (editingAccount.oldRentPrice || editingAccount.rentPricePerHour) : 0} placeholder="10000" className={`${inputCls} text-[#0A58CA] tabular-nums font-semibold`} onChange={(e) => {
+                        const baseVal = parseFloat(e.target.value) || 0;
+                        const percentInput = document.getElementById('rentDiscountPercentInput');
+                        const discountInput = document.getElementById('discountedRentPriceInput');
+                        if (percentInput && discountInput) {
+                          const percent = parseFloat(percentInput.value) || 0;
+                          if (percent > 0 && baseVal > 0) {
+                            discountInput.value = baseVal - Math.floor(baseVal * (percent / 100));
+                          }
+                        }
+                      }} />
+                    </div>
+                    <div>
+                      <label htmlFor="discountedRentPriceInput" className="text-[11px] text-[#C81B3A] font-semibold mb-1.5 flex items-center gap-1 whitespace-nowrap"><Clock size={12} aria-hidden="true" /> Giá thuê giảm</label>
+                      <input id="discountedRentPriceInput" name="discountedRentPrice" type="number" defaultValue={editingAccount?.oldRentPrice ? editingAccount.rentPricePerHour : ''} placeholder="Giá giảm…" className={`${inputCls} text-[#C81B3A] tabular-nums font-semibold`} />
+                    </div>
+                    <div className="col-span-2 border-t border-[#E2E6ED] my-0.5" />
+                    <div className="col-span-2">
+                      <label htmlFor="rentDiscountPercentInput" className="text-[11px] text-[#C81B3A] font-semibold mb-1.5 flex items-center gap-1"><Wallet size={12} aria-hidden="true" /> Giảm giá các gói thuê chung (%)</label>
+                      <input id="rentDiscountPercentInput" name="rentDiscountPercent" type="number" min="0" max="100" defaultValue={editingAccount?.rentDiscountPercent || ''} placeholder="VD: 10 (Giảm 10% mọi gói thuê)" className={`${inputCls} text-[#C81B3A] tabular-nums font-semibold`} onChange={(e) => {
+                        const percent = parseFloat(e.target.value) || 0;
+                        const baseInput = document.getElementById('baseRentPriceInput');
+                        const discountInput = document.getElementById('discountedRentPriceInput');
+                        if (baseInput && discountInput) {
+                          const baseVal = parseFloat(baseInput.value) || 0;
+                          if (percent > 0 && baseVal > 0) {
+                            discountInput.value = baseVal - Math.floor(baseVal * (percent / 100));
+                          } else if (percent === 0) {
+                            discountInput.value = '';
+                          }
+                        }
+                      }} />
+                    </div>
+                  </div>
+                  <div className="bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED]">
+                    <div className="flex justify-between items-center mb-3 border-b border-[#E2E6ED] pb-2">
+                      <span className="text-xs text-[#0A58CA] font-semibold flex items-center gap-1.5"><Clock size={13} aria-hidden="true" /> Các gói thuê</span>
+                      <button type="button" onClick={() => setAdminRentOptions([...adminRentOptions, { time: '', bonusTime: '', price: '' }])} className="btn-surface-secondary rounded-lg !min-h-[28px] !px-2.5 !py-1 text-xs cursor-pointer"><Plus size={12} aria-hidden="true" /> Thêm gói</button>
+                    </div>
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
+                      {adminRentOptions.map((opt, index) => (
+                        <div key={index} className="flex gap-1.5 items-center bg-white border border-[#E2E6ED] p-1.5 rounded-lg">
+                          <input type="text" aria-label="Giờ thuê" placeholder="Giờ thuê" value={opt.time} onChange={e => { const n = [...adminRentOptions]; n[index].time = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-1.5 bg-transparent outline-none text-xs text-[#0D1117]" title="VD: 2 Giờ" />
+                          <div className="w-[1px] h-5 bg-[#E2E6ED]" />
+                          <input type="text" aria-label="Tặng thêm" placeholder="Tặng thêm" value={opt.bonusTime || ''} onChange={e => { const n = [...adminRentOptions]; n[index].bonusTime = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-1.5 bg-transparent outline-none text-xs text-[#0D8A5E] font-medium" title="VD: 30 Phút hoặc 1 Giờ" />
+                          <div className="w-[1px] h-5 bg-[#E2E6ED]" />
+                          <input type="number" aria-label="Giá gói thuê" placeholder="Giá (đ)" value={opt.price} onChange={e => { const n = [...adminRentOptions]; n[index].price = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-1.5 bg-transparent outline-none text-xs text-[#0D1117] tabular-nums font-semibold" />
+                          <button type="button" aria-label={`Xóa gói ${index + 1}`} onClick={() => setAdminRentOptions(adminRentOptions.filter((_, i) => i !== index))} className="w-[10%] text-[#6B7280] hover:text-[#C81B3A] flex justify-center transition-colors duration-150 cursor-pointer"><X size={15} /></button>
+                        </div>
+                      ))}
+                      {adminRentOptions.length === 0 && <p className="text-xs text-[#6B7280] text-center py-3">Không có gói thuê nào. Nick chỉ bán đứt.</p>}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="md:col-span-2 bg-[#FEF2F2]/60 p-4 rounded-xl border border-[#FECACA]">
+                  <p className="text-xs font-semibold text-[#C81B3A] mb-3 flex items-center gap-1.5"><Key size={14} aria-hidden="true" /> Tài khoản &amp; mật khẩu Game (Bảo mật)</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label htmlFor="acc-username" className="text-[11px] text-[#4B5563] font-medium mb-1 block">Tài khoản đăng nhập</label>
+                      <input id="acc-username" name="accUsername" defaultValue={editingAccount?.accUsername} placeholder="Tài khoản…" className={`${inputCls}`} required />
+                    </div>
+                    <div>
+                      <label htmlFor="acc-password" className="text-[11px] text-[#4B5563] font-medium mb-1 block">Mật khẩu</label>
+                      <input id="acc-password" name="accPassword" defaultValue={editingAccount?.accPassword} placeholder="Mật khẩu…" className={`${inputCls}`} required />
+                    </div>
+                    <div>
+                      <label htmlFor="acc-email" className="text-[11px] text-[#4B5563] font-medium mb-1 block">Email (Nếu có)</label>
+                      <input id="acc-email" name="accEmail" defaultValue={editingAccount?.accEmail} placeholder="VD: lienquan@gmail.com" className={`${inputCls}`} />
+                    </div>
+                    <div>
+                      <label htmlFor="acc-phone" className="text-[11px] text-[#4B5563] font-medium mb-1 block">SĐT (Nếu có)</label>
+                      <input id="acc-phone" name="accPhone" type="tel" pattern="[0-9]{10,11}" maxLength="11" onInput={enforceNumberInput} defaultValue={editingAccount?.accPhone} placeholder="VD: 0912345678" className={`${inputCls} tabular-nums`} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="md:col-span-2">
+                  <label htmlFor="acc-desc" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mô tả chi tiết</label>
+                  <textarea id="acc-desc" name="desc" defaultValue={editingAccount?.description} placeholder="Viết mô tả chi tiết về nick này để khách dễ chọn…" rows="4" className={`${textareaCls} resize-none`} required></textarea>
+                </div>
+
+                <div className="md:col-span-2 flex gap-3 pt-3 border-t border-[#E2E6ED]">
+                  <button type="button" onClick={() => setShowAccModal(false)} disabled={isGlobalProcessing} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-sm cursor-pointer">Hủy bỏ</button>
+                  <button type="submit" disabled={isGlobalProcessing} className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-sm cursor-pointer">
+                    {isGlobalProcessing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+                    {isGlobalProcessing ? 'Đang lưu dữ liệu…' : 'Hoàn tất lưu'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. MODAL TẠO / SỬA VOUCHER */}
+      {showVoucherModal && (
+        <div className={modalBackdropCls}>
+          <div className={`${modalShellCls} w-full max-w-sm`}>
+            <div className={modalHeaderCls}>
+              <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                <Ticket size={16} className="text-[#D9820B]" aria-hidden="true" /> {editingVoucher ? 'Sửa Voucher' : 'Tạo Voucher khuyến mãi'}
+              </h3>
+              <button type="button" aria-label="Đóng" onClick={() => setShowVoucherModal(false)} className={modalCloseBtnCls}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveVoucher} className="p-5 space-y-4">
+              <div>
+                <label htmlFor="voucher-code" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mã Voucher (Ghi liền, không dấu)</label>
+                <input id="voucher-code" name="code" defaultValue={editingVoucher?.code} placeholder="VD: TET2024" className={`${inputCls} text-[#8A4B00] tabular-nums tracking-wide font-semibold uppercase`} required />
+              </div>
+              <div>
+                <label htmlFor="voucher-percent" className="text-xs text-[#4B5563] font-medium block mb-1.5">Phần trăm khuyến mãi (%)</label>
+                <input id="voucher-percent" name="percent" type="number" defaultValue={editingVoucher ? editingVoucher.percent : 0} placeholder="VD: 0" min="0" max="100" className={`${inputCls} tabular-nums font-semibold`} required />
+              </div>
+              <div>
+                <label htmlFor="voucher-spins" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tặng thêm lượt quay (Spins)</label>
+                <input id="voucher-spins" name="bonusSpins" type="number" defaultValue={editingVoucher?.bonusSpins || 0} placeholder="VD: 5" min="0" className={`${inputCls} tabular-nums font-semibold`} required />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="voucher-usage-limit" className="text-[11px] text-[#4B5563] font-medium block mb-1.5">Tổng lượt (0 = Vô hạn)</label>
+                  <input id="voucher-usage-limit" name="usageLimit" type="number" defaultValue={editingVoucher?.usageLimit || 0} min="0" className={`${inputCls} tabular-nums font-semibold`} required />
+                </div>
+                <div>
+                  <label htmlFor="voucher-user-limit" className="text-[11px] text-[#4B5563] font-medium block mb-1.5">Lượt / 1 khách</label>
+                  <input id="voucher-user-limit" name="userLimit" type="number" defaultValue={editingVoucher?.userLimit || 1} min="1" className={`${inputCls} tabular-nums font-semibold`} required />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="voucher-active" className="text-xs text-[#4B5563] font-medium block mb-1.5">Trạng thái</label>
+                <select id="voucher-active" name="isActive" defaultValue={editingVoucher ? editingVoucher.isActive : 'true'} className={inputCls}>
+                  <option value="true">Đang bật (Hoạt động)</option>
+                  <option value="false">Tắt (Ngưng dùng)</option>
+                </select>
+              </div>
+              <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
+                <button type="button" onClick={() => setShowVoucherModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer">Hủy</button>
+                <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer">Lưu Voucher</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 6. MODAL LỊCH SỬ GIAO DỊCH KHÁCH HÀNG */}
+      {viewUserHistory && (
+        <div className={modalBackdropCls}>
+          <div className={`${modalShellCls} w-full max-w-2xl max-h-[90vh]`}>
+            <div className={modalHeaderCls}>
+              <div>
+                <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                  <History size={16} className="text-[#0A58CA]" aria-hidden="true" /> Lịch sử khách: {viewUserHistory.name}
                 </h3>
-                <button onClick={() => setShowWheelModal(false)} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors">
-                  <X size={20} />
-                </button>
+                <p className="text-xs text-[#6B7280] tabular-nums mt-0.5">
+                  SĐT: {viewUserHistory.phone} | Email: {viewUserHistory.email}
+                </p>
+              </div>
+              <button type="button" aria-label="Đóng" onClick={() => setViewUserHistory(null)} className={modalCloseBtnCls}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto custom-scrollbar flex-1">
+              {transactionsDb.filter(t => t.user === viewUserHistory.name && !t.isSpinCost && !(t.type === 'spin_win' && t.amount === 0)).length === 0 ? (
+                <div className="text-center text-[#6B7280] py-10 text-sm">Khách hàng chưa có giao dịch bằng tiền nào.</div>
+              ) : (
+                <div className="space-y-3">
+                  {transactionsDb.filter(t => t.user === viewUserHistory.name && !t.isSpinCost && !(t.type === 'spin_win' && t.amount === 0)).map((tx, idx) => (
+                    <div key={idx} className="bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED] flex flex-col gap-2">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 w-full">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#0D1117] text-sm">{tx.action}</p>
+                          <p className="text-[11px] tabular-nums text-[#6B7280] mt-0.5">{tx.date}</p>
+
+                          {tx.accDetails && tx.accDetails.balanceAfter !== undefined && (
+                            <div className="inline-flex items-center gap-1.5 mt-1.5 bg-white border border-[#E2E6ED] px-2.5 py-1 rounded-md">
+                              <span className="text-[11px] text-[#4B5563]">Số dư:</span>
+                              <span className="text-[11px] tabular-nums font-semibold text-[#0D8A5E]">{new Intl.NumberFormat('vi-VN').format(tx.accDetails.balanceAfter)}đ</span>
+                              {tx.accDetails.fundAfter !== undefined && (
+                                <>
+                                  <span className="text-[#CBD5E1]">|</span>
+                                  <span className="text-[11px] text-[#4B5563]">Quỹ:</span>
+                                  <span className="text-[11px] tabular-nums font-semibold text-[#D9820B]">{new Intl.NumberFormat('vi-VN').format(tx.accDetails.fundAfter)}đ</span>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-left sm:text-right shrink-0">
+                          <p className={`tabular-nums font-bold text-sm ${tx.amount > 0 ? 'text-[#C81B3A]' : 'text-[#0D8A5E]'}`}>
+                            {tx.isSpinCost ?
+                              `${tx.amount > 0 ? '-' : '+'}${Math.abs(tx.amount)} Lượt`
+                              :
+                              `${tx.amount > 0 ? '-' : '+'}${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`
+                            }
+                          </p>
+                          <div className="flex items-center justify-start sm:justify-end gap-2 mt-1">
+                            <span className={`text-[11px] font-semibold inline-block px-2 py-0.5 rounded-md border ${
+                              tx.status.includes('Hoàn tác')
+                                ? 'text-[#4B5563] bg-[#EEF1F5] border-[#E2E6ED]'
+                                : tx.status.includes('+') || tx.status === 'Thành công' || tx.status === 'Hoàn thành'
+                                ? 'text-[#0D8A5E] bg-[#EAF8F2] border-[#A7F3D0]'
+                                : tx.status === 'Đang cày'
+                                ? 'text-[#0A58CA] bg-[#EFF6FF] border-[#BFDBFE]'
+                                : tx.status === 'Chờ xử lý'
+                                ? 'text-[#8A4B00] bg-[#FEF6E6] border-[#FDE68A]'
+                                : 'text-[#0A58CA] bg-[#EFF6FF] border-[#BFDBFE]'
+                            }`}>
+                              {tx.status}
+                            </span>
+
+                            {!tx.status.includes('Hoàn tác') && (
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleUndoTransaction(tx, viewUserHistory); }}
+                                className="text-[11px] bg-[#FEF2F2] text-[#C81B3A] hover:bg-[#C81B3A] hover:text-white px-2 py-0.5 rounded-md transition-colors duration-150 flex items-center gap-1 font-semibold border border-[#FECACA] cursor-pointer"
+                                title="Hoàn trả tiền/lượt của GD này"
+                              >
+                                <RefreshCw size={10} aria-hidden="true" /> Hoàn tác
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {tx.type === 'buy_acc' && tx.accDetails && (
+                        <div className="mt-1 pt-2 grid grid-cols-2 gap-2 text-xs bg-white p-2.5 rounded-lg border border-[#E2E6ED]">
+                          <div><span className="text-[#6B7280]">TK Game:</span> <span className="text-[#0D1117] font-semibold">{tx.accDetails.username}</span></div>
+                          <div><span className="text-[#6B7280]">MK Game:</span> <span className="text-[#0D1117] font-semibold">{tx.accDetails.password}</span></div>
+                          <div><span className="text-[#6B7280]">Email:</span> <span className="text-[#0D1117]">{tx.accDetails.email}</span></div>
+                          <div><span className="text-[#6B7280]">SĐT:</span> <span className="text-[#0D1117] tabular-nums">{tx.accDetails.phone}</span></div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. MODAL THÊM / SỬA DỊCH VỤ CÀY THUÊ */}
+      {showBoostingModal && (
+        <div className={modalBackdropCls}>
+          <div className={`${modalShellCls} w-full max-w-md md:max-w-3xl max-h-[90vh]`}>
+            <div className={modalHeaderCls}>
+              <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                <Target size={16} className="text-[#0A58CA]" aria-hidden="true" /> {editingBoosting ? 'Sửa dịch vụ' : 'Thêm dịch vụ Cày Thuê'}
+              </h3>
+              <button type="button" aria-label="Đóng" onClick={() => setShowBoostingModal(false)} className={modalCloseBtnCls}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveBoosting} className="p-5 overflow-y-auto custom-scrollbar flex-1">
+              <div className="md:grid md:grid-cols-2 md:gap-5">
+                {/* === CỘT TRÁI === */}
+                <div className="space-y-4">
+                  <div>
+                    <span className="text-xs text-[#4B5563] font-medium block mb-1.5">Ảnh mô tả dịch vụ (Tùy chọn)</span>
+                    <div className="border border-dashed border-[#CBD5E1] rounded-xl p-4 text-center hover:bg-[#F6F7F9] transition-colors duration-150 relative group bg-white">
+                      <input type="file" aria-label="Tải ảnh mô tả dịch vụ" accept="image/*" multiple onChange={handleBoostingImageUpload} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
+                      {adminBoostingImage && adminBoostingImage.length > 0 ? (
+                        <div className="relative z-20 grid grid-cols-2 md:grid-cols-3 gap-2">
+                          {adminBoostingImage.map((img, idx) => (
+                            <div key={idx} className="relative">
+                              <img src={img} className="mx-auto h-28 object-contain bg-[#0B0D11] rounded-lg w-full border border-[#E2E6ED] p-1" alt="Preview" />
+                              <button type="button" aria-label={`Xóa ảnh ${idx + 1}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setAdminBoostingImage(prev => prev.filter((_, i) => i !== idx)); }} className="absolute top-1 right-1 bg-[#C81B3A] hover:bg-[#A61630] text-white p-1 rounded-full transition-colors duration-150 z-30 cursor-pointer" title="Xóa ảnh này"><X size={12} /></button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[#6B7280] flex flex-col items-center">
+                          <ImageIcon size={24} className="mb-1.5" aria-hidden="true" />
+                          <span className="text-xs font-medium">Bấm hoặc kéo thả nhiều ảnh</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="boost-type" className="text-xs text-[#4B5563] font-medium block mb-1.5">Cày gì?</label>
+                      <select id="boost-type" name="boostType" value={adminBoostType} onChange={(e) => setAdminBoostType(e.target.value)} className={inputCls}>
+                        <option value="rank">Cày Rank</option>
+                        <option value="event">Cày Sự Kiện</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="boost-game" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tên game</label>
+                      <input id="boost-game" name="game" value={adminGame} onChange={(e) => setAdminGame(e.target.value)} placeholder="VD: Liên Quân…" className={inputCls} required />
+                    </div>
+                    <div>
+                      <label htmlFor="boost-avatar" className="text-xs text-[#4B5563] font-medium block mb-1.5">Avatar game</label>
+                      <div className="flex gap-2 items-center">
+                        {adminGameAvatar && <img src={adminGameAvatar} alt="Avatar" className="w-9 h-9 rounded-lg object-cover border border-[#E2E6ED] shrink-0" />}
+                        <input id="boost-avatar" type="file" accept="image/*" onChange={handleGameAvatarUpload} className="w-full h-9 px-2 py-1.5 input-light text-xs" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-3 p-3 bg-[#FEF6E6] border border-[#FDE68A] rounded-xl cursor-pointer transition-colors duration-150 hover:bg-[#FEF3C7]/60">
+                    <input type="checkbox" name="isFeatured" defaultChecked={getGameInfo(editingBoosting?.game).isFeatured || false} className="w-4 h-4 accent-[#D9820B] cursor-pointer" />
+                    <span className="text-xs sm:text-sm font-semibold text-[#8A4B00]">Dịch vụ nổi bật (Ưu tiên hiển thị trang chủ)</span>
+                  </label>
+
+                  {adminBoostType === 'event' && (
+                    <div>
+                      <label htmlFor="boost-event-name" className="text-xs text-[#C81B3A] font-semibold block mb-1.5">Sự kiện gì?</label>
+                      <input id="boost-event-name" name="eventName" defaultValue={editingBoosting?.type === 'event' ? editingBoosting.title : ''} placeholder="VD: Cày Sổ Sứ Mệnh, Sự kiện Tết…" className={inputCls} required />
+                    </div>
+                  )}
+
+                  {adminBoostType === 'event' && (
+                    <>
+                      <label className="flex items-center gap-3 p-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl cursor-pointer transition-colors duration-150 hover:bg-[#DBEAFE]/60">
+                        <input
+                          type="checkbox"
+                          checked={isEventMultiPackage}
+                          onChange={(e) => setIsEventMultiPackage(e.target.checked)}
+                          className="w-4 h-4 accent-[#0A58CA] cursor-pointer"
+                        />
+                        <div className="flex flex-col">
+                          <span className="text-xs sm:text-sm font-semibold text-[#0A58CA]">Bật chia nhiều gói nhỏ</span>
+                          <span className="text-[11px] text-[#4B5563]">Tích vào nếu muốn khách chọn mốc (VD: Mốc 1, Mốc 2…)</span>
+                        </div>
+                      </label>
+                      {!isEventMultiPackage && (
+                        <div className="flex flex-col gap-2 p-3 bg-[#EAF8F2] border border-[#A7F3D0] rounded-xl">
+                          <label className="flex items-center gap-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              name="allowQuantity"
+                              defaultChecked={editingBoosting?.allow_quantity || false}
+                              className="w-4 h-4 accent-[#0D8A5E] cursor-pointer"
+                            />
+                            <div className="flex flex-col">
+                              <span className="text-xs sm:text-sm font-semibold text-[#0D8A5E]">Cho phép khách điền số lượng</span>
+                              <span className="text-[11px] text-[#4B5563]">Tự động nhân giá với số lượng khách điền</span>
+                            </div>
+                          </label>
+                          <div className="flex items-center justify-between gap-2 border-t border-[#A7F3D0] pt-2">
+                            <label htmlFor="boost-max-qty" className="text-[11px] font-medium text-[#4B5563]">Giới hạn 1 lần mua:</label>
+                            <input id="boost-max-qty" type="number" name="maxQuantityPerOrder" min="0" defaultValue={getGameInfo(editingBoosting?.game).maxQuantityPerOrder || 0} placeholder="0 = Vô hạn" className="w-24 h-8 px-2 input-light text-xs tabular-nums font-semibold text-center" />
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {adminBoostType === 'rank' ? (
+                    <>
+                      <div>
+                        <label htmlFor="boost-title" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tiêu đề gói</label>
+                        <input id="boost-title" name="title" defaultValue={editingBoosting?.title} className={inputCls} required />
+                      </div>
+                      <div>
+                        <label htmlFor="boost-desc" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mô tả chi tiết</label>
+                        <textarea id="boost-desc" name="desc" defaultValue={editingBoosting?.desc} rows="3" className={textareaCls} required></textarea>
+                      </div>
+                      <div>
+                        <label htmlFor="boost-price-unit" className="text-xs text-[#4B5563] font-medium block mb-1.5">Đơn vị hiển thị sau giá <span className="text-[#6B7280]">(VD: điểm, bậc, gói…)</span></label>
+                        <input id="boost-price-unit" name="priceUnit" value={adminBoostingPriceUnit} onChange={e => setAdminBoostingPriceUnit(e.target.value)} placeholder="Để trống nếu không cần" className={inputCls} />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <label htmlFor="boost-amount" className="text-xs text-[#4B5563] font-medium block mb-1.5">Số lượng / Mô tả chi tiết</label>
+                        <textarea id="boost-amount" name="amount" defaultValue={editingBoosting?.type === 'event' ? editingBoosting.desc : ''} rows="3" className={textareaCls} required></textarea>
+                      </div>
+                      <div>
+                        <label htmlFor="boost-event-unit" className="text-xs text-[#4B5563] font-medium block mb-1.5">Đơn vị hiển thị sau giá <span className="text-[#6B7280]">(VD: điểm, bậc, gói…)</span></label>
+                        <input id="boost-event-unit" name="priceUnit" value={adminBoostingPriceUnit} onChange={e => setAdminBoostingPriceUnit(e.target.value)} placeholder="Để trống nếu không cần" className={inputCls} />
+                      </div>
+                      <label className="flex items-center gap-3 p-3 bg-[#FEF2F2] border border-[#FECACA] rounded-xl cursor-pointer">
+                        <input type="checkbox" name="requireLogin" defaultChecked={editingBoosting?.type === 'event' ? editingBoosting.require_login : false} className="w-4 h-4 accent-[#C81B3A] cursor-pointer" />
+                        <span className="text-xs sm:text-sm font-semibold text-[#C81B3A]">Yêu cầu cung cấp TK/MK?</span>
+                      </label>
+                    </>
+                  )}
+                </div>
+
+                {/* === CỘT PHẢI: Chỉ chứa Bảng giá mốc === */}
+                <div className="space-y-4 mt-4 md:mt-0">
+                  {(adminBoostType === 'rank' || (adminBoostType === 'event' && isEventMultiPackage)) ? (
+                    <div className="space-y-4">
+                      <div className="bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED]">
+                        <label htmlFor="boost-disc-pct" className="text-xs text-[#C81B3A] font-semibold block mb-1.5">Giảm giá chung (%) (Tùy chọn)</label>
+                        <input id="boost-disc-pct" name="discountPercent" type="number" min="0" max="100" defaultValue={editingBoosting?.discountPercent || ''} placeholder="VD: 10 (Trừ 10% khi thanh toán)" className={`${inputCls} text-[#C81B3A] tabular-nums font-semibold`} />
+                      </div>
+                      <div className="bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED]">
+                        <div className="flex justify-between items-center mb-2.5">
+                          <label htmlFor="boost-crossfire-text" className="text-xs text-[#0A58CA] font-semibold flex items-center gap-1.5">
+                            <Target size={14} aria-hidden="true" /> Cấu hình mốc điểm (Cộng dồn)
+                          </label>
+                        </div>
+                        <div className="space-y-2">
+                          <p className="text-xs text-[#4B5563]">Nhập theo định dạng: <span className="font-semibold text-[#0D1117]">Tên Rank | Điểm mốc | Giá</span> (Mỗi rank 1 dòng)</p>
+                          <p className="text-[11px] text-[#6B7280]">Cột giá hỗ trợ: <span className="text-[#8A4B00] font-medium">300k/200 điểm</span>, <span className="text-[#8A4B00] font-medium">25k/100</span>, hoặc số thuần <span className="text-[#8A4B00] font-medium">1500</span></p>
+                          <textarea
+                            id="boost-crossfire-text"
+                            value={crossfireText}
+                            onChange={(e) => setCrossfireText(e.target.value)}
+                            placeholder={`Ví dụ:\nVàng | 1800 | 25k/100 điểm\nBạch Kim | 2100 | 30k/100 điểm\nHuyền Thoại | 3300 | 300k/200 điểm\nThần Thoại | 3500 | 450k/200 điểm\nTruyền Kỳ | 3700 | 0`}
+                            className={`${textareaCls} h-[250px] text-[#0D1117] tabular-nums text-xs sm:text-sm`}
+                            required
+                          ></textarea>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3.5 bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED]">
+                      <div>
+                        <label htmlFor="boost-base-price" className="text-xs text-[#0D8A5E] font-semibold block mb-1.5">Giá tiền gốc (VNĐ)</label>
+                        <input id="boost-base-price" name="basePrice" type="number" defaultValue={editingBoosting ? (editingBoosting.oldPrice || editingBoosting.price) : ''} className={`${inputCls} text-[#0D8A5E] tabular-nums font-semibold`} required />
+                      </div>
+                      <div>
+                        <label htmlFor="boost-disc-price" className="text-xs text-[#C81B3A] font-semibold block mb-1.5">Giá đã giảm (Tùy chọn)</label>
+                        <input id="boost-disc-price" name="discountedPrice" type="number" defaultValue={editingBoosting?.oldPrice ? editingBoosting.price : ''} className={`${inputCls} text-[#C81B3A] tabular-nums font-semibold`} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex gap-3 pt-4 mt-5 border-t border-[#E2E6ED]">
+                <button type="button" onClick={() => setShowBoostingModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-sm cursor-pointer">Hủy bỏ</button>
+                <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-sm cursor-pointer">Lưu dịch vụ</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 8. MODAL THÊM / SỬA PHẦN THƯỞNG VÒNG QUAY */}
+      {showWheelModal && (
+        <div className={modalBackdropCls}>
+          <div className={`${modalShellCls} w-full max-w-lg max-h-[90vh]`}>
+            <div className={modalHeaderCls}>
+              <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                <Gift size={16} className="text-[#D9820B]" aria-hidden="true" /> {editingWheel ? 'Sửa phần thưởng' : 'Thêm phần thưởng'}
+              </h3>
+              <button type="button" aria-label="Đóng" onClick={() => setShowWheelModal(false)} className={modalCloseBtnCls}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <form key={editingWheel ? editingWheel.id : 'new_' + adminWheelType} onSubmit={handleSaveWheel} className="p-5 space-y-4 overflow-y-auto custom-scrollbar flex-1">
+              <div className="flex items-center justify-between bg-[#F6F7F9] px-3.5 py-2.5 rounded-xl border border-[#E2E6ED] text-xs">
+                <span className="text-[#4B5563] font-medium">Đang cấu hình:</span>
+                <span className={`font-semibold px-2.5 py-0.5 rounded-md border ${
+                  adminWheelType === 'money'
+                    ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]'
+                    : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                }`}>
+                  {adminWheelType === 'money' ? 'Vòng quay tiền' : 'Vòng quay lượt (Quà In-Game)'}
+                </span>
               </div>
 
-              <form key={editingWheel ? editingWheel.id : 'new_' + adminWheelType} onSubmit={handleSaveWheel} className="space-y-4">
-                {/* Badge hiển thị loại vòng quay đang chỉnh */}
-                <div className="flex items-center justify-between bg-slate-800/60 px-3 py-2 rounded-xl border border-slate-700 text-xs">
-                  <span className="text-slate-400 font-medium">Đang cấu hình:</span>
-                  <span className={`font-black px-2.5 py-1 rounded-lg ${adminWheelType === 'money' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}`}>
-                    {adminWheelType === 'money' ? '💰 VÒNG QUAY TIỀN' : '🎮 VÒNG QUAY LƯỢT (QUÀ IN-GAME)'}
+              {/* 1. LOẠI PHẦN THƯỞNG */}
+              <div>
+                <label htmlFor="wheel-item-type" className="text-xs text-[#4B5563] font-medium flex items-center gap-1.5 mb-1.5">
+                  <span>Loại phần thưởng trao thưởng</span>
+                  <span className="text-[#C81B3A]">*</span>
+                </label>
+                <select
+                  id="wheel-item-type"
+                  name="type"
+                  value={adminWheelRewardType}
+                  onChange={(e) => {
+                    const newType = e.target.value;
+                    setAdminWheelRewardType(newType);
+                    const preset = IN_GAME_REWARD_CATALOG[newType];
+                    const form = e.target.form;
+                    if (preset) {
+                      setAdminWheelImage(preset.image);
+                      if (form && !editingWheel) {
+                        if (form.name) form.name.value = preset.name;
+                        if (form.value) form.value.value = preset.defaultValue;
+                        if (form.rate) form.rate.value = preset.defaultRate;
+                        if (form.color) form.color.value = preset.defaultColor;
+                      }
+                    } else if (newType === 'spin') {
+                      setAdminWheelImage('/game-assets/spin_ticket.png');
+                      if (form && !editingWheel) {
+                        if (form.name) form.name.value = '+1 Lượt Quay';
+                        if (form.value) form.value.value = 1;
+                        if (form.rate) form.rate.value = '10%';
+                        if (form.color) form.color.value = '#ec4899';
+                      }
+                    } else if (newType === 'money') {
+                      setAdminWheelImage(null);
+                      if (form && !editingWheel) {
+                        if (form.name) form.name.value = '+50.000 VNĐ';
+                        if (form.value) form.value.value = 50000;
+                        if (form.rate) form.rate.value = '10%';
+                        if (form.color) form.color.value = '#10b981';
+                      }
+                    } else if (newType === 'fund') {
+                      setAdminWheelImage(null);
+                      if (form && !editingWheel) {
+                        if (form.name) form.name.value = '+20.000đ Quỹ Thuê';
+                        if (form.value) form.value.value = 20000;
+                        if (form.rate) form.rate.value = '10%';
+                        if (form.color) form.color.value = '#06b6d4';
+                      }
+                    } else if (newType === 'none') {
+                      setAdminWheelImage(null);
+                      if (form && !editingWheel) {
+                        if (form.name) form.name.value = 'Chúc may mắn lần sau';
+                        if (form.value) form.value.value = 0;
+                        if (form.rate) form.rate.value = '34.5%';
+                        if (form.color) form.color.value = '#4B5563';
+                      }
+                    }
+                  }}
+                  className={inputCls}
+                >
+                  <optgroup label="Vật phẩm trong game (Mộng Thiên Huyễn)">
+                    <option value="game_attacks">Lượt Đánh Boss (In-Game)</option>
+                    <option value="game_essence_stone">Đá Tinh Hoa (Nâng Cấp Kỹ Năng Nhẫn)</option>
+                    <option value="game_ring_crystal">Viên Tinh Thể (Nâng Sao Nhẫn Thần Binh)</option>
+                    <option value="game_boss_chests">Hòm Boss Thường (In-Game)</option>
+                    <option value="game_royal_chests">Hòm Hoàng Kim (In-Game)</option>
+                    <option value="game_coins">Xu Nâng Cấp Boss (In-Game)</option>
+                    <option value="game_shoes_legendary">Giày Thần Tốc (Huyền Thoại - Bảo Hiểm {(Number(wheelConfig?.pityTarget) || 120) + 1})</option>
+                  </optgroup>
+                  <optgroup label="Tài khoản Web">
+                    <option value="spin">Lượt / Vé Quay Web</option>
+                    <option value="money">Tiền VNĐ (Cộng Ví Chính)</option>
+                    <option value="fund">Cộng Tiền Quỹ Thuê Acc</option>
+                    <option value="none">Trượt (Chúc may mắn lần sau)</option>
+                    <option value="other">Vật Phẩm Khác</option>
+                  </optgroup>
+                </select>
+                <p className="text-[11px] text-[#6B7280] mt-1.5">
+                  {adminWheelRewardType === 'game_attacks' && 'Tự động cộng số lượt đánh Boss vào nhân vật game (vĩnh viễn).'}
+                  {adminWheelRewardType === 'game_essence_stone' && 'Đá Tinh Hoa tự động cộng vào túi đồ nhân vật game để nâng cấp Level Kỹ Năng Nhẫn Thần Binh.'}
+                  {adminWheelRewardType === 'game_ring_crystal' && 'Viên Tinh Thể tự động cộng vào túi đồ nhân vật game để cường hóa, tăng sao và đột phá Nhẫn Thần Binh.'}
+                  {adminWheelRewardType === 'game_boss_chests' && 'Tự động gửi Hòm Boss thường vào túi đồ nhân vật game.'}
+                  {adminWheelRewardType === 'game_royal_chests' && 'Tự động gửi Hòm Hoàng Kim cao cấp vào túi đồ nhân vật game.'}
+                  {adminWheelRewardType === 'game_coins' && 'Tự động cộng Xu Nâng Cấp Boss vào nhân vật game.'}
+                  {adminWheelRewardType === 'game_shoes_legendary' && `Trang bị Huyền Thoại (+300 Tốc độ). Áp dụng cơ chế Bảo hiểm ${(Number(wheelConfig?.pityTarget) || 120) + 1} lần quay.`}
+                  {adminWheelRewardType === 'spin' && 'Tự động cộng thêm lượt quay Vòng Quay cho tài khoản web.'}
+                  {adminWheelRewardType === 'money' && 'Tự động cộng tiền VNĐ vào số dư ví chính trên web.'}
+                  {adminWheelRewardType === 'fund' && 'Tự động cộng tiền vào Quỹ Thuê Acc trên web.'}
+                  {adminWheelRewardType === 'none' && 'Ô trượt: Người chơi không nhận được phần thưởng khi quay vào ô này.'}
+                  {adminWheelRewardType === 'other' && 'Phần thưởng tùy biến khác do Admin tự đặt.'}
+                </p>
+              </div>
+
+              {/* 2. TÊN PHẦN THƯỞNG */}
+              <div>
+                <label htmlFor="wheel-item-name" className="text-xs text-[#4B5563] font-medium flex items-center justify-between mb-1.5">
+                  <span>Tên quà (Hiển thị trên Vòng Quay)</span>
+                  <span className="text-[#6B7280] font-normal text-[11px]">Công khai cho khách</span>
+                </label>
+                <input
+                  id="wheel-item-name"
+                  name="name"
+                  defaultValue={editingWheel?.name || (
+                    adminWheelRewardType === 'game_attacks' ? '+50.000 Lượt Đánh Boss' :
+                    adminWheelRewardType === 'game_essence_stone' ? '+5 Đá Tinh Hoa' :
+                    adminWheelRewardType === 'game_ring_crystal' ? '+10 Viên Tinh Thể' :
+                    adminWheelRewardType === 'game_boss_chests' ? '+3 Hòm Boss' :
+                    adminWheelRewardType === 'game_royal_chests' ? '+1 Hòm Hoàng Kim' :
+                    adminWheelRewardType === 'game_coins' ? '+20 Xu Nâng Cấp' :
+                    adminWheelRewardType === 'game_shoes_legendary' ? 'Giày Thần Tốc (Huyền Thoại)' :
+                    adminWheelRewardType === 'spin' ? '+1 Lượt Quay' :
+                    adminWheelRewardType === 'money' ? '+50.000 VNĐ' :
+                    adminWheelRewardType === 'fund' ? '+20.000đ Quỹ Thuê' :
+                    adminWheelRewardType === 'none' ? 'Chúc may mắn lần sau' : 'Vật Phẩm May Mắn'
+                  )}
+                  placeholder="VD: +5 Đá Tinh Hoa, +10 Viên Tinh Thể…"
+                  className={inputCls}
+                  required
+                />
+              </div>
+
+              {/* 3. SỐ LƯỢNG QUÀ NHẬN VÀ TỈ LỆ TRÚNG */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="wheel-item-value" className="text-xs text-[#0D8A5E] font-semibold flex items-center gap-1 mb-1.5">
+                    <span>
+                      {adminWheelRewardType === 'game_attacks' ? 'Số lượng lượt đánh tặng' :
+                       adminWheelRewardType === 'game_essence_stone' ? 'Số lượng Đá Tinh Hoa tặng' :
+                       adminWheelRewardType === 'game_ring_crystal' ? 'Số lượng Tinh Thể tặng' :
+                       adminWheelRewardType === 'game_boss_chests' ? 'Số lượng Hòm Boss tặng' :
+                       adminWheelRewardType === 'game_royal_chests' ? 'Số lượng Hòm HK tặng' :
+                       adminWheelRewardType === 'game_coins' ? 'Số lượng Xu Nâng Cấp tặng' :
+                       adminWheelRewardType === 'game_shoes_legendary' ? 'Số lượng Giày tặng' :
+                       adminWheelRewardType === 'money' ? 'Số tiền VNĐ cộng ví' :
+                       adminWheelRewardType === 'spin' ? 'Số vé / lượt quay tặng' :
+                       adminWheelRewardType === 'fund' ? 'Số tiền quỹ cộng' :
+                       adminWheelRewardType === 'none' ? 'Số lượng (Trượt = 0)' : 'Số lượng quà nhận'}
+                    </span>
+                    <span className="text-[#C81B3A]">*</span>
+                  </label>
+                  <input
+                    id="wheel-item-value"
+                    name="value"
+                    type="number"
+                    defaultValue={editingWheel?.value ?? (
+                      adminWheelRewardType === 'game_attacks' ? 50000 :
+                      adminWheelRewardType === 'game_essence_stone' ? 5 :
+                      adminWheelRewardType === 'game_ring_crystal' ? 10 :
+                      adminWheelRewardType === 'game_boss_chests' ? 3 :
+                      adminWheelRewardType === 'game_royal_chests' ? 1 :
+                      adminWheelRewardType === 'game_coins' ? 20 :
+                      adminWheelRewardType === 'game_shoes_legendary' ? 1 :
+                      adminWheelRewardType === 'spin' ? 1 :
+                      adminWheelRewardType === 'money' ? 50000 :
+                      adminWheelRewardType === 'fund' ? 20000 : 0
+                    )}
+                    disabled={adminWheelRewardType === 'none'}
+                    placeholder="VD: 5, 3, 20…"
+                    className={`${inputCls} tabular-nums font-semibold disabled:opacity-50 disabled:cursor-not-allowed`}
+                    required
+                  />
+                  <span className="text-[11px] text-[#6B7280] mt-1 block">
+                    {adminWheelRewardType === 'game_attacks' ? 'Người chơi trúng sẽ nhận đúng số lượt này.' :
+                     adminWheelRewardType === 'game_essence_stone' ? 'Số lượng Đá Tinh Hoa gửi thẳng vào túi đồ game.' :
+                     adminWheelRewardType === 'game_ring_crystal' ? 'Số lượng Tinh Thể gửi thẳng vào túi đồ game.' :
+                     adminWheelRewardType === 'game_boss_chests' || adminWheelRewardType === 'game_royal_chests' ? 'Số lượng rương gửi thẳng vào túi đồ.' :
+                     adminWheelRewardType === 'game_coins' ? 'Số xu cộng vào tài khoản game.' :
+                     adminWheelRewardType === 'game_shoes_legendary' ? 'Mặc định 1 đôi Giày Huyền Thoại.' :
+                     adminWheelRewardType === 'money' ? 'Số tiền cộng vào tài khoản (đ).' :
+                     adminWheelRewardType === 'spin' ? 'Số lượt quay cộng thêm.' : 'Số lượng trao thưởng mỗi lần trúng.'}
                   </span>
                 </div>
 
-                {/* 1. LOẠI PHẦN THƯỞNG (Đặt lên đầu để admin chọn đúng loại trước) */}
                 <div>
-                  <label className="text-xs text-slate-300 font-bold flex items-center gap-1.5 mb-1.5">
-                    <span>Loại phần thưởng trao thưởng</span>
-                    <span className="text-rose-400">*</span>
-                  </label>
-                  <select
-                    name="type"
-                    value={adminWheelRewardType}
-                    onChange={(e) => {
-                      const newType = e.target.value;
-                      setAdminWheelRewardType(newType);
-                      const preset = IN_GAME_REWARD_CATALOG[newType];
-                      const form = e.target.form;
-                      if (preset) {
-                        setAdminWheelImage(preset.image);
-                        if (form && !editingWheel) {
-                          if (form.name) form.name.value = preset.name;
-                          if (form.value) form.value.value = preset.defaultValue;
-                          if (form.rate) form.rate.value = preset.defaultRate;
-                          if (form.color) form.color.value = preset.defaultColor;
-                        }
-                      } else if (newType === 'spin') {
-                        setAdminWheelImage('/game-assets/spin_ticket.png');
-                        if (form && !editingWheel) {
-                          if (form.name) form.name.value = '+1 Lượt Quay';
-                          if (form.value) form.value.value = 1;
-                          if (form.rate) form.rate.value = '10%';
-                          if (form.color) form.color.value = '#ec4899';
-                        }
-                      } else if (newType === 'money') {
-                        setAdminWheelImage(null);
-                        if (form && !editingWheel) {
-                          if (form.name) form.name.value = '+50.000 VNĐ';
-                          if (form.value) form.value.value = 50000;
-                          if (form.rate) form.rate.value = '10%';
-                          if (form.color) form.color.value = '#10b981';
-                        }
-                      } else if (newType === 'fund') {
-                        setAdminWheelImage(null);
-                        if (form && !editingWheel) {
-                          if (form.name) form.name.value = '+20.000đ Quỹ Thuê';
-                          if (form.value) form.value.value = 20000;
-                          if (form.rate) form.rate.value = '10%';
-                          if (form.color) form.color.value = '#06b6d4';
-                        }
-                      } else if (newType === 'none') {
-                        setAdminWheelImage(null);
-                        if (form && !editingWheel) {
-                          if (form.name) form.name.value = 'Chúc may mắn lần sau';
-                          if (form.value) form.value.value = 0;
-                          if (form.rate) form.rate.value = '34.5%';
-                          if (form.color) form.color.value = '#475569';
-                        }
-                      }
-                    }}
-                    className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-xl text-white text-sm font-medium outline-none focus:border-blue-500 transition-colors"
-                  >
-                    <optgroup label="🎮 VẬT PHẨM TRONG GAME (MỘNG THIÊN HUYỄN)">
-                      <option value="game_attacks">⚔️ Lượt Đánh Boss (In-Game)</option>
-                      <option value="game_essence_stone">💎 Đá Tinh Hoa (Nâng Cấp Kỹ Năng Nhẫn)</option>
-                      <option value="game_ring_crystal">🔮 Viên Tinh Thể (Nâng Sao Nhẫn Thần Binh)</option>
-                      <option value="game_boss_chests">📦 Hòm Boss Thường (In-Game)</option>
-                      <option value="game_royal_chests">👑 Hòm Hoàng Kim (In-Game)</option>
-                      <option value="game_coins">🪙 Xu Nâng Cấp Boss (In-Game)</option>
-                      <option value="game_shoes_legendary">👟 Giày Thần Tốc (Huyền Thoại - Bảo Hiểm {(Number(wheelConfig?.pityTarget) || 120) + 1})</option>
-                    </optgroup>
-                    <optgroup label="🌐 TÀI KHOẢN WEB">
-                      <option value="spin">🎟️ Lượt / Vé Quay Web</option>
-                      <option value="money">💵 Tiền VNĐ (Cộng Ví Chính)</option>
-                      <option value="fund">🏦 Cộng Tiền Quỹ Thuê Acc</option>
-                      <option value="none">❌ Trượt (Chúc may mắn lần sau)</option>
-                      <option value="other">🎁 Vật Phẩm Khác</option>
-                    </optgroup>
-                  </select>
-                  <p className="text-[11px] text-slate-400 mt-1.5 italic">
-                    {adminWheelRewardType === 'game_attacks' && '⚔️ Tự động cộng số lượt đánh Boss vào nhân vật game (vĩnh viễn).'}
-                    {adminWheelRewardType === 'game_essence_stone' && '💎 Đá Tinh Hoa tự động cộng vào túi đồ nhân vật game để nâng cấp Level Kỹ Năng Nhẫn Thần Binh.'}
-                    {adminWheelRewardType === 'game_ring_crystal' && '🔮 Viên Tinh Thể tự động cộng vào túi đồ nhân vật game để cường hóa, tăng sao và đột phá Nhẫn Thần Binh.'}
-                    {adminWheelRewardType === 'game_boss_chests' && '📦 Tự động gửi Hòm Boss thường vào túi đồ nhân vật game.'}
-                    {adminWheelRewardType === 'game_royal_chests' && '👑 Tự động gửi Hòm Hoàng Kim cao cấp vào túi đồ nhân vật game.'}
-                    {adminWheelRewardType === 'game_coins' && '🪙 Tự động cộng Xu Nâng Cấp Boss vào nhân vật game.'}
-                    {adminWheelRewardType === 'game_shoes_legendary' && `👟 Trang bị Huyền Thoại (+300 Tốc độ). Áp dụng cơ chế Bảo hiểm ${(Number(wheelConfig?.pityTarget) || 120) + 1} lần quay.`}
-                    {adminWheelRewardType === 'spin' && '🎟️ Tự động cộng thêm lượt quay Vòng Quay cho tài khoản web.'}
-                    {adminWheelRewardType === 'money' && '💵 Tự động cộng tiền VNĐ vào số dư ví chính trên web.'}
-                    {adminWheelRewardType === 'fund' && '🏦 Tự động cộng tiền vào Quỹ Thuê Acc trên web.'}
-                    {adminWheelRewardType === 'none' && '❌ Ô trượt: Người chơi không nhận được phần thưởng khi quay vào ô này.'}
-                    {adminWheelRewardType === 'other' && '🎁 Phần thưởng tùy biến khác do Admin tự đặt.'}
-                  </p>
-                </div>
-
-                {/* 2. TÊN PHẦN THƯỞNG */}
-                <div>
-                  <label className="text-xs text-slate-300 font-bold flex items-center justify-between mb-1.5">
-                    <span>Tên Quà (Hiển thị trên Vòng Quay)</span>
-                    <span className="text-slate-500 font-normal text-[11px]">Hiển thị công khai cho khách</span>
+                  <label htmlFor="wheel-item-rate" className="text-xs text-[#0A58CA] font-semibold flex items-center justify-between mb-1.5">
+                    <span>Tỉ lệ trúng vòng quay</span>
+                    <span className="text-[#C81B3A]">*</span>
                   </label>
                   <input
-                    name="name"
-                    defaultValue={editingWheel?.name || (
-                      adminWheelRewardType === 'game_attacks' ? '+50.000 Lượt Đánh Boss' :
-                      adminWheelRewardType === 'game_essence_stone' ? '+5 Đá Tinh Hoa' :
-                      adminWheelRewardType === 'game_ring_crystal' ? '+10 Viên Tinh Thể' :
-                      adminWheelRewardType === 'game_boss_chests' ? '+3 Hòm Boss' :
-                      adminWheelRewardType === 'game_royal_chests' ? '+1 Hòm Hoàng Kim' :
-                      adminWheelRewardType === 'game_coins' ? '+20 Xu Nâng Cấp' :
-                      adminWheelRewardType === 'game_shoes_legendary' ? 'Giày Thần Tốc (Huyền Thoại)' :
-                      adminWheelRewardType === 'spin' ? '+1 Lượt Quay' :
-                      adminWheelRewardType === 'money' ? '+50.000 VNĐ' :
-                      adminWheelRewardType === 'fund' ? '+20.000đ Quỹ Thuê' :
-                      adminWheelRewardType === 'none' ? 'Chúc may mắn lần sau' : 'Vật Phẩm May Mắn'
+                    id="wheel-item-rate"
+                    name="rate"
+                    defaultValue={editingWheel?.rate || (
+                      adminWheelRewardType === 'game_shoes_legendary' ? '0.5%' :
+                      adminWheelRewardType === 'game_essence_stone' ? '10%' :
+                      adminWheelRewardType === 'game_ring_crystal' ? '10%' :
+                      adminWheelRewardType === 'game_attacks' ? '15%' :
+                      adminWheelRewardType === 'game_boss_chests' ? '20%' :
+                      adminWheelRewardType === 'game_royal_chests' ? '5%' :
+                      adminWheelRewardType === 'game_coins' ? '5%' :
+                      adminWheelRewardType === 'none' ? '34.5%' : '10%'
                     )}
-                    placeholder="VD: +5 Đá Tinh Hoa, +10 Viên Tinh Thể..."
-                    className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-xl text-white text-sm outline-none focus:border-blue-500 transition-colors font-medium"
+                    placeholder="VD: 20% hoặc 5%"
+                    className={`${inputCls} tabular-nums font-semibold`}
                     required
                   />
+                  <span className="text-[11px] text-[#6B7280] mt-1 block">Tỉ lệ xuất hiện khi quay (VD: 20%, 5%, 0.5%).</span>
                 </div>
+              </div>
 
-                {/* 3. SỐ LƯỢNG QUÀ NHẬN VÀ TỈ LỆ TRÚNG */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs text-emerald-400 font-bold flex items-center gap-1 mb-1.5">
-                      <span>
-                        {adminWheelRewardType === 'game_attacks' ? 'Số lượng lượt đánh tặng' :
-                         adminWheelRewardType === 'game_essence_stone' ? 'Số lượng Đá Tinh Hoa tặng' :
-                         adminWheelRewardType === 'game_ring_crystal' ? 'Số lượng Tinh Thể tặng' :
-                         adminWheelRewardType === 'game_boss_chests' ? 'Số lượng Hòm Boss tặng' :
-                         adminWheelRewardType === 'game_royal_chests' ? 'Số lượng Hòm HK tặng' :
-                         adminWheelRewardType === 'game_coins' ? 'Số lượng Xu Nâng Cấp tặng' :
-                         adminWheelRewardType === 'game_shoes_legendary' ? 'Số lượng Giày tặng' :
-                         adminWheelRewardType === 'money' ? 'Số tiền VNĐ cộng ví' :
-                         adminWheelRewardType === 'spin' ? 'Số vé / lượt quay tặng' :
-                         adminWheelRewardType === 'fund' ? 'Số tiền quỹ cộng' :
-                         adminWheelRewardType === 'none' ? 'Số lượng (Trượt = 0)' : 'Số lượng quà nhận'}
-                      </span>
-                      <span className="text-rose-400">*</span>
-                    </label>
-                    <input
-                      name="value"
-                      type="number"
-                      defaultValue={editingWheel?.value ?? (
-                        adminWheelRewardType === 'game_attacks' ? 50000 :
-                        adminWheelRewardType === 'game_essence_stone' ? 5 :
-                        adminWheelRewardType === 'game_ring_crystal' ? 10 :
-                        adminWheelRewardType === 'game_boss_chests' ? 3 :
-                        adminWheelRewardType === 'game_royal_chests' ? 1 :
-                        adminWheelRewardType === 'game_coins' ? 20 :
-                        adminWheelRewardType === 'game_shoes_legendary' ? 1 :
-                        adminWheelRewardType === 'spin' ? 1 :
-                        adminWheelRewardType === 'money' ? 50000 :
-                        adminWheelRewardType === 'fund' ? 20000 : 0
-                      )}
-                      disabled={adminWheelRewardType === 'none'}
-                      placeholder="VD: 5, 3, 20..."
-                      className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-xl text-white text-sm outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed font-bold"
-                      required
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      {adminWheelRewardType === 'game_attacks' ? 'Người chơi trúng sẽ nhận đúng số lượt này.' :
-                       adminWheelRewardType === 'game_essence_stone' ? 'Số lượng Đá Tinh Hoa gửi thẳng vào túi đồ game.' :
-                       adminWheelRewardType === 'game_ring_crystal' ? 'Số lượng Tinh Thể gửi thẳng vào túi đồ game.' :
-                       adminWheelRewardType === 'game_boss_chests' || adminWheelRewardType === 'game_royal_chests' ? 'Số lượng rương gửi thẳng vào túi đồ.' :
-                       adminWheelRewardType === 'game_coins' ? 'Số xu cộng vào tài khoản game.' :
-                       adminWheelRewardType === 'game_shoes_legendary' ? 'Mặc định 1 đôi Giày Huyền Thoại.' :
-                       adminWheelRewardType === 'money' ? 'Số tiền cộng vào tài khoản (đ).' :
-                       adminWheelRewardType === 'spin' ? 'Số lượt quay cộng thêm.' : 'Số lượng trao thưởng mỗi lần trúng.'}
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="text-xs text-blue-400 font-bold flex items-center justify-between mb-1.5">
-                      <span>Tỉ Lệ Trúng Vòng Quay</span>
-                      <span className="text-rose-400">*</span>
-                    </label>
-                    <input
-                      name="rate"
-                      defaultValue={editingWheel?.rate || (
-                        adminWheelRewardType === 'game_shoes_legendary' ? '0.5%' :
-                        adminWheelRewardType === 'game_essence_stone' ? '10%' :
-                        adminWheelRewardType === 'game_ring_crystal' ? '10%' :
-                        adminWheelRewardType === 'game_attacks' ? '15%' :
-                        adminWheelRewardType === 'game_boss_chests' ? '20%' :
-                        adminWheelRewardType === 'game_royal_chests' ? '5%' :
-                        adminWheelRewardType === 'game_coins' ? '5%' :
-                        adminWheelRewardType === 'none' ? '34.5%' : '10%'
-                      )}
-                      placeholder="VD: 20% hoặc 5%"
-                      className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-xl text-white text-sm outline-none focus:border-blue-500 font-bold"
-                      required
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">Tỉ lệ xuất hiện khi quay (VD: 20%, 5%, 0.5%).</span>
-                  </div>
-                </div>
-
-                {/* 4. KHO QUÀ VÀ MÀU SẮC Ô QUÀ */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs text-slate-300 font-bold block mb-1.5">
-                      Kho quà còn lại (0 = Ẩn/Hết)
-                    </label>
-                    <input
-                      name="quantity"
-                      type="number"
-                      defaultValue={editingWheel?.quantity ?? 999}
-                      placeholder="VD: 999"
-                      className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-xl text-white text-sm outline-none focus:border-blue-500 font-medium"
-                      required
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">Nhập 999 để không giới hạn; nhập 0 sẽ tạm ẩn.</span>
-                  </div>
-
-                  <div>
-                    <label className="text-xs text-slate-300 font-bold flex items-center gap-1 mb-1.5">
-                      <Flame size={14} className="text-amber-400" /> Màu sắc ô trên vòng quay
-                    </label>
-                    <div className="flex items-center gap-2.5 p-1.5 bg-[#0B1120] border border-slate-700 rounded-xl h-[46px]">
-                      <input
-                        name="color"
-                        type="color"
-                        defaultValue={editingWheel?.color || (
-                          adminWheelRewardType === 'game_shoes_legendary' ? '#f59e0b' :
-                          adminWheelRewardType === 'game_essence_stone' ? '#a855f7' :
-                          adminWheelRewardType === 'game_ring_crystal' ? '#ec4899' :
-                          adminWheelRewardType === 'game_attacks' ? '#3b82f6' :
-                          adminWheelRewardType === 'game_boss_chests' ? '#10b981' :
-                          adminWheelRewardType === 'game_royal_chests' ? '#8b5cf6' :
-                          adminWheelRewardType === 'game_coins' ? '#eab308' :
-                          adminWheelRewardType === 'none' ? '#475569' : '#f43f5e'
-                        )}
-                        className="w-10 h-8 rounded-lg cursor-pointer bg-transparent border-0 p-0"
-                      />
-                      <span className="text-[11px] text-slate-400">Mã màu nan quạt trên Vòng Quay</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 5. ẢNH VẬT PHẨM (TÙY CHỌN HOẶC DÙNG MẪU GAME CÓ SẴN) */}
+              {/* 4. KHO QUÀ VÀ MÀU SẮC Ô QUÀ */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs text-slate-300 font-bold">Ảnh đại diện vật phẩm (Tùy chọn)</label>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => setAdminWheelImage(LEGENDARY_SHOES_IMG)}
-                        className="text-[10px] bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded border border-amber-500/30 transition-colors"
-                      >👟 Giày</button>
-                      <button
-                        type="button"
-                        onClick={() => setAdminWheelImage('/game-assets/gold_coin.png')}
-                        className="text-[10px] bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-400 px-2 py-0.5 rounded border border-yellow-500/30 transition-colors"
-                      >🪙 Xu</button>
-                      <button
-                        type="button"
-                        onClick={() => setAdminWheelImage('/game-assets/weapon_song_dao.png')}
-                        className="text-[10px] bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded border border-blue-500/30 transition-colors"
-                      >⚔️ Lượt Đánh</button>
-                      <button
-                        type="button"
-                        onClick={() => setAdminWheelImage('/game-assets/da_tinh_hoa.png')}
-                        className="text-[10px] bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 px-2 py-0.5 rounded border border-purple-500/30 transition-colors"
-                      >💎 Đá Tinh Hoa</button>
-                      <button
-                        type="button"
-                        onClick={() => setAdminWheelImage('/game-assets/ring_crystal.png')}
-                        className="text-[10px] bg-pink-500/10 hover:bg-pink-500/20 text-pink-400 px-2 py-0.5 rounded border border-pink-500/30 transition-colors"
-                      >🔮 Tinh Thể</button>
-                      <button
-                        type="button"
-                        onClick={() => setAdminWheelImage('/game-assets/mystery_box_closed.png')}
-                        className="text-[10px] bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/30 transition-colors"
-                      >📦 Hòm Boss</button>
-                      <button
-                        type="button"
-                        onClick={() => setAdminWheelImage('/game-assets/royal_chest.png')}
-                        className="text-[10px] bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 px-2 py-0.5 rounded border border-indigo-500/30 transition-colors"
-                      >👑 Hòm HK</button>
-                      {adminWheelImage && (
-                        <button
-                          type="button"
-                          onClick={() => setAdminWheelImage(null)}
-                          className="text-[10px] bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 px-1.5 py-0.5 rounded border border-rose-500/30 transition-colors"
-                        >Xóa ảnh</button>
-                      )}
-                    </div>
-                  </div>
+                  <label htmlFor="wheel-item-qty" className="text-xs text-[#4B5563] font-medium block mb-1.5">
+                    Kho quà còn lại (0 = Ẩn/Hết)
+                  </label>
+                  <input
+                    id="wheel-item-qty"
+                    name="quantity"
+                    type="number"
+                    defaultValue={editingWheel?.quantity ?? 999}
+                    placeholder="999"
+                    className={`${inputCls} tabular-nums font-semibold`}
+                    required
+                  />
+                  <span className="text-[11px] text-[#6B7280] mt-1 block">Nhập 999 để không giới hạn; nhập 0 sẽ tạm ẩn.</span>
+                </div>
 
-                  <div className="border border-dashed border-slate-600 rounded-xl p-3 text-center hover:bg-slate-800/40 transition-colors relative group bg-[#0B1120]">
-                    <input type="file" accept="image/*" onChange={handleWheelImageUpload} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
-                    {adminWheelImage ? (
-                      <div className="relative flex items-center justify-center gap-3">
-                        <img src={adminWheelImage} className="h-16 object-contain rounded-lg shadow-md" alt="Preview" />
-                        <div className="text-left text-xs text-slate-300">
-                          <p className="font-bold text-emerald-400">Đã chọn ảnh</p>
-                          <p className="text-[11px] text-slate-500">Bấm hoặc kéo thả để đổi ảnh khác</p>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-slate-500 flex flex-col items-center py-2">
-                        <ImageIcon size={24} className="mb-1" />
-                        <span className="text-xs font-medium">Bấm để tải ảnh lên (hoặc bấm chọn nhanh ở trên)</span>
-                      </div>
+                <div>
+                  <label htmlFor="wheel-item-color" className="text-xs text-[#4B5563] font-medium flex items-center gap-1.5 mb-1.5">
+                    <Flame size={13} className="text-[#D9820B]" aria-hidden="true" /> Màu sắc ô trên vòng quay
+                  </label>
+                  <div className="flex items-center gap-2.5 px-3 input-light h-9">
+                    <input
+                      id="wheel-item-color"
+                      name="color"
+                      type="color"
+                      defaultValue={editingWheel?.color || (
+                        adminWheelRewardType === 'game_shoes_legendary' ? '#f59e0b' :
+                        adminWheelRewardType === 'game_essence_stone' ? '#a855f7' :
+                        adminWheelRewardType === 'game_ring_crystal' ? '#ec4899' :
+                        adminWheelRewardType === 'game_attacks' ? '#3b82f6' :
+                        adminWheelRewardType === 'game_boss_chests' ? '#10b981' :
+                        adminWheelRewardType === 'game_royal_chests' ? '#8b5cf6' :
+                        adminWheelRewardType === 'game_coins' ? '#eab308' :
+                        adminWheelRewardType === 'none' ? '#4B5563' : '#f43f5e'
+                      )}
+                      className="w-8 h-6 rounded cursor-pointer bg-transparent border-0 p-0"
+                    />
+                    <span className="text-xs text-[#4B5563]">Mã màu nan quạt trên vòng quay</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 5. ẢNH VẬT PHẨM */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5 gap-2">
+                  <span className="text-xs text-[#4B5563] font-medium">Ảnh đại diện vật phẩm (Tùy chọn)</span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelImage(LEGENDARY_SHOES_IMG)}
+                      className="text-[11px] bg-[#FEF6E6] hover:bg-[#FEF3C7] text-[#8A4B00] font-medium px-2 py-0.5 rounded border border-[#FDE68A] transition-colors duration-150 cursor-pointer"
+                    >Giày</button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelImage('/game-assets/gold_coin.png')}
+                      className="text-[11px] bg-[#FEF6E6] hover:bg-[#FEF3C7] text-[#8A4B00] font-medium px-2 py-0.5 rounded border border-[#FDE68A] transition-colors duration-150 cursor-pointer"
+                    >Xu</button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelImage('/game-assets/weapon_song_dao.png')}
+                      className="text-[11px] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#0A58CA] font-medium px-2 py-0.5 rounded border border-[#BFDBFE] transition-colors duration-150 cursor-pointer"
+                    >Lượt đánh</button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelImage('/game-assets/da_tinh_hoa.png')}
+                      className="text-[11px] bg-[#F6F7F9] hover:bg-[#EEF1F5] text-[#0D1117] font-medium px-2 py-0.5 rounded border border-[#E2E6ED] transition-colors duration-150 cursor-pointer"
+                    >Đá Tinh Hoa</button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelImage('/game-assets/ring_crystal.png')}
+                      className="text-[11px] bg-[#F6F7F9] hover:bg-[#EEF1F5] text-[#0D1117] font-medium px-2 py-0.5 rounded border border-[#E2E6ED] transition-colors duration-150 cursor-pointer"
+                    >Tinh Thể</button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelImage('/game-assets/mystery_box_closed.png')}
+                      className="text-[11px] bg-[#EAF8F2] hover:bg-[#D1FAE5] text-[#0D8A5E] font-medium px-2 py-0.5 rounded border border-[#A7F3D0] transition-colors duration-150 cursor-pointer"
+                    >Hòm Boss</button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminWheelImage('/game-assets/royal_chest.png')}
+                      className="text-[11px] bg-[#FEF6E6] hover:bg-[#FEF3C7] text-[#8A4B00] font-medium px-2 py-0.5 rounded border border-[#FDE68A] transition-colors duration-150 cursor-pointer"
+                    >Hòm HK</button>
+                    {adminWheelImage && (
+                      <button
+                        type="button"
+                        onClick={() => setAdminWheelImage(null)}
+                        className="text-[11px] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#C81B3A] font-medium px-1.5 py-0.5 rounded border border-[#FECACA] transition-colors duration-150 cursor-pointer"
+                      >Xóa ảnh</button>
                     )}
                   </div>
                 </div>
 
-                {/* 6. TÙY CHỌN THÔNG BÁO DISCORD KHI QUAY TRÚNG */}
-                <div className="bg-[#0B1120] border border-slate-700/80 rounded-xl p-3.5 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-lg shrink-0 ${adminWheelNotify ? 'bg-amber-500/20 text-amber-400' : 'bg-slate-800 text-slate-500'}`}>
-                      <Bell size={20} />
+                <div className="border border-dashed border-[#CBD5E1] rounded-xl p-3 text-center hover:bg-[#F6F7F9] transition-colors duration-150 relative group bg-white">
+                  <input type="file" aria-label="Tải ảnh đại diện vật phẩm" accept="image/*" onChange={handleWheelImageUpload} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
+                  {adminWheelImage ? (
+                    <div className="relative flex items-center justify-center gap-3">
+                      <img src={adminWheelImage} className="h-14 object-contain rounded-lg" alt="Preview" />
+                      <div className="text-left text-xs text-[#4B5563]">
+                        <p className="font-semibold text-[#0D8A5E]">Đã chọn ảnh</p>
+                        <p className="text-[11px] text-[#6B7280]">Bấm hoặc kéo thả để đổi ảnh khác</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-white flex items-center gap-2">
-                        Thông Báo Discord Khi Trúng
-                        {adminWheelNotify ? (
-                          <span className="text-[10px] bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full border border-amber-500/30 font-semibold flex items-center gap-1">
-                            🔔 Đang Bật
-                          </span>
-                        ) : (
-                          <span className="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full border border-slate-700 font-semibold flex items-center gap-1">
-                            🔕 Đang Tắt
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Tích chọn để Bot Discord tự động gửi thông báo khi người chơi quay dính món này. Bỏ tích sẽ không thông báo để tránh spam chat.
-                      </p>
+                  ) : (
+                    <div className="text-[#6B7280] flex flex-col items-center py-2">
+                      <ImageIcon size={20} className="mb-1" aria-hidden="true" />
+                      <span className="text-xs font-medium">Bấm để tải ảnh lên (hoặc chọn nhanh ở trên)</span>
                     </div>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      name="notify_on_win"
-                      checked={adminWheelNotify}
-                      onChange={(e) => setAdminWheelNotify(e.target.checked)}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
-                  </label>
+                  )}
                 </div>
+              </div>
 
+              {/* 6. TÙY CHỌN THÔNG BÁO DISCORD KHI QUAY TRÚNG */}
+              <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className={`p-2 rounded-lg shrink-0 bg-white border border-[#E2E6ED] ${adminWheelNotify ? 'text-[#D9820B]' : 'text-[#6B7280]'}`}>
+                    <Bell size={16} aria-hidden="true" />
+                  </div>
+                  <div>
+                    <p className="text-xs sm:text-sm font-semibold text-[#0D1117] flex items-center gap-2 flex-wrap">
+                      <span>Thông báo Discord khi trúng</span>
+                      {adminWheelNotify ? (
+                        <span className="text-[11px] bg-[#EAF8F2] text-[#0D8A5E] px-2 py-0.5 rounded-md border border-[#A7F3D0] font-semibold">
+                          Đang bật
+                        </span>
+                      ) : (
+                        <span className="text-[11px] bg-white border border-[#E2E6ED] text-[#6B7280] px-2 py-0.5 rounded-md font-medium">
+                          Đang tắt
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-[11px] text-[#6B7280] mt-0.5">
+                      Bot Discord tự động gửi thông báo khi người chơi quay trúng món này.
+                    </p>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    aria-label="Thông báo Discord khi trúng"
+                    name="notify_on_win"
+                    checked={adminWheelNotify}
+                    onChange={(e) => setAdminWheelNotify(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-10 h-5 bg-[#E2E6ED] border border-[#CBD5E1] peer-focus-visible:ring-2 peer-focus-visible:ring-[#0A58CA] rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:shadow-sm after:rounded-full after:h-3.5 after:w-3.5 after:transition-transform after:duration-150 peer-checked:bg-[#10B981] peer-checked:border-[#10B981]"></div>
+                </label>
+              </div>
+
+              <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
+                <button type="button" onClick={() => setShowWheelModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer">
+                  Hủy bỏ
+                </button>
                 <button
                   type="submit"
-                  className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-3.5 rounded-xl mt-4 transition-all shadow-lg shadow-blue-600/30 text-sm flex items-center justify-center gap-2"
+                  className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer"
                 >
-                  <Gift size={18} /> Lưu Cài Đặt Phần Thưởng
+                  <Save size={15} aria-hidden="true" /> Lưu cài đặt phần thưởng
                 </button>
-              </form>
-            </div>
+              </div>
+            </form>
           </div>
-        )}
-
-      </main>
+        </div>
+      )}
     </div>
   );
 };

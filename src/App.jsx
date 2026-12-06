@@ -7,7 +7,7 @@ import {
   Download, Copy, Check, AlertCircle, RefreshCw, ChevronDown, ChevronUp, ZoomIn, ChevronLeft, ChevronRight,
   Sparkles, TrendingUp, Users, Ticket, Settings2, MessageCircle, Send, Eye, EyeOff,
   ArrowLeftRight, RotateCcw, MoreVertical, AlertTriangle, ArrowLeft, Loader2, Swords, Crown, Zap, Shield, Package, Link, BarChart2,
-  ShoppingCart, Bell, BellOff, Globe
+  ShoppingCart, Bell, BellOff, Globe, Sun, Moon
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import emailjs from '@emailjs/browser';
@@ -200,53 +200,129 @@ const calculateBoostPrice = (currentPoints, targetPoints, rankTiers = []) => {
   return totalCost;
 };
 // --- COMPONENT LOGO TÙY CHỈNH ---
-const CustomLogo = ({ className = "" }) => (
-  <div className={`group shrink-0 ${className} cursor-pointer md:mr-6`}>
+const CustomLogo = ({ className = "", imgClassName = "h-14 w-auto object-contain" }) => (
+  <div className={`shrink-0 ${className} cursor-pointer`}>
     <img
       src="/Tiengaming.png"
       alt="Shop Tiến Gaming"
-      className="h-16 md:h-[4.5rem] w-auto object-contain drop-shadow-[0_2px_8px_rgba(16,185,129,0.25)] group-hover:drop-shadow-[0_2px_16px_rgba(16,185,129,0.5)] group-hover:scale-105 transition-all duration-300"
+      className={imgClassName}
     />
   </div>
 );
-// --- COMPONENT NÚT LIÊN HỆ NỔI ---
-const FloatingContact = ({ currentUser, unreadCount, onOpenInbox, isAdminOnline }) => (
-  <div className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 flex flex-col gap-3 transition-all duration-300">
+// --- COMPONENT NÚT LIÊN HỆ NỔI (COLLAPSIBLE FAB DESKTOP & MOBILE) ---
+const FloatingContact = ({ currentUser, unreadCount, onOpenInbox, isAdminOnline }) => {
+  const [isOpen, setIsOpen] = useState(false);
 
-    {/* Nút Hộp Thư Mới */}
-    {currentUser && (
-      <button onClick={onOpenInbox} className="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 border border-blue-400 rounded-full flex items-center justify-center shadow-[0_0_20px_rgba(59,130,246,0.5)] hover:-translate-y-1 transition-transform group relative">
-        <MessageCircle size={22} className="text-white" />
-        {unreadCount > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-blue-500 animate-pulse">{unreadCount}</span>}
-        <span className="absolute right-full mr-3 top-1/2 -translate-y-1/2 bg-black/80 text-white text-xs font-bold px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">Hộp thư hỗ trợ</span>
-        {isAdminOnline && (
-          <>
-            <div className="absolute right-full mr-3 top-1/2 -translate-y-1/2 hidden md:flex items-center gap-1.5 bg-slate-900/95 border border-emerald-500/30 px-3 py-1.5 rounded-full pointer-events-none group-hover:opacity-0 transition-opacity shadow-[0_0_10px_rgba(16,185,129,0.2)]">
-              <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
-              <span className="text-[10px] text-emerald-400 font-bold whitespace-nowrap">Đang trực tuyến</span>
+  return (
+    <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex flex-col items-end gap-2.5">
+      {isOpen && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} aria-hidden="true"></div>
+          <div className="relative z-50 w-64 bg-white border border-[#E2E6ED] rounded-2xl p-2.5 shadow-[0_16px_36px_-6px_rgba(13,17,23,0.2)] flex flex-col gap-1.5 modal-enter text-[#0D1117]">
+            <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-[#E2E6ED] mb-0.5">
+              <span className="text-xs font-bold text-[#0D1117]">Kênh hỗ trợ nhanh</span>
+              <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${isAdminOnline ? 'text-[#065F46]' : 'text-[#6B7280]'}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${isAdminOnline ? 'bg-[#10B981]' : 'bg-[#94A3B8]'}`}></span>
+                {isAdminOnline ? 'Trực tuyến' : '8h00 – 23h00'}
+              </span>
             </div>
-            <span className="absolute top-0 right-0 md:hidden w-3 h-3 bg-emerald-500 rounded-full border-2 border-[#151D2F] animate-pulse shadow-sm"></span>
-          </>
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => { setIsOpen(false); onOpenInbox(); }}
+                className="w-full min-h-[42px] px-2.5 py-2 rounded-xl hover:bg-[#EEF1F5] flex items-center gap-3 text-left transition-colors duration-150"
+              >
+                <div className="w-8 h-8 rounded-lg bg-[#EAF8F2] border border-[#A7F3D0] flex items-center justify-center text-[#0D8A5E] shrink-0">
+                  <MessageCircle size={16} aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-[#0D1117] truncate">Hộp thư hỗ trợ</p>
+                  <p className="text-[11px] text-[#6B7280] truncate">{isAdminOnline ? 'Admin đang trực tuyến' : 'Nhắn tin trực tiếp'}</p>
+                </div>
+                {unreadCount > 0 && (
+                  <span className="bg-[#C81B3A] text-white tabular-nums text-[10px] font-bold min-w-[20px] h-5 px-1.5 flex items-center justify-center rounded-full shrink-0">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <a
+              href={DISCORD_INVITE_URL}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setIsOpen(false)}
+              className="w-full min-h-[42px] px-2.5 py-2 rounded-xl hover:bg-[#EEF1F5] flex items-center gap-3 transition-colors duration-150"
+            >
+              <div className="w-8 h-8 rounded-lg bg-[#5865F2] flex items-center justify-center text-white shrink-0">
+                <DiscordIcon className="w-4 h-4 text-white" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-[#0D1117] truncate">Discord Chơi Game</p>
+                <p className="text-[11px] text-[#6B7280] truncate">Cộng đồng &amp; Săn Boss 24/7</p>
+              </div>
+            </a>
+
+            <a
+              href="https://zalo.me/0938240332"
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setIsOpen(false)}
+              className="w-full min-h-[42px] px-2.5 py-2 rounded-xl hover:bg-[#EEF1F5] flex items-center gap-3 transition-colors duration-150"
+            >
+              <div className="w-8 h-8 rounded-lg bg-[#0068FF] flex items-center justify-center text-white shrink-0">
+                <span className="font-bold text-[10px]">Zalo</span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-[#0D1117] truncate">Chat Zalo Admin</p>
+                <p className="tabular-nums text-[11px] text-[#6B7280] truncate">0938.240.332</p>
+              </div>
+            </a>
+
+            <a
+              href="https://www.facebook.com/profile.php?id=61590569433504"
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setIsOpen(false)}
+              className="w-full min-h-[42px] px-2.5 py-2 rounded-xl hover:bg-[#EEF1F5] flex items-center gap-3 transition-colors duration-150"
+            >
+              <div className="w-8 h-8 rounded-lg bg-[#1877F2] flex items-center justify-center text-white shrink-0">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="white" aria-hidden="true"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z" /></svg>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-[#0D1117] truncate">Facebook Admin</p>
+                <p className="text-[11px] text-[#6B7280] truncate">Nhâm Gia Tiến</p>
+              </div>
+            </a>
+          </div>
+        </>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        aria-label={isOpen ? 'Đóng menu liên hệ' : 'Mở kênh hỗ trợ & liên hệ'}
+        className="relative z-50 w-12 h-12 bg-[#0B0D11] hover:bg-[#1B202C] dark:bg-[#1B202C] dark:hover:bg-[#252C3B] border border-white/15 dark:border-white/25 rounded-2xl flex items-center justify-center text-white transition-colors duration-150 active:scale-[0.96] shadow-[0_10px_24px_rgba(11,13,17,0.32)]"
+      >
+        {isOpen ? (
+          <X size={20} className="text-white" aria-hidden="true" />
+        ) : (
+          <MessageCircle size={20} className="text-[#38BDF8]" aria-hidden="true" />
+        )}
+        {!isOpen && unreadCount > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 bg-[#C81B3A] text-white tabular-nums text-[10px] font-bold min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full border-2 border-white">
+            {unreadCount}
+          </span>
+        )}
+        {!isOpen && isAdminOnline && (
+          <span className="absolute bottom-1 right-1 w-2.5 h-2.5 bg-[#10B981] rounded-full ring-2 ring-[#0B0D11]" title="Admin đang trực tuyến"></span>
         )}
       </button>
-    )}
-
-    {/* Nút Tham Gia Discord Chơi Game */}
-    <a href={DISCORD_INVITE_URL} target="_blank" rel="noreferrer" className="w-12 h-12 bg-[#5865F2] hover:bg-[#4752C4] rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(88,101,242,0.5)] hover:-translate-y-1 transition-all group relative border-2 border-indigo-300/40">
-      <DiscordIcon className="w-6 h-6 text-white" />
-      <span className="absolute right-full mr-3 top-1/2 -translate-y-1/2 bg-black/80 text-white text-xs font-bold px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">Discord Chơi Game</span>
-    </a>
-
-    <a href="https://zalo.me/0938240332" target="_blank" rel="noreferrer" className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(0,0,0,0.3)] hover:-translate-y-1 transition-transform group relative border-2 border-blue-100">
-      <span className="text-[#0068FF] font-black text-xs">Zalo</span>
-      <span className="absolute right-full mr-3 top-1/2 -translate-y-1/2 bg-black/80 text-white text-xs font-bold px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">Chat Zalo</span>
-    </a>
-    <a href="https://www.facebook.com/giatien2408" target="_blank" rel="noreferrer" className="w-12 h-12 bg-gradient-to-b from-[#1877F2] to-[#145CE6] rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(24,119,242,0.4)] hover:-translate-y-1 transition-transform group relative">
-      <svg viewBox="0 0 24 24" width="28" height="28" fill="white" className="mt-0.5"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z" /></svg>
-      <span className="absolute right-full mr-3 top-1/2 -translate-y-1/2 bg-black/80 text-white text-xs font-bold px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">Facebook</span>
-    </a>
-  </div>
-);
+    </div>
+  );
+};
 // HÀM XỬ LÝ SĐT (BẮT BUỘC BẮT ĐẦU BẰNG SỐ 0, TỐI ĐA 11 SỐ)
 const enforcePhoneZeroInput = (e) => {
   let digits = e.target.value.replace(/[^0-9]/g, '');
@@ -256,8 +332,9 @@ const enforcePhoneZeroInput = (e) => {
 };
 const isValidVnPhone = (val) => /^0\d{9,10}$/.test(String(val || '').trim());
 const isValidGmail = (val) => /^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(String(val || '').trim());
-const ImageCarousel = ({ images, title, setFullScreenImage, index, isFeatured }) => {
+const ImageCarousel = ({ images, title, setFullScreenImage, index }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [failedUrls, setFailedUrls] = useState({});
 
   useEffect(() => {
     if (!images || images.length <= 1) return;
@@ -268,35 +345,45 @@ const ImageCarousel = ({ images, title, setFullScreenImage, index, isFeatured })
   }, [images?.length]);
 
   if (!images || images.length === 0) return null;
-  const currentImage = images[currentIndex] || images[0];
+  const safeIndex = currentIndex % images.length;
+  const currentImage = images[safeIndex] || images[0];
+  const isFailed = Boolean(failedUrls[currentImage]);
 
   return (
     <div
-      className="relative w-full bg-slate-900 cursor-pointer overflow-hidden mt-1 md:mt-2 group/img cursor-zoom-in"
-      onClick={() => setFullScreenImage({ images, index: currentIndex, title })}
-      title="Bấm để phóng to ảnh"
+      className={`relative aspect-[4/3] w-full rounded-xl overflow-hidden img-outline-dark bg-[#0B0D11] group/img ${isFailed ? '' : 'cursor-zoom-in'}`}
+      onClick={() => {
+        if (!isFailed) {
+          setFullScreenImage({ images, index: safeIndex, title });
+        }
+      }}
+      title={isFailed ? title : 'Bấm để phóng to ảnh'}
     >
-      <img
-        src={currentImage}
-        loading={index < 8 ? "eager" : "lazy"}
-        fetchPriority={index < 4 ? "high" : "auto"}
-        decoding="async"
-        className="w-full h-auto object-cover transition-transform duration-500 group-hover/img:scale-105"
-        alt={title}
-      />
-
-      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 flex items-center justify-center transition-opacity">
-        <div className="bg-black/60 p-2 rounded-full text-white flex items-center gap-1 text-xs font-bold">
-          <ZoomIn size={16} /> Phóng to
+      {isFailed ? (
+        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-[#94A3B8] select-none px-3 text-center">
+          <ImageIcon size={24} aria-hidden="true" />
+          <span className="text-[11px] font-medium">Ảnh không khả dụng</span>
         </div>
-      </div>
+      ) : (
+        <>
+          <img
+            src={currentImage}
+            loading={index < 8 ? "eager" : "lazy"}
+            fetchPriority={index < 4 ? "high" : "auto"}
+            decoding="async"
+            className="w-full h-full object-contain p-1.5"
+            alt={title}
+            onError={() => {
+              setFailedUrls((prev) => (prev[currentImage] ? prev : { ...prev, [currentImage]: true }));
+            }}
+          />
 
-      {isFeatured && (
-        <div className="absolute bottom-1.5 left-1.5 z-20 pointer-events-none">
-          <span className="text-[9px] md:text-[10px] font-black px-2.5 py-1 rounded-md uppercase w-fit bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 text-white shadow-[0_2px_10px_rgba(0,0,0,0.8)] border border-amber-300/50 backdrop-blur-md">
-            🔥 DỊCH VỤ NỔI BẬT
-          </span>
-        </div>
+          <div className="absolute inset-0 bg-[#0D1117]/25 opacity-0 group-hover/img:opacity-100 flex items-center justify-center transition-opacity duration-150">
+            <div className="bg-white border border-[#E2E6ED] px-3 py-1.5 rounded-full text-[#0D1117] flex items-center gap-1.5 text-xs font-semibold shadow-sm">
+              <ZoomIn size={13} className="text-[#0A58CA]" aria-hidden="true" /> Phóng to
+            </div>
+          </div>
+        </>
       )}
     </div>
   );
@@ -413,6 +500,25 @@ const App = () => {
 
 
   const [bossTargetId, setBossTargetId] = useState('');
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('shop_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const isDarkMode = theme === 'dark';
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', isDarkMode);
+      document.documentElement.dataset.theme = theme;
+    }
+    try {
+      localStorage.setItem('shop_theme', theme);
+    } catch { /* ignore */ }
+  }, [theme, isDarkMode]);
   const [bossPlayerSummary, setBossPlayerSummary] = useState(null);
   const [, setBossPlayerNotFound] = useState(false);
   const [, setBossNotFoundQuery] = useState('');
@@ -494,14 +600,26 @@ const App = () => {
   const [currentView, setCurrentView] = useState(() => {
     const deepLink = initialDeepLinkRef.current;
     if (deepLink?.isDepositDeepLink) {
-      return hasCachedAuthUser() ? 'naptien' : 'login';
+      if (hasCachedAuthUser()) return 'naptien';
+      try {
+        sessionStorage.setItem('post_login_view', 'naptien');
+        if (deepLink.method) {
+          sessionStorage.setItem('post_login_deposit_method', deepLink.method);
+        }
+      } catch { /* ignore */ }
+      return 'login';
     }
     if (initialMtcQueryRef.current?.viewMtc) {
       return 'mongthiencuu';
     }
     const routeView = resolveViewFromLocation();
     if (AUTH_REQUIRED_VIEWS.has(routeView) && !hasCachedAuthUser()) {
-      try { sessionStorage.setItem('post_login_view', routeView); } catch { /* ignore */ }
+      try {
+        sessionStorage.setItem('post_login_view', routeView);
+        if (routeView === 'naptien' && deepLink?.method) {
+          sessionStorage.setItem('post_login_deposit_method', deepLink.method);
+        }
+      } catch { /* ignore */ }
       return 'login';
     }
     return routeView;
@@ -567,6 +685,16 @@ const App = () => {
   const [viewingAcc, setViewingAcc] = useState(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [activeTab, setActiveTab] = useState('Tất cả');
+  const [dashboardSearch, setDashboardSearch] = useState('');
+  const [dashboardSort, setDashboardSort] = useState('default');
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  useEffect(() => {
+    if (currentView !== 'dashboard') return undefined;
+    const timer = setInterval(() => {
+      setHeroSlideIdx((prev) => prev + 1);
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [currentView]);
   const [activeBoostingTab, setActiveBoostingTab] = useState('rank');
   const [activeBoostingGameClient, setActiveBoostingGameClient] = useState('Tất cả');
   const [adminBoostingCategoryFilter, setAdminBoostingCategoryFilter] = useState('rank');
@@ -2733,11 +2861,15 @@ const App = () => {
 
   const requireAuth = (viewName) => {
     if (!currentUser) {
+      if (viewName && viewName !== 'login' && viewName !== 'register' && viewName !== 'forgot-password') {
+        try { sessionStorage.setItem('post_login_view', viewName); } catch { /* ignore */ }
+      }
       showToast("Tính năng này yêu cầu đăng nhập!", 'error');
       setCurrentView('login');
-    } else {
-      setCurrentView(viewName);
+      return false;
     }
+    setCurrentView(viewName);
+    return true;
   };
 
   const copyToClipboard = (text) => {
@@ -3038,133 +3170,139 @@ const App = () => {
   const renderMobileSidebar = () => {
     if (!isMobileMenuOpen) return null;
     return (
-      <div className="fixed inset-0 z-[100] md:hidden flex">
-        <div className="absolute inset-0 bg-black/70 backdrop-blur-sm animate-fade-in" onClick={() => setIsMobileMenuOpen(false)}></div>
-        <div className="w-[80vw] max-w-sm bg-[#151D2F] h-full flex flex-col shadow-2xl relative z-10 animate-slide-in-left border-r border-slate-800">
+      <div className="fixed inset-0 z-[100] md:hidden flex p-0">
+        <div className="absolute inset-0 bg-[#0B0D11]/65 animate-fade-in" onClick={() => setIsMobileMenuOpen(false)}></div>
+        <div className="w-[82vw] max-w-sm bg-white text-[#0D1117] h-full flex flex-col relative z-10 animate-slide-in-left border-r border-[#E2E6ED] shadow-2xl">
 
           {/* Header Drawer */}
-          <div className="p-5 border-b border-slate-800 flex justify-between items-center bg-[#0B1120]">
-            <CustomLogo />
-            <button onClick={() => setIsMobileMenuOpen(false)} className="p-2 bg-slate-800/50 rounded-full text-slate-400 hover:text-white transition-colors"><X size={22} /></button>
+          <div className="px-4 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-white">
+            <CustomLogo imgClassName="h-14 w-auto object-contain" />
+            <button type="button" onClick={() => setIsMobileMenuOpen(false)} aria-label="Đóng menu" className="w-10 h-10 flex items-center justify-center bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg text-[#0D1117] transition-colors duration-150"><X size={18} aria-hidden="true" /></button>
           </div>
 
           {/* Thông tin đăng nhập trên Mobile */}
-          <div className="p-5 border-b border-slate-800 bg-gradient-to-b from-[#0B1120]/50 to-transparent">
+          <div className="p-4 border-b border-[#E2E6ED] bg-[#F6F7F9]">
             {currentUser ? (
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-blue-600/20 border border-blue-500/30 rounded-full flex items-center justify-center text-blue-500 shadow-inner"><User size={24} /></div>
-                  <div>
-                    <p className="font-bold text-white text-lg line-clamp-1">{currentUser.name}</p>
-                    <p className="text-xs text-emerald-400 font-black bg-emerald-500/10 px-2 py-0.5 rounded inline-block mt-1 shadow-sm">{new Intl.NumberFormat('vi-VN').format(currentUser.balance)}đ</p>
+                  <div className="w-10 h-10 bg-white border border-[#E2E6ED] rounded-full flex items-center justify-center text-[#4B5563] shrink-0 overflow-hidden">
+                    {currentUser.avatar_url ? (
+                      <img src={currentUser.avatar_url} alt={currentUser.name} className="w-full h-full rounded-full object-cover" />
+                    ) : (
+                      <User size={18} aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[#0D1117] text-sm truncate">{currentUser.name}</p>
+                    <p className="tabular-nums text-xs text-[#065F46] font-semibold mt-0.5">
+                      {new Intl.NumberFormat('vi-VN').format(currentUser.balance)}đ
+                    </p>
                   </div>
                 </div>
-                <div className="flex gap-2">
-                  <div className="flex-1 bg-[#0B1120] border border-slate-700 rounded-lg p-2 flex flex-col items-center justify-center">
-                    <span className="text-[10px] text-slate-400 uppercase font-bold">Lượt Quay</span>
-                    <span className="text-rose-400 font-bold text-sm">{currentUser.spins || 0}</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="bg-white border border-[#E2E6ED] rounded-xl px-3 py-2 flex flex-col items-center justify-center">
+                    <span className="text-[11px] text-[#6B7280] font-medium">Thẻ may mắn</span>
+                    <span className="tabular-nums text-[#8A4B00] font-semibold text-sm">{currentUser.spins || 0}</span>
                   </div>
-                  <button onClick={() => { setIsMobileMenuOpen(false); setCurrentView('security'); setProfileTab('inbox'); }} className="flex-1 bg-blue-900/20 hover:bg-blue-600/30 border border-blue-500/30 text-blue-400 rounded-lg p-2 flex flex-col items-center justify-center transition-colors relative">
-                    <MessageCircle size={16} className="mb-1" />
-                    <span className="text-[10px] font-bold">Hỗ Trợ</span>
-                    {unreadCount > 0 && <span className="absolute top-1 right-2 w-3 h-3 bg-red-500 rounded-full border-2 border-[#151D2F] animate-pulse"></span>}
+                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('security'); setProfileTab('inbox'); }} className="min-h-[42px] bg-white border border-[#E2E6ED] hover:border-[#0A58CA]/40 text-[#0D1117] rounded-xl px-3 py-2 flex flex-col items-center justify-center transition-colors duration-150 relative">
+                    <MessageCircle size={15} className="text-[#0D8A5E] mb-0.5" aria-hidden="true" />
+                    <span className="text-[11px] font-medium text-[#4B5563]">Hỗ trợ</span>
+                    {unreadCount > 0 && <span className="absolute top-1.5 right-2.5 w-2 h-2 bg-[#C81B3A] rounded-full ring-2 ring-white"></span>}
                   </button>
                 </div>
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                <p className="text-sm text-slate-400 text-center mb-1">Vui lòng đăng nhập để giao dịch</p>
-                <div className="flex gap-3">
-                  <button onClick={() => { setIsMobileMenuOpen(false); setCurrentView('login'); }} className="flex-1 bg-slate-800 hover:bg-slate-700 text-white py-3 rounded-xl text-sm font-bold transition-colors">Đăng Nhập</button>
-                  <button onClick={() => { setIsMobileMenuOpen(false); setCurrentView('register'); }} className="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-3 rounded-xl text-sm font-bold shadow-lg shadow-blue-600/20 transition-colors">Đăng Ký</button>
+                <p className="text-sm text-[#4B5563] text-center">Đăng nhập để giao dịch và nạp game</p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('login'); }} className="flex-1 btn-surface-secondary text-sm">Đăng nhập</button>
+                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('register'); }} className="flex-1 btn-royal-primary text-sm">Đăng ký</button>
                 </div>
               </div>
             )}
           </div>
 
           {/* Menu Links */}
-          <div className="p-4 flex flex-col gap-2 flex-1 overflow-y-auto custom-scrollbar">
-            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-2 mb-2">Danh mục Dịch Vụ</p>
+          <div className="p-3 flex flex-col gap-1 flex-1 overflow-y-auto custom-scrollbar">
+            <p className="text-xs font-semibold text-[#6B7280] px-2.5 mb-1">Danh mục dịch vụ</p>
             {[
-              { name: 'Trang Chủ', view: 'dashboard', auth: false, icon: <Gamepad2 size={20} /> },
-              { name: 'Nạp Tiền VNĐ', view: 'naptien', auth: true, icon: <Wallet size={20} /> },
-              { name: '⚔️ Nạp Game Mộng Thiên Huyễn', view: 'bossgame', auth: true, icon: <Swords size={20} /> },
+              { name: 'Trang chủ', view: 'dashboard', auth: false, icon: <Gamepad2 size={17} aria-hidden="true" /> },
+              { name: 'Nạp tiền VNĐ', view: 'naptien', auth: true, icon: <Wallet size={17} aria-hidden="true" /> },
+              { name: 'Nạp Game Mộng Thiên Huyễn', view: 'bossgame', auth: true, icon: <Swords size={17} aria-hidden="true" /> },
               {
-                name: '🏛️ Sàn Đấu Giá (Chợ Xu)',
+                name: 'Sàn đấu giá (Chợ Xu)',
                 view: 'bossgame',
                 auth: true,
-                icon: <Sparkles size={20} className="text-amber-400" />,
+                icon: <Sparkles size={17} aria-hidden="true" />,
                 action: () => {
-                  requireAuth('bossgame');
-                  setCurrentView('bossgame');
+                  if (!requireAuth('bossgame')) return;
                   fetchAuctionMarketData();
                   setShowAuctionModal(true);
                 }
               },
               {
-                name: '🎒 Túi Đồ & Trang Bị',
+                name: 'Túi đồ & Trang bị',
                 view: 'bossgame',
                 auth: true,
-                icon: <Package size={20} className="text-purple-400" />,
+                icon: <Package size={17} aria-hidden="true" />,
                 action: () => {
-                  requireAuth('bossgame');
-                  setCurrentView('bossgame');
+                  if (!requireAuth('bossgame')) return;
                   setShowBagModal(true);
                 }
               },
               ...(!bossPlayerSummary ? [{
-                name: '🔗 Lấy Mã OTP Game',
+                name: 'Lấy mã OTP Game',
                 view: 'bossgame',
                 auth: true,
-                icon: <Zap size={20} className="text-yellow-400 animate-pulse" />,
+                icon: <Zap size={17} aria-hidden="true" />,
                 action: () => {
-                  requireAuth('bossgame');
-                  setCurrentView('bossgame');
+                  if (!requireAuth('bossgame')) return;
                   handleGenerateLinkOtp();
                 }
               }] : []),
-              { name: 'Dịch Vụ Cày Thuê', view: 'caythue', auth: false, icon: <Target size={20} /> },
+              { name: 'Dịch vụ cày thuê', view: 'caythue', auth: false, icon: <Target size={17} aria-hidden="true" /> },
               {
-                name: '💎 Donate Live',
+                name: 'Donate Live',
                 view: 'donate',
                 auth: false,
-                icon: <Sparkles size={20} className="text-emerald-400" />
+                icon: <Sparkles size={17} aria-hidden="true" />
               },
               ...(hasActiveWheelRewards && !isWheelEventExpired ? [{
-                name: 'Vòng Quay May Mắn',
+                name: 'Vòng quay may mắn',
                 view: 'vongquay',
                 auth: false,
-                icon: <Gift size={20} />,
+                icon: <Gift size={17} aria-hidden="true" />,
                 ...(isWheelAdminPreview ? { badge: 'Ẩn' } : {})
               }] : []),
               ...(isWizardEventVisible ? [{
-                name: 'Sự kiện phù thủy',
+                name: 'Sự kiện Phù Thủy',
                 view: 'wizard',
                 auth: false,
-                icon: <Sparkles size={20} className="text-purple-400 animate-pulse" />,
+                icon: <Sparkles size={17} aria-hidden="true" />,
                 isWizard: true,
                 badge: !isWizardEventOpen ? 'Admin Test' : 'Mới'
               }] : []),
               ...(isMtcGameVisible ? [{
-                name: '🐉 Mộng Thiên Cửu H5',
+                name: 'Mộng Thiên Cửu H5',
                 view: 'mongthiencuu',
                 auth: false,
-                icon: <Flame size={20} className="text-amber-400" />,
+                icon: <Flame size={17} aria-hidden="true" />,
                 badge: !isMtcGameOpen ? 'Đang ẩn' : 'Mới'
               }] : []),
-              { name: 'Lịch Sử Giao Dịch', view: 'lichsu', auth: true, icon: <History size={20} /> },
+              { name: 'Lịch sử giao dịch', view: 'lichsu', auth: true, icon: <History size={17} aria-hidden="true" /> },
               {
-                name: '🎮 Discord Chơi Game',
+                name: 'Discord chơi game',
                 view: 'discord',
                 auth: false,
-                icon: <DiscordIcon className="w-5 h-5 text-[#5865F2]" />,
+                icon: <DiscordIcon className="w-[17px] h-[17px]" />,
                 action: () => {
                   window.open(DISCORD_INVITE_URL, '_blank');
                 }
               },
-              ...(currentUser?.role === 'admin' ? [{ name: 'Panel Quản Trị Hệ Thống', view: 'admin', auth: true, icon: <Settings size={20} />, adminOnly: true }] : [])
+              ...(currentUser?.role === 'admin' ? [{ name: 'Quản trị hệ thống', view: 'admin', auth: true, icon: <Settings size={17} aria-hidden="true" />, adminOnly: true }] : [])
             ].map((item, idx) => (
               <button
+                type="button"
                 key={idx}
                 onClick={() => {
                   setIsMobileMenuOpen(false);
@@ -3176,39 +3314,61 @@ const App = () => {
                     setCurrentView(item.view);
                   }
                 }}
-                className={`p-3.5 rounded-xl text-sm font-bold flex items-center gap-3 transition-all text-left ${
-                  item.isWizard
-                    ? currentView === item.view
-                      ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-600/30 border border-purple-400'
-                      : 'bg-purple-950/40 text-purple-300 border border-purple-500/30 hover:bg-purple-900/40'
-                    : currentView === item.view
-                      ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
-                      : item.adminOnly
-                        ? 'text-rose-400 bg-rose-500/10 border border-rose-500/20 hover:bg-rose-500/20'
-                        : 'bg-transparent text-slate-300 hover:bg-slate-800 hover:text-white'
+                className={`min-h-[42px] px-3 py-2 rounded-xl text-sm flex items-center gap-3 transition-colors duration-150 text-left border ${
+                  currentView === item.view
+                    ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
+                    : item.adminOnly
+                      ? 'text-[#C81B3A] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2] font-semibold'
+                      : 'bg-transparent border-transparent text-[#4B5563] hover:bg-[#EEF1F5] hover:text-[#0D1117] font-medium'
                 }`}
               >
-                {item.icon} <span className="flex-1">{item.name}</span>
+                <span className={currentView === item.view ? 'text-[#0A58CA]' : item.adminOnly ? 'text-[#C81B3A]' : 'text-[#6B7280]'}>{item.icon}</span>
+                <span className="truncate">{item.name}</span>
                 {item.badge && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-extrabold uppercase ${item.badge === 'Admin Test' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'}`}>
+                  <span className={`ml-auto text-[10px] px-1.5 py-0.5 rounded-md font-semibold border shrink-0 ${
+                    item.badge === 'Admin Test'
+                      ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                      : item.badge === 'Đang ẩn' || item.badge === 'Ẩn'
+                        ? 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                        : 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                  }`}>
                     {item.badge}
                   </span>
                 )}
-                {currentView === item.view && <ArrowRight size={16} className="opacity-50" />}
+              {currentView === item.view && <ChevronRight size={15} className="text-[#0A58CA] shrink-0 ml-auto" aria-hidden="true" />}
               </button>
             ))}
+
+            <div className="border-t border-[#E2E6ED] my-1.5" />
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="min-h-[42px] px-3 py-2 rounded-xl text-sm flex items-center justify-between gap-3 transition-colors duration-150 text-left border border-[#E2E6ED] bg-[#F6F7F9] hover:bg-[#EEF1F5] text-[#0D1117] font-medium"
+            >
+              <span className="flex items-center gap-3">
+                {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} className="text-[#0A58CA]" aria-hidden="true" />}
+                <span>{isDarkMode ? 'Giao diện sáng' : 'Giao diện tối'}</span>
+              </span>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                isDarkMode
+                  ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35'
+                  : 'bg-white text-[#4B5563] border-[#E2E6ED]'
+              }`}>
+                {isDarkMode ? 'Tối' : 'Sáng'}
+              </span>
+            </button>
           </div>
 
           {/* Logout */}
           {currentUser && (
-            <div className="p-5 border-t border-slate-800 bg-[#0B1120]">
-              <button onClick={() => {
+            <div className="p-3.5 border-t border-[#E2E6ED] bg-[#F6F7F9] pb-safe">
+              <button type="button" onClick={() => {
                 setIsMobileMenuOpen(false);
                 setConfirmDialog({
                   title: 'Xác nhận Đăng xuất', message: 'Bạn có chắc chắn muốn đăng xuất khỏi hệ thống không?',
                   onConfirm: async () => {
                     await supabase.auth.signOut();
-                    localStorage.removeItem('shop_cached_user'); // <--- Đấm phát chết luôn Session của Supabase
+                    localStorage.removeItem('shop_cached_user');
                     localStorage.removeItem('shop_user_id');
                     localStorage.removeItem('shop_boss_target_id');
                     localStorage.removeItem('shop_linked_game_player');
@@ -3221,7 +3381,7 @@ const App = () => {
                     showToast("Đã đăng xuất an toàn!");
                   }
                 });
-              }} className="w-full py-3.5 bg-rose-500/10 text-rose-500 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-rose-500 hover:text-white transition-colors border border-rose-500/20"><LogOut size={18} /> Thoát Tài Khoản</button>
+              }} className="w-full btn-crimson-danger min-h-[42px] py-2 text-sm"><LogOut size={16} aria-hidden="true" /> Thoát tài khoản</button>
             </div>
           )}
         </div>
@@ -3229,106 +3389,101 @@ const App = () => {
     )
   };
 
-  // 2. Mobile Bottom Navigation Bar
+  // 2. Mobile Bottom Navigation Bar (5 Core Tabs)
   const renderMobileBottomNav = () => {
+    const isCinemaView = ['bossgame', 'vongquay', 'wizard', 'mongthiencuu'].includes(currentView) || isDarkMode;
     return (
-      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[#151D2F]/95 backdrop-blur-lg border-t border-slate-800 z-[45] flex justify-around items-center h-[68px] pb-safe shadow-[0_-10px_20px_rgba(0,0,0,0.5)]">
+      <div className={`md:hidden fixed bottom-0 left-0 right-0 border-t z-[45] grid grid-cols-5 items-center h-[64px] pb-safe px-1 ${
+        isCinemaView
+          ? 'bg-[#0B0D11]/95 border-white/[0.09] shadow-[0_-4px_20px_rgba(0,0,0,0.45)]'
+          : 'bg-white/95 border-[#E2E6ED] shadow-[0_-4px_16px_rgba(13,17,23,0.06)]'
+      }`}>
         {[
-          { id: 'dashboard', name: 'Trang chủ', icon: <Gamepad2 size={22} />, auth: false },
-          { id: 'bossgame', name: 'Nạp Game', icon: <Swords size={22} />, auth: true },
-          { id: 'caythue', name: 'Cày thuê', icon: <Target size={22} />, auth: false },
-          { id: 'naptien', name: 'Nạp tiền', icon: <Wallet size={22} />, auth: true },
-          { id: 'donate', name: 'Donate Live', icon: <Sparkles size={22} className="text-emerald-400" />, auth: false },
-          ...(hasActiveWheelRewards && !isWheelEventExpired ? [{ id: 'vongquay', name: 'Vòng quay', icon: <Gift size={22} />, auth: false }] : []),
-          ...(isWizardEventVisible ? [{ id: 'wizard', name: 'Phù Thủy', icon: <Sparkles size={22} className="text-purple-400" />, auth: false }] : []),
-          ...(isMtcGameVisible ? [{ id: 'mongthiencuu', name: 'Thiên Cửu', icon: <Flame size={22} className="text-amber-400" />, auth: false }] : []),
-          { id: 'security', name: 'Cá nhân', icon: <User size={22} />, auth: true }
+          { id: 'dashboard', name: 'Trang chủ', icon: <Gamepad2 size={18} aria-hidden="true" />, auth: false },
+          { id: 'bossgame', name: 'Nạp Game', icon: <Swords size={18} aria-hidden="true" />, auth: true },
+          { id: 'caythue', name: 'Cày thuê', icon: <Target size={18} aria-hidden="true" />, auth: false },
+          { id: 'naptien', name: 'Nạp tiền', icon: <Wallet size={18} aria-hidden="true" />, auth: true },
+          { id: 'security', name: 'Cá nhân', icon: <User size={18} aria-hidden="true" />, auth: true }
         ].map(item => {
           const isActive = currentView === item.id;
           return (
             <button
+              type="button"
               key={item.id}
               onClick={() => {
                 if (item.auth) requireAuth(item.id);
                 else setCurrentView(item.id);
               }}
-              className={`flex flex-col items-center justify-center w-16 h-full transition-all duration-300 relative ${isActive ? 'text-blue-400' : 'text-slate-500 hover:text-slate-300'}`}
+              className={`flex flex-col items-center justify-center min-w-0 min-h-[48px] h-full px-1 transition-colors duration-150 relative ${
+                isCinemaView
+                  ? (isActive ? 'text-[#38BDF8]' : 'text-[#94A3B8] hover:text-[#F8FAFC]')
+                  : (isActive ? 'text-[#0A58CA]' : 'text-[#6B7280] hover:text-[#0D1117]')
+              }`}
             >
-              <div className={`relative z-10 transition-transform duration-300 ${isActive ? 'scale-110 drop-shadow-[0_0_5px_rgba(59,130,246,0.8)]' : ''}`}>
+              {isActive && <div className={`absolute top-0 w-8 h-0.5 rounded-full ${isCinemaView ? 'bg-[#38BDF8]' : 'bg-[#0A58CA]'}`}></div>}
+              <div className="relative z-10">
                 {item.icon}
-                {/* Badge Thông báo nhỏ xíu cho Hộp thư ở tab Cá nhân */}
-                {item.id === 'security' && unreadCount > 0 && <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-[#151D2F] animate-pulse"></span>}
+                {item.id === 'security' && unreadCount > 0 && (
+                  <span className={`absolute -top-1 -right-1 w-2 h-2 bg-[#C81B3A] rounded-full ring-2 ${isCinemaView ? 'ring-[#0B0D11]' : 'ring-white'}`}></span>
+                )}
               </div>
-              <span className="text-[9px] font-bold mt-1 whitespace-nowrap">{item.name}</span>
-              {isActive && <div className="absolute top-0 w-8 h-1 bg-blue-500 rounded-b-full shadow-[0_0_10px_rgba(59,130,246,1)]"></div>}
-            </button>);
+              <span className={`text-[11px] mt-1 whitespace-nowrap truncate max-w-full ${isActive ? 'font-semibold' : 'font-medium'}`}>{item.name}</span>
+            </button>
+          );
         })}
       </div>
     );
   };
 
-  const renderNavbar = () => (
-    <>
-      <header className="bg-[#151D2F] border-b border-slate-800 sticky top-0 z-30 shadow-lg">
-        <div className="w-full bg-gradient-to-r from-rose-600/20 via-orange-500/20 to-rose-600/20 text-orange-400 py-2 px-4 text-center text-xs md:text-sm font-bold flex items-center justify-center gap-2 border-b border-rose-500/20 backdrop-blur-sm relative overflow-hidden">
-          <div className="absolute inset-0 bg-white/5 animate-pulse opacity-50"></div>
-          <Clock size={16} className="animate-bounce shrink-0" />
-          <span className="relative z-10 tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-rose-400">Giờ hoạt động: 8h00 - 23h00. Ngoài khung giờ này quý khách vui lòng kiên nhẫn chờ đợi, xin cảm ơn!</span>
-        </div>
-        <div className="w-full max-w-[1550px] mx-auto px-3 sm:px-6 h-20 flex items-center justify-between gap-2 xl:gap-4">
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-            <button onClick={() => setIsMobileMenuOpen(true)} className="lg:hidden text-slate-300 hover:text-white p-2 -ml-2 bg-slate-800/50 rounded-lg transition-colors"><Menu size={24} /></button>
-            <div onClick={() => setCurrentView('dashboard')}>
-              <CustomLogo className="hidden sm:flex" />
-              <div className="sm:hidden cursor-pointer">
-                <img src="/Tiengaming.png" alt="Shop Tiến Gaming" className="h-14 w-auto object-contain" />
-              </div>
-            </div>
+  const renderNavbar = () => {
+    const isCinemaView = ['bossgame', 'vongquay', 'wizard', 'mongthiencuu'].includes(currentView) || isDarkMode;
+    return (
+      <header className={`h-[68px] sm:h-[78px] border-b sticky top-0 z-30 transition-colors duration-150 ${
+        isCinemaView
+          ? 'bg-[#0B0D11]/95 border-white/[0.09] text-[#F8FAFC]'
+          : 'bg-white/95 border-[#E2E6ED] text-[#0D1117]'
+      }`}>
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              className={`lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg transition-colors duration-150 ${
+                isCinemaView
+                  ? 'bg-[#1B202C] hover:bg-[#252B3B] text-[#F8FAFC] border border-white/[0.1]'
+                  : 'bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#0D1117]'
+              }`}
+              aria-label="Mở menu"
+            >
+              <Menu size={20} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => setCurrentView('dashboard')} className="shrink-0 flex items-center cursor-pointer py-1" aria-label="Về trang chủ">
+              <img
+                src="/Tiengaming.png"
+                alt="Shop Tiến Gaming"
+                className={`h-[52px] sm:h-[60px] lg:h-[66px] w-auto object-contain transition-[filter] duration-150 ${
+                  isCinemaView
+                    ? 'drop-shadow-[0_2px_10px_rgba(245,166,35,0.28)]'
+                    : 'drop-shadow-[0_1px_2px_rgba(13,17,23,0.18)]'
+                }`}
+              />
+            </button>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-1 xl:gap-2 shrink-0">
+          <nav className="hidden lg:flex items-center gap-1 h-full min-w-0 flex-1 overflow-x-auto scrollbar-hide justify-start">
             {[
               { name: 'Mua Nick', view: 'dashboard', auth: false },
               { name: 'Nạp Tiền', view: 'naptien', auth: true },
-              {
-                name: (
-                  <span className="flex items-center gap-1">
-                    <span>⚔️</span>
-                    <span className="hidden xl:inline">Nạp Game</span>
-                    <span>Mộng Thiên Huyễn</span>
-                  </span>
-                ),
-                view: 'bossgame',
-                auth: true
-              },
+              { name: 'Nạp M.T.Huyễn', view: 'bossgame', auth: true },
               { name: 'Cày Thuê', view: 'caythue', auth: false },
-              {
-                name: (
-                  <span className="flex items-center gap-1 font-bold text-emerald-300">
-                    <span>💎</span>
-                    <span>Donate Live</span>
-                  </span>
-                ),
-                view: 'donate',
-                auth: false,
-                isDonateLive: true
-              },
+              { name: 'Donate Live', view: 'donate', auth: false, isDonateLive: true },
               ...(hasActiveWheelRewards && !isWheelEventExpired ? [{ name: 'Vòng Quay', view: 'vongquay', auth: false, isWheel: true }] : []),
-              ...(isWizardEventVisible ? [{
-                name: 'Sự kiện phù thủy',
-                view: 'wizard',
-                auth: false,
-                isWizard: true
-              }] : []),
-              ...(isMtcGameVisible ? [{
-                name: '🐉 Mộng Thiên Cửu',
-                view: 'mongthiencuu',
-                auth: false,
-                isMtcGame: true
-              }] : []),
+              ...(isWizardEventVisible ? [{ name: 'Phù Thủy', view: 'wizard', auth: false, isWizard: true }] : []),
+              ...(isMtcGameVisible ? [{ name: 'Mộng Thiên Cửu', view: 'mongthiencuu', auth: false, isMtcGame: true }] : []),
               { name: 'Lịch Sử', view: 'lichsu', auth: true }
             ].map((item, idx) => (
               <button
+                type="button"
                 key={idx}
                 onClick={() => {
                   if (item.action) {
@@ -3339,175 +3494,236 @@ const App = () => {
                     setCurrentView(item.view);
                   }
                 }}
-                className={`px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-semibold whitespace-nowrap transition-all shrink-0 flex items-center gap-1.5 ${
-                  item.isWizard
-                    ? currentView === 'wizard'
-                      ? 'bg-gradient-to-r from-purple-600 via-fuchsia-600 to-indigo-600 text-white border border-purple-400 shadow-[0_0_15px_rgba(168,85,247,0.5)] font-bold'
-                      : 'bg-gradient-to-r from-purple-950/70 to-indigo-950/70 text-purple-300 border border-purple-500/50 hover:border-purple-400 hover:text-white hover:shadow-[0_0_12px_rgba(168,85,247,0.35)]'
-                    : currentView === item.view
-                      ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30 shadow-sm'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                  }`}
+                className={`text-[13.5px] whitespace-nowrap px-2.5 h-full flex items-center gap-1.5 border-b-2 transition-colors duration-150 shrink-0 ${
+                  currentView === item.view
+                    ? (isCinemaView ? 'border-[#38BDF8] text-[#FFFFFF] font-semibold' : 'border-[#0A58CA] text-[#0A58CA] font-semibold')
+                    : (isCinemaView ? 'border-transparent text-[#CBD5E1] hover:text-[#FFFFFF] font-medium' : 'border-transparent text-[#4B5563] hover:text-[#0A58CA] font-medium')
+                }`}
               >
-                {item.isWizard && <Sparkles size={14} className="text-amber-300 shrink-0 animate-spin" style={{ animationDuration: '4s' }} />}
+                {item.isDonateLive && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isCinemaView ? 'bg-[#F43F5E]' : 'bg-[#C81B3A]'}`} aria-hidden="true"></span>}
                 <span>{item.name}</span>
                 {item.isWizard && !isWizardEventOpen && currentUser?.role?.toLowerCase() === 'admin' && (
-                  <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1 py-0.5 rounded border border-amber-500/30">Admin</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${
+                    isCinemaView ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35' : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                  }`}>Admin</span>
                 )}
-                {item.isMtcGame && !isMtcGameOpen && currentUser?.role === 'admin' && (
-                  <span className="text-[9px] bg-rose-500/20 text-rose-300 px-1 py-0.5 rounded border border-rose-500/30">Ẩn</span>
+                {item.isMtcGame && !isMtcGameOpen && currentUser?.role?.toLowerCase() === 'admin' && (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${
+                    isCinemaView ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40' : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                  }`}>Ẩn</span>
                 )}
                 {item.isWheel && isWheelAdminPreview && (
-                  <span className="text-[9px] bg-rose-500/20 text-rose-300 px-1 py-0.5 rounded border border-rose-500/30">Ẩn</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${
+                    isCinemaView ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40' : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                  }`}>Ẩn</span>
                 )}
               </button>
             ))}
-            {currentUser?.role === 'admin' && (
-              <button
-                onClick={() => setCurrentView('admin')}
-                className={`px-2.5 xl:px-3.5 py-1.5 xl:py-2 rounded-lg text-xs xl:text-sm font-semibold whitespace-nowrap transition-colors flex items-center gap-1 relative shrink-0 ${currentView === 'admin' ? 'bg-rose-600 text-white' : 'text-rose-400 bg-rose-500/10 hover:bg-rose-500/20'
-                  }`}
-              >
-                <Settings size={15} /> Admin
-                {unreadCount > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full animate-pulse">{unreadCount}</span>}
-              </button>
-            )}
           </nav>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              data-testid="theme-toggle"
+              aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+              title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+              className={`min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border transition-colors duration-150 active:scale-[0.96] shrink-0 ${
+                isCinemaView
+                  ? 'bg-[#131720] hover:bg-[#1B202C] border-white/[0.14] text-[#F8FAFC]'
+                  : 'bg-[#F6F7F9] hover:bg-[#EEF1F5] border-[#E2E6ED] text-[#0D1117]'
+              }`}
+            >
+              {isDarkMode ? (
+                <Sun size={17} className="text-[#F5A623]" aria-hidden="true" />
+              ) : (
+                <Moon size={17} aria-hidden="true" />
+              )}
+            </button>
+            {currentUser?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => setCurrentView('admin')}
+                className={`hidden lg:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors duration-150 shrink-0 border ${
+                  currentView === 'admin'
+                    ? 'bg-[#C81B3A] text-white border-[#C81B3A]'
+                    : isCinemaView
+                      ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40 hover:bg-[#C81B3A]/30'
+                      : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA] hover:bg-[#FEE2E2]'
+                }`}
+              >
+                <Settings size={13} className="shrink-0" aria-hidden="true" />
+                <span>Admin</span>
+                {unreadCount > 0 && (
+                  <span className={`tabular-nums text-[10px] min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full ${
+                    currentView === 'admin' ? 'bg-white text-[#C81B3A]' : 'bg-[#C81B3A] text-white'
+                  }`}>{unreadCount}</span>
+                )}
+              </button>
+            )}
             {currentUser ? (
               <>
-                {/* --- KHU VỰC HIỂN THỊ SỐ DƯ & PHÍM TẮT GAME --- */}
-                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
+                <div className="flex items-center gap-1.5 shrink-0">
                   {/* Số Dư Ví */}
-                  <div
-                    onClick={() => { requireAuth('naptien'); setCurrentView('naptien'); }}
-                    className="flex items-center gap-1.5 sm:gap-2 bg-emerald-500/10 border border-emerald-500/30 hover:border-emerald-500/60 rounded-xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 transition-all shadow-[0_0_15px_rgba(16,185,129,0.05)] cursor-pointer shrink-0"
+                  <button
+                    type="button"
+                    onClick={() => requireAuth('naptien')}
+                    className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${
+                      isCinemaView
+                        ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/35 text-[#34D399]'
+                        : 'bg-[#EAF8F2] hover:bg-[#D1FAE5] border-[#A7F3D0] text-[#065F46]'
+                    }`}
                     title="Số dư ví"
                   >
-                    <Wallet className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
-                    <span className="text-emerald-400 font-extrabold text-[12px] sm:text-[15px] whitespace-nowrap">
-                      {new Intl.NumberFormat('vi-VN').format(currentUser.balance)}<span className="text-[10px] sm:text-xs ml-0.5 font-bold">đ</span>
+                    <Wallet className={`w-3.5 h-3.5 shrink-0 ${isCinemaView ? 'text-[#34D399]' : 'text-[#0D8A5E]'}`} aria-hidden="true" />
+                    <span className="tabular-nums whitespace-nowrap">
+                      {new Intl.NumberFormat('vi-VN').format(currentUser.balance)}đ
                     </span>
-                  </div>
+                  </button>
 
-                  {/* Lượt chơi / Thẻ may mắn */}
-                  {((hasActiveWheelRewards && !isWheelEventExpired) || isWizardEventVisible) && (
-                    <div
+                  {/* Lượt chơi (hiển thị khi > 0) */}
+                  {(currentUser.spins || 0) > 0 && ((hasActiveWheelRewards && !isWheelEventExpired) || isWizardEventVisible) && (
+                    <button
+                      type="button"
                       onClick={() => setCurrentView(isWizardEventVisible ? 'wizard' : 'vongquay')}
-                      className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-purple-500/15 via-rose-500/15 to-purple-500/15 border border-purple-500/40 hover:border-purple-400 rounded-xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 transition-all shadow-[0_0_15px_rgba(168,85,247,0.15)] cursor-pointer shrink-0"
+                      className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${
+                        isCinemaView
+                          ? 'bg-[#F5A623]/15 hover:bg-[#F5A623]/25 border-[#F5A623]/35 text-[#F5A623]'
+                          : 'bg-[#FEF6E6] hover:bg-[#FEF3C7] border-[#FDE68A] text-[#8A4B00]'
+                      }`}
                       title="Thẻ may mắn (Lượt chơi chung Vòng Quay & Sự Kiện Phù Thủy)"
                     >
-                      <Ticket className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0" />
-                      <span className="text-amber-300 font-extrabold text-[12px] sm:text-[15px] whitespace-nowrap">
-                        {currentUser.spins || 0}<span className="text-[10px] sm:text-xs ml-0.5 font-bold"> Lượt</span>
+                      <Ticket className={`w-3.5 h-3.5 shrink-0 ${isCinemaView ? 'text-[#F5A623]' : 'text-[#D9820B]'}`} aria-hidden="true" />
+                      <span className="tabular-nums whitespace-nowrap">
+                        {currentUser.spins} <span className="text-[11px] font-medium">lượt</span>
                       </span>
-                    </div>
+                    </button>
                   )}
                 </div>
-                {/* Nút cá nhân ẩn bớt trên màn hình cực nhỏ vì đã có bottom nav */}
+
+                {/* User Dropdown */}
                 <div className="relative hidden sm:block">
-                  <button onClick={() => setShowUserDropdown(!showUserDropdown)} className="flex items-center gap-2 text-slate-300 hover:text-white transition-colors bg-[#0B1120] p-2 rounded-lg px-3 py-2 border border-slate-700 relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowUserDropdown(!showUserDropdown)}
+                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 border transition-colors duration-150 relative ${
+                      isCinemaView
+                        ? 'text-[#F8FAFC] bg-[#131720] hover:bg-[#1B202C] border-white/[0.12]'
+                        : 'text-[#0D1117] bg-[#F6F7F9] hover:bg-[#EEF1F5] border-[#E2E6ED]'
+                    }`}
+                  >
                     {currentUser.avatar_url ? (
                       <img src={currentUser.avatar_url} alt="Avatar" className="w-5 h-5 rounded-full object-cover" />
                     ) : (
-                      <User size={18} />
+                      <User size={15} className={isCinemaView ? 'text-[#CBD5E1]' : 'text-[#4B5563]'} aria-hidden="true" />
                     )}
-                    <div className="flex items-center gap-1.5 transition-opacity">
-                      <span className="text-sm font-semibold">{currentUser.name}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[13px] font-semibold max-w-[84px] xl:max-w-[100px] truncate">{currentUser.name}</span>
                       {calculateTotalRecharged(currentUser?.id) >= 3000000 && (
-                        <span className="bg-gradient-to-r from-yellow-400 to-amber-600 text-[#0B1120] text-[9px] px-1.5 py-0.5 rounded font-black shadow-[0_0_10px_rgba(250,204,21,0.5)]">VIP</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold border ${
+                          isCinemaView
+                            ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35'
+                            : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                        }`}>VIP</span>
                       )}
                     </div>
-                    <ChevronDown size={14} className={`transition-transform duration-200 ${showUserDropdown ? 'rotate-180' : ''}`} />
-                    {currentUser.role !== 'admin' && unreadCount > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full animate-pulse">{unreadCount}</span>}
+                    <ChevronDown size={13} className={`${isCinemaView ? 'text-[#94A3B8]' : 'text-[#6B7280]'} transition-transform duration-150 ${showUserDropdown ? 'rotate-180' : ''}`} aria-hidden="true" />
+                    {currentUser.role !== 'admin' && unreadCount > 0 && (
+                      <span className={`absolute -top-1.5 -right-1.5 bg-[#C81B3A] text-white tabular-nums text-[10px] min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full border ${
+                        isCinemaView ? 'border-[#0B0D11]' : 'border-white'
+                      }`}>{unreadCount}</span>
+                    )}
                   </button>
 
-                  {/* DROPDOWN MENU */}
                   {showUserDropdown && (
                     <>
                       <div className="fixed inset-0 z-[29]" onClick={() => setShowUserDropdown(false)}></div>
-                      <div className="absolute right-0 top-full mt-2 w-56 bg-[#151D2F] border border-slate-700 rounded-xl shadow-2xl z-[30] py-2 animate-fade-in overflow-hidden">
-                        <div className="p-4 border-b border-slate-700 flex flex-col items-center justify-center gap-2">
+                      <div className={`absolute right-0 top-full mt-2 w-60 border shadow-xl rounded-2xl dropdown-enter z-[30] py-1.5 overflow-hidden ${
+                        isCinemaView
+                          ? 'bg-[#131720] border-white/[0.12] text-[#F8FAFC]'
+                          : 'bg-white border-[#E2E6ED] text-[#0D1117]'
+                      }`}>
+                        <div className={`p-4 border-b flex flex-col items-center justify-center gap-2 ${
+                          isCinemaView ? 'border-white/[0.09] bg-[#1B202C]/60' : 'border-[#E2E6ED] bg-[#F6F7F9]'
+                        }`}>
                           <div className="relative group cursor-pointer">
-                            <img src={currentUser.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.name)}&background=151D2F&color=fff`} alt="Avatar" className="w-16 h-16 rounded-full object-cover border-2 border-slate-600 group-hover:opacity-50 transition-opacity" />
-                            <label className="absolute inset-0 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
-                              <span className="text-[10px] font-bold text-white bg-black/60 px-2 py-1 rounded">Thay đổi</span>
+                            <img src={currentUser.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.name)}&background=EFF6FF&color=0A58CA`} alt="Avatar" className={`w-12 h-12 rounded-full object-cover border group-hover:opacity-60 transition-opacity duration-150 ${isCinemaView ? 'border-white/15' : 'border-[#E2E6ED]'}`} />
+                            <label className="absolute inset-0 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 cursor-pointer">
+                              <span className="text-[10px] font-semibold text-white bg-[#0B0D11]/90 px-2 py-0.5 rounded-full">Đổi</span>
                               <input type="file" className="hidden" accept="image/*" onChange={(e) => { setShowUserDropdown(false); handleChangeAvatar(e); }} />
                             </label>
                           </div>
                           {currentUser.avatar_url && (
-                            <button onClick={() => { setShowUserDropdown(false); handleRemoveAvatar(); }} className="text-xs text-rose-400 hover:text-rose-300 transition-colors font-semibold">
+                            <button type="button" onClick={() => { setShowUserDropdown(false); handleRemoveAvatar(); }} className={`text-xs hover:underline font-medium ${isCinemaView ? 'text-[#FDA4AF]' : 'text-[#C81B3A]'}`}>
                               Gỡ avatar
                             </button>
                           )}
                         </div>
-                        <button onClick={() => { setShowUserDropdown(false); setCurrentView('security'); setProfileTab('info'); }} className="w-full px-4 py-3 text-left text-sm font-semibold text-slate-300 hover:bg-blue-600/20 hover:text-blue-400 transition-colors flex items-center gap-3">
-                          <User size={18} className="text-blue-400" /> Quản lý chung
+                        <button type="button" onClick={() => { setShowUserDropdown(false); setCurrentView('security'); setProfileTab('info'); }} className={`w-full px-3.5 py-2 text-left text-[13px] font-medium transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#F8FAFC] hover:bg-[#1B202C]' : 'text-[#0D1117] hover:bg-[#EEF1F5]'}`}>
+                          <User size={15} className={isCinemaView ? 'text-[#94A3B8]' : 'text-[#4B5563]'} aria-hidden="true" /> Quản lý chung
                         </button>
-                        <button onClick={() => { setShowUserDropdown(false); setCurrentView('security'); setProfileTab('transfer'); }} className="w-full px-4 py-3 text-left text-sm font-semibold text-slate-300 hover:bg-emerald-600/20 hover:text-emerald-400 transition-colors flex items-center gap-3">
-                          <ArrowLeftRight size={18} className="text-emerald-400" /> Chuyển tiền
+                        <button type="button" onClick={() => { setShowUserDropdown(false); setCurrentView('security'); setProfileTab('transfer'); }} className={`w-full px-3.5 py-2 text-left text-[13px] font-medium transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#F8FAFC] hover:bg-[#1B202C]' : 'text-[#0D1117] hover:bg-[#EEF1F5]'}`}>
+                          <ArrowLeftRight size={15} className={isCinemaView ? 'text-[#34D399]' : 'text-[#0D8A5E]'} aria-hidden="true" /> Chuyển tiền
                         </button>
-                        <button onClick={() => { setShowUserDropdown(false); setCurrentView('security'); setProfileTab('vip'); }} className="w-full px-4 py-3 text-left text-sm font-semibold text-slate-300 hover:bg-yellow-600/20 hover:text-yellow-400 transition-colors flex items-center gap-3">
-                          <Sparkles size={18} className="text-yellow-400" /> VIP
+                        <button type="button" onClick={() => { setShowUserDropdown(false); setCurrentView('security'); setProfileTab('vip'); }} className={`w-full px-3.5 py-2 text-left text-[13px] font-medium transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#F8FAFC] hover:bg-[#1B202C]' : 'text-[#0D1117] hover:bg-[#EEF1F5]'}`}>
+                          <Crown size={15} className={isCinemaView ? 'text-[#F5A623]' : 'text-[#D9820B]'} aria-hidden="true" /> Đặc quyền VIP
                         </button>
 
-                        <div className="border-t border-slate-700 my-1"></div>
-                        {/* Mục game Mộng Thiên Huyễn */}
+                        <div className={`border-t my-1 ${isCinemaView ? 'border-white/[0.09]' : 'border-[#E2E6ED]'}`}></div>
                         <button
+                          type="button"
                           onClick={() => {
                             setShowUserDropdown(false);
-                            requireAuth('bossgame');
-                            setCurrentView('bossgame');
+                            if (!requireAuth('bossgame')) return;
                             if (!bossPlayerSummary) handleGenerateLinkOtp();
                           }}
-                          className="w-full px-4 py-2.5 text-left text-xs font-bold text-amber-400 hover:bg-amber-500/20 transition-colors flex items-center gap-2.5"
+                          className={`w-full px-3.5 py-2 text-left text-xs font-medium transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#F8FAFC] hover:bg-[#1B202C]' : 'text-[#0D1117] hover:bg-[#EEF1F5]'}`}
                         >
-                          <Link size={16} className="text-amber-400" /> {bossPlayerSummary ? `Game: @${bossPlayerSummary.user_id}` : '🔗 Lấy Mã OTP Game'}
+                          <Link size={14} className={isCinemaView ? 'text-[#38BDF8] shrink-0' : 'text-[#0A58CA] shrink-0'} aria-hidden="true" />
+                          <span className="truncate">{bossPlayerSummary ? `Game: @${bossPlayerSummary.user_id}` : 'Lấy mã OTP Game'}</span>
                         </button>
                         {bossPlayerSummary && (
                           <>
                             <button
+                              type="button"
                               onClick={() => {
                                 setShowUserDropdown(false);
-                                requireAuth('bossgame');
-                                setCurrentView('bossgame');
+                                if (!requireAuth('bossgame')) return;
                                 setShowBagModal(true);
                               }}
-                              className="w-full px-4 py-2 text-left text-xs font-semibold text-purple-300 hover:bg-purple-500/20 transition-colors flex items-center gap-2.5"
+                              className={`w-full px-3.5 py-2 text-left text-xs font-medium transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#CBD5E1] hover:text-white hover:bg-[#1B202C]' : 'text-[#4B5563] hover:text-[#0D1117] hover:bg-[#EEF1F5]'}`}
                             >
-                              <Package size={15} className="text-purple-400" /> 🎒 Túi Đồ & Trang Bị
+                              <Package size={14} className={isCinemaView ? 'text-[#38BDF8] shrink-0' : 'text-[#0A58CA] shrink-0'} aria-hidden="true" /> Túi đồ &amp; Trang bị
                             </button>
                             <button
+                              type="button"
                               onClick={() => {
                                 setShowUserDropdown(false);
-                                requireAuth('bossgame');
-                                setCurrentView('bossgame');
+                                if (!requireAuth('bossgame')) return;
                                 fetchAuctionMarketData();
                                 setShowAuctionModal(true);
                               }}
-                              className="w-full px-4 py-2 text-left text-xs font-semibold text-orange-300 hover:bg-orange-500/20 transition-colors flex items-center gap-2.5"
+                              className={`w-full px-3.5 py-2 text-left text-xs font-medium transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#CBD5E1] hover:text-white hover:bg-[#1B202C]' : 'text-[#4B5563] hover:text-[#0D1117] hover:bg-[#EEF1F5]'}`}
                             >
-                              <span className="text-sm">🏛️</span> Sàn Đấu Giá (Chợ Xu)
+                              <Sparkles size={14} className={isCinemaView ? 'text-[#F5A623] shrink-0' : 'text-[#D9820B] shrink-0'} aria-hidden="true" /> Sàn đấu giá (Chợ Xu)
                             </button>
                             <button
+                              type="button"
                               onClick={() => {
                                 setShowUserDropdown(false);
-                                requireAuth('bossgame');
-                                setCurrentView('bossgame');
+                                if (!requireAuth('bossgame')) return;
                                 setShowBossStatModal(true);
                               }}
-                              className="w-full px-4 py-2 text-left text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition-colors flex items-center gap-2.5"
+                              className={`w-full px-3.5 py-2 text-left text-xs font-medium transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#CBD5E1] hover:text-white hover:bg-[#1B202C]' : 'text-[#4B5563] hover:text-[#0D1117] hover:bg-[#EEF1F5]'}`}
                             >
-                              <BarChart2 size={15} className="text-emerald-400" /> 📊 Xem Bảng Stat
+                              <BarChart2 size={14} className={isCinemaView ? 'text-[#34D399] shrink-0' : 'text-[#0D8A5E] shrink-0'} aria-hidden="true" /> Xem bảng Stat
                             </button>
                           </>
                         )}
 
-                        <div className="border-t border-slate-700 my-1"></div>
-                        <button onClick={() => { setShowUserDropdown(false); setConfirmDialog({ title: 'Đăng xuất', message: 'Bạn có chắc muốn đăng xuất?', onConfirm: async () => { await supabase.auth.signOut(); localStorage.removeItem('shop_cached_user'); localStorage.removeItem('shop_user_id'); localStorage.removeItem('shop_boss_target_id'); localStorage.removeItem('shop_linked_game_player'); sessionStorage.removeItem('post_login_view'); sessionStorage.removeItem('post_login_deposit_method'); setBossPlayerSummary(null); setBossTargetId(''); setCurrentUser(null); setCurrentView('dashboard'); showToast('Đã đăng xuất an toàn!'); } }); }} className="w-full px-4 py-3 text-left text-sm font-semibold text-rose-400 hover:bg-rose-600/20 hover:text-rose-300 transition-colors flex items-center gap-3">
-                          <LogOut size={18} /> Đăng xuất
+                        <div className={`border-t my-1 ${isCinemaView ? 'border-white/[0.09]' : 'border-[#E2E6ED]'}`}></div>
+                        <button type="button" onClick={() => { setShowUserDropdown(false); setConfirmDialog({ title: 'Đăng xuất', message: 'Bạn có chắc muốn đăng xuất?', onConfirm: async () => { await supabase.auth.signOut(); localStorage.removeItem('shop_cached_user'); localStorage.removeItem('shop_user_id'); localStorage.removeItem('shop_boss_target_id'); localStorage.removeItem('shop_linked_game_player'); sessionStorage.removeItem('post_login_view'); sessionStorage.removeItem('post_login_deposit_method'); setBossPlayerSummary(null); setBossTargetId(''); setCurrentUser(null); setCurrentView('dashboard'); showToast('Đã đăng xuất an toàn!'); } }); }} className={`w-full px-3.5 py-2 text-left text-[13px] font-semibold transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#FDA4AF] hover:bg-[#C81B3A]/20' : 'text-[#C81B3A] hover:bg-[#FEF2F2]'}`}>
+                          <LogOut size={15} aria-hidden="true" /> Đăng xuất
                         </button>
                       </div>
                     </>
@@ -3516,33 +3732,50 @@ const App = () => {
               </>
             ) : (
               <>
-                <button onClick={() => setCurrentView('login')} className="text-slate-300 hover:text-white text-xs sm:text-sm font-semibold px-2 sm:px-4 py-2 transition-colors">Đăng Nhập</button>
-                <button onClick={() => setCurrentView('register')} className="bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg shadow-lg shadow-blue-600/20 transition-colors">Đăng Ký</button>            </>
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('login')}
+                  className={`inline-flex items-center justify-center min-h-[40px] font-semibold text-xs sm:text-sm px-2 sm:px-3 py-2 rounded-full transition-colors duration-150 whitespace-nowrap ${
+                    isCinemaView ? 'text-[#F8FAFC] hover:text-[#38BDF8]' : 'text-[#0D1117] hover:text-[#0A58CA]'
+                  }`}
+                >
+                  Đăng nhập
+                </button>
+                <button type="button" onClick={() => setCurrentView('register')} className="btn-royal-primary rounded-full px-3 sm:px-5 py-2 min-h-[40px] text-xs sm:text-sm whitespace-nowrap">Đăng ký</button>
+              </>
             )}
           </div>
         </div>
       </header>
-      <div className="bg-gradient-to-r from-emerald-900/40 via-blue-900/40 to-rose-900/40 border-b border-slate-800 text-center py-1.5 px-4 shadow-sm hidden sm:block">
-        <p className="text-xs md:text-sm font-semibold text-slate-300">
-          🎉 <strong className="text-emerald-400">TIN VUI:</strong> Hệ thống đã hỗ trợ <span className="text-white font-bold">Nạp Tiền Bằng Thẻ Cào</span> siêu tốc 24/7!
-          <button onClick={() => { requireAuth('naptien'); setDepositMethod('card'); }} className="ml-2 text-rose-400 hover:text-rose-300 underline font-bold transition-colors">
-            Thử ngay
-          </button>
-        </p>
-      </div>
-    </>
-  );
+    );
+  };
   const renderForgotPasswordScreen = () => (
-    <div className="min-h-screen bg-[#0B1120] flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-[#151D2F] border border-slate-800 rounded-2xl p-8 shadow-2xl">
-        <h2 className="text-2xl font-bold text-white mb-2 text-center">Khôi phục mật khẩu</h2>
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex items-center justify-center p-4 pb-24 md:pb-8 relative">
+      <button type="button" onClick={() => setCurrentView('dashboard')} className="absolute top-4 left-4 sm:top-6 sm:left-6 btn-surface-secondary text-sm">
+        <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
+      </button>
+      <button
+        type="button"
+        onClick={toggleTheme}
+        data-testid="theme-toggle"
+        aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+        title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+        className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96]"
+      >
+        {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+      </button>
+      <div className="max-w-md w-full bg-white border border-[#E2E6ED] rounded-2xl p-6 sm:p-8 modal-enter shadow-[0_20px_48px_-12px_rgba(13,17,23,0.12)]">
+        <h1 className="text-xl font-bold text-[#0D1117] tracking-[-0.01em] mb-2 text-center text-balance">Khôi phục mật khẩu</h1>
         {forgotPasswordStep === 1 && (
           <>
-            <p className="text-slate-400 text-sm text-center mb-6">Nhập Email (@gmail.com) bạn đã đăng ký, chúng tôi sẽ gửi mã xác thực gồm 6 số.</p>
+            <p className="text-[#4B5563] text-sm text-center mb-6 leading-relaxed">Nhập Email (@gmail.com) bạn đã đăng ký, chúng tôi sẽ gửi mã xác thực gồm 6 số.</p>
             <form onSubmit={handleForgotPassword} className="space-y-4">
-              <input name="email" type="email" pattern="[a-zA-Z0-9._%+\-]+@[gG][mM][aA][iI][lL]\.[cC][oO][mM]" required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 outline-none focus:border-blue-500" placeholder="Nhập Email (@gmail.com) của bạn..." title="Vui lòng nhập đúng định dạng Email @gmail.com" />
-              <button type="submit" disabled={isRecovering} className={`w-full ${isRecovering ? 'bg-blue-800 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'} text-white font-bold py-3 rounded-lg shadow-lg flex items-center justify-center gap-2 transition-colors`}>
-                {isRecovering ? <><RefreshCw className="animate-spin" size={20} /> Đang gửi mã...</> : 'Gửi Mã Xác Thực'}
+              <div>
+                <label htmlFor="forgot-email" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Email đăng ký</label>
+                <input id="forgot-email" name="email" type="email" spellCheck={false} pattern="[a-zA-Z0-9._%+\-]+@[gG][mM][aA][iI][lL]\.[cC][oO][mM]" required className="input-light w-full px-3.5 py-2.5 text-sm" placeholder="name@gmail.com…" title="Vui lòng nhập đúng định dạng Email @gmail.com" />
+              </div>
+              <button type="submit" disabled={isRecovering} className="w-full btn-royal-primary">
+                {isRecovering ? <><RefreshCw className="animate-spin" size={16} aria-hidden="true" /> Đang gửi mã…</> : 'Gửi mã xác thực'}
               </button>
             </form>
           </>
@@ -3550,11 +3783,14 @@ const App = () => {
 
         {forgotPasswordStep === 2 && (
           <>
-            <p className="text-slate-400 text-sm text-center mb-6">Mã xác thực 6 số đã được gửi đến <strong>{recoveryEmail}</strong>. Vui lòng kiểm tra hộp thư (kể cả thư rác).</p>
+            <p className="text-[#4B5563] text-sm text-center mb-6 leading-relaxed">Mã xác thực 6 số đã được gửi đến <strong className="text-[#0D1117]">{recoveryEmail}</strong>. Vui lòng kiểm tra hộp thư (kể cả thư rác).</p>
             <form onSubmit={handleVerifyRecoveryOtp} className="space-y-4">
-              <input name="otp" type="text" maxLength="6" required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 outline-none focus:border-blue-500 tracking-widest text-center text-xl font-bold" placeholder="------" />
-              <button type="submit" disabled={isRecovering} className={`w-full ${isRecovering ? 'bg-blue-800 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'} text-white font-bold py-3 rounded-lg shadow-lg flex items-center justify-center gap-2 transition-colors`}>
-                {isRecovering ? <><RefreshCw className="animate-spin" size={20} /> Đang kiểm tra...</> : 'Xác Nhận Mã'}
+              <div>
+                <label htmlFor="forgot-otp" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Mã xác thực (6 số)</label>
+                <input id="forgot-otp" name="otp" type="text" inputMode="numeric" spellCheck={false} maxLength="6" required className="input-light w-full px-3.5 py-2.5 font-mono tabular-nums tracking-[0.4em] text-center text-lg font-semibold" placeholder="------" />
+              </div>
+              <button type="submit" disabled={isRecovering} className="w-full btn-royal-primary">
+                {isRecovering ? <><RefreshCw className="animate-spin" size={16} aria-hidden="true" /> Đang kiểm tra…</> : 'Xác nhận mã'}
               </button>
             </form>
           </>
@@ -3562,88 +3798,129 @@ const App = () => {
 
         {forgotPasswordStep === 3 && (
           <>
-            <p className="text-slate-400 text-sm text-center mb-6">Xác thực thành công. Vui lòng tạo mật khẩu mới.</p>
+            <p className="text-[#4B5563] text-sm text-center mb-6 leading-relaxed">Xác thực thành công. Vui lòng tạo mật khẩu mới.</p>
             <form onSubmit={handleSetNewPassword} className="space-y-4">
               <div className="relative">
-                <input name="newPassword" type={showNewPass ? "text" : "password"} required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 outline-none focus:border-blue-500 pr-10" placeholder="Mật khẩu mới" />
-                <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-3 text-slate-500 hover:text-white transition-colors">
-                  {showNewPass ? <EyeOff size={20} /> : <Eye size={20} />}
+                <label htmlFor="forgot-new-pass" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Mật khẩu mới</label>
+                <input id="forgot-new-pass" name="newPassword" type={showNewPass ? "text" : "password"} required className="input-light w-full px-3.5 py-2.5 pr-10 text-sm" placeholder="Mật khẩu mới…" />
+                <button type="button" onClick={() => setShowNewPass(!showNewPass)} aria-label={showNewPass ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'} className="absolute right-2.5 top-[31px] text-[#6B7280] hover:text-[#0D1117] transition-colors duration-150 p-1">
+                  {showNewPass ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                 </button>
               </div>
               <div className="relative">
-                <input name="confirmPassword" type={showConfirmPass ? "text" : "password"} required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 outline-none focus:border-blue-500 pr-10" placeholder="Nhập lại mật khẩu mới" />
-                <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-3 text-slate-500 hover:text-white transition-colors">
-                  {showConfirmPass ? <EyeOff size={20} /> : <Eye size={20} />}
+                <label htmlFor="forgot-confirm-pass" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Nhập lại mật khẩu mới</label>
+                <input id="forgot-confirm-pass" name="confirmPassword" type={showConfirmPass ? "text" : "password"} required className="input-light w-full px-3.5 py-2.5 pr-10 text-sm" placeholder="Nhập lại mật khẩu mới…" />
+                <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} aria-label={showConfirmPass ? 'Ẩn xác nhận mật khẩu' : 'Hiện xác nhận mật khẩu'} className="absolute right-2.5 top-[31px] text-[#6B7280] hover:text-[#0D1117] transition-colors duration-150 p-1">
+                  {showConfirmPass ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                 </button>
               </div>
-              <button type="submit" disabled={isRecovering} className={`w-full ${isRecovering ? 'bg-blue-800 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'} text-white font-bold py-3 rounded-lg shadow-lg flex items-center justify-center gap-2 transition-colors`}>
-                {isRecovering ? <><RefreshCw className="animate-spin" size={20} /> Đang cập nhật...</> : 'Đổi Mật Khẩu'}
+              <button type="submit" disabled={isRecovering} className="w-full btn-royal-primary">
+                {isRecovering ? <><RefreshCw className="animate-spin" size={16} aria-hidden="true" /> Đang cập nhật…</> : 'Đổi mật khẩu'}
               </button>
             </form>
           </>
         )}
-        <button onClick={() => setCurrentView('login')} className="w-full mt-4 text-slate-400 text-sm hover:text-white transition-colors">Quay lại đăng nhập</button>
+        <button type="button" onClick={() => setCurrentView('login')} className="w-full mt-5 min-h-[40px] text-[#4B5563] text-sm hover:text-[#0A58CA] transition-colors duration-150 font-medium">Quay lại đăng nhập</button>
       </div>
     </div>
   );
   const renderLoginScreen = () => (
-    <div className="min-h-screen bg-[#0B1120] flex items-center justify-center p-4">
-      <button onClick={() => setCurrentView('dashboard')} className="absolute top-6 left-6 text-slate-400 hover:text-white flex items-center gap-2"><ArrowRight className="rotate-180" size={18} /> Về trang chủ</button>
-      <div className="max-w-md w-full bg-[#151D2F] border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="p-8 text-center border-b border-slate-800 bg-[#0B1120]/50 flex justify-center">
-          <CustomLogo />
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex items-center justify-center p-4 pb-24 md:pb-8 relative">
+      <button type="button" onClick={() => setCurrentView('dashboard')} className="absolute top-4 left-4 sm:top-6 sm:left-6 btn-surface-secondary text-sm">
+        <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
+      </button>
+      <button
+        type="button"
+        onClick={toggleTheme}
+        data-testid="theme-toggle"
+        aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+        title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+        className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96]"
+      >
+        {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+      </button>
+      <div className="max-w-md w-full bg-white border border-[#E2E6ED] rounded-2xl overflow-hidden modal-enter shadow-[0_20px_48px_-12px_rgba(13,17,23,0.12)]">
+        <div className="p-6 text-center border-b border-[#E2E6ED] bg-[#F6F7F9] flex flex-col items-center gap-2.5">
+          <CustomLogo imgClassName="h-20 sm:h-24 w-auto object-contain drop-shadow-[0_2px_8px_rgba(13,17,23,0.16)]" />
+          <p className="text-xs font-medium text-[#4B5563]">Đăng nhập hệ thống Shop Tiến Gaming</p>
         </div>
-        <div className="p-8">
+        <div className="p-6 sm:p-7">
           <form className="space-y-4" onSubmit={handleLogin}>
             <div>
-              <label className="block text-sm text-slate-400 mb-1">Tài khoản (SĐT hoặc Email @gmail.com)</label>
-              <input name="contact" type="text" required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 focus:border-blue-500 outline-none" placeholder="Nhập SĐT (bắt đầu bằng 0) hoặc Email (@gmail.com)..." />
+              <label htmlFor="login-contact" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Tài khoản (SĐT hoặc Email @gmail.com)</label>
+              <input id="login-contact" name="contact" type="text" autoComplete="username" spellCheck={false} required className="input-light w-full px-3.5 py-2.5 text-sm" placeholder="SĐT hoặc Email @gmail.com…" />
             </div>
             <div className="relative">
-              <label className="block text-sm text-slate-400 mb-1">Mật khẩu</label>
-              <input name="password" type={showPassword ? "text" : "password"} required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 focus:border-blue-500 outline-none pr-10" placeholder="123456" />
-              <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-[34px] text-slate-500 hover:text-white transition-colors">
-                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+              <label htmlFor="login-password" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Mật khẩu</label>
+              <input id="login-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required className="input-light w-full px-3.5 py-2.5 pr-10 text-sm" placeholder="••••••" />
+              <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} className="absolute right-2.5 top-[31px] text-[#6B7280] hover:text-[#0D1117] transition-colors duration-150 p-1">
+                {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
               </button>
             </div>
-            <div className="flex justify-end mt-1">
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => setCurrentView('forgot-password')}
-                className="text-xs text-blue-400 hover:underline"
+                className="text-xs text-[#0A58CA] hover:text-[#0847A6] font-semibold hover:underline underline-offset-4 transition-colors duration-150"
               >
                 Quên mật khẩu?
               </button>
             </div>
-            <button type="submit" disabled={isLoggingIn} className={`w-full ${isLoggingIn ? 'bg-blue-800 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'} text-white font-medium py-3 rounded-lg mt-6 shadow-lg flex items-center justify-center gap-2 transition-colors`}>
+            <button type="submit" disabled={isLoggingIn} className="w-full btn-royal-primary">
               {isLoggingIn ? (
                 <>
-                  <RefreshCw className="animate-spin" size={20} />
-                  Đang xử lý...
+                  <RefreshCw className="animate-spin" size={16} aria-hidden="true" />
+                  Đang xử lý…
                 </>
               ) : (
                 'Đăng nhập'
               )}
             </button>
           </form>
-          <div className="mt-6 text-center text-slate-400 text-sm">Chưa có tài khoản? <button onClick={() => setCurrentView('register')} className="text-blue-400 font-bold hover:underline">Đăng ký ngay</button></div>
+          <div className="mt-6 pt-5 border-t border-[#E2E6ED] text-center text-[#4B5563] text-sm">
+            Chưa có tài khoản? <button type="button" onClick={() => setCurrentView('register')} className="text-[#0A58CA] hover:text-[#0847A6] font-semibold hover:underline underline-offset-4">Đăng ký ngay</button>
+          </div>
         </div>
       </div>
     </div>
   );
 
   const renderRegisterScreen = () => (
-    <div className="min-h-screen bg-[#0B1120] flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-[#151D2F] border border-slate-800 rounded-2xl shadow-2xl p-8">
-        <h2 className="text-2xl font-bold text-white mb-6 text-center">Tạo tài khoản mới</h2>
-        <form className="space-y-4" onSubmit={handleRegister}>
-          <input name="name" type="text" minLength="3" required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 outline-none" placeholder="Họ và tên hiển thị (ít nhất 3 ký tự)" />
-          <input name="phone" type="tel" pattern="0[0-9]{9,10}" maxLength="11" onInput={enforcePhoneZeroInput} required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 outline-none" placeholder="Số điện thoại (bắt đầu bằng số 0, 10-11 số)" title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số" />
-          <input name="email" type="email" pattern="[a-zA-Z0-9._%+\-]+@[gG][mM][aA][iI][lL]\.[cC][oO][mM]" required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 outline-none" placeholder="Email (@gmail.com)" title="Vui lòng nhập Email đúng định dạng @gmail.com" />
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex items-center justify-center p-4 pb-24 md:pb-8 relative">
+      <button type="button" onClick={() => setCurrentView('dashboard')} className="absolute top-4 left-4 sm:top-6 sm:left-6 btn-surface-secondary text-sm">
+        <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
+      </button>
+      <button
+        type="button"
+        onClick={toggleTheme}
+        data-testid="theme-toggle"
+        aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+        title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+        className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96]"
+      >
+        {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+      </button>
+      <div className="max-w-md w-full bg-white border border-[#E2E6ED] rounded-2xl p-6 sm:p-7 mt-12 sm:mt-0 modal-enter shadow-[0_20px_48px_-12px_rgba(13,17,23,0.12)]">
+        <h1 className="text-xl font-bold text-[#0D1117] tracking-[-0.01em] mb-1 text-center text-balance">Tạo tài khoản mới</h1>
+        <p className="text-xs text-[#4B5563] text-center mb-6">Đăng ký nhanh để mua acc, thuê nick và nạp game tự động</p>
+        <form className="space-y-3.5" onSubmit={handleRegister}>
+          <div>
+            <label htmlFor="reg-name" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Họ và tên hiển thị</label>
+            <input id="reg-name" name="name" type="text" minLength="3" autoComplete="name" required className="input-light w-full px-3.5 py-2.5 text-sm" placeholder="Ít nhất 3 ký tự…" />
+          </div>
+          <div>
+            <label htmlFor="reg-phone" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Số điện thoại</label>
+            <input id="reg-phone" name="phone" type="tel" inputMode="tel" pattern="0[0-9]{9,10}" maxLength="11" onInput={enforcePhoneZeroInput} required className="input-light w-full px-3.5 py-2.5 tabular-nums text-sm" placeholder="0912345678…" title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số" />
+          </div>
+          <div>
+            <label htmlFor="reg-email" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Email (@gmail.com)</label>
+            <input id="reg-email" name="email" type="email" spellCheck={false} pattern="[a-zA-Z0-9._%+\-]+@[gG][mM][aA][iI][lL]\.[cC][oO][mM]" required className="input-light w-full px-3.5 py-2.5 text-sm" placeholder="name@gmail.com…" title="Vui lòng nhập Email đúng định dạng @gmail.com" />
+          </div>
           <div className="relative">
-            <input name="password" type={showPassword ? "text" : "password"} required className="w-full px-4 py-3 bg-[#0B1120] text-white rounded-lg border border-slate-700 outline-none pr-10" placeholder="Mật khẩu" />
-            <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-slate-500 hover:text-white transition-colors">
-              {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+            <label htmlFor="reg-password" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Mật khẩu</label>
+            <input id="reg-password" name="password" type={showPassword ? "text" : "password"} autoComplete="new-password" required className="input-light w-full px-3.5 py-2.5 pr-10 text-sm" placeholder="Mật khẩu…" />
+            <button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} className="absolute right-2.5 top-[31px] text-[#6B7280] hover:text-[#0D1117] transition-colors duration-150 p-1">
+              {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
             </button>
           </div>
           <input name="company_website" type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
@@ -3652,166 +3929,125 @@ const App = () => {
             onExpire={() => setRegisterTurnstileToken('')}
             resetSignal={registerTurnstileReset}
           />
-          <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 rounded-lg mt-4 shadow-lg">Tạo Tài Khoản</button>
+          <button type="submit" className="w-full btn-royal-primary mt-2">Tạo tài khoản</button>
         </form>
-        <button onClick={() => setCurrentView('login')} className="w-full mt-4 text-slate-400 text-sm hover:text-white">Quay lại đăng nhập</button>
+        <div className="mt-5 pt-4 border-t border-[#E2E6ED] text-center">
+          <button type="button" onClick={() => setCurrentView('login')} className="text-[#4B5563] text-sm hover:text-[#0D1117] font-medium transition-colors duration-150">Đã có tài khoản? <span className="text-[#0A58CA] font-semibold">Quay lại đăng nhập</span></button>
+        </div>
       </div>
     </div>
   );
 
   const renderFooter = () => (
-    <footer
-      className="w-full bg-[#090E1A] border-t border-slate-800/80 mt-16 text-slate-300"
-      style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-    >
-      <div className="w-full max-w-7xl mx-auto px-4 lg:px-6 lg:pr-20 2xl:px-8 pt-10 pb-24 md:pb-10">
+    <footer className="w-full bg-[#0B0D11] text-[#F8FAFC] border-t border-white/[0.09] mt-14">
+      <div className="w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-12 pb-28 md:pb-12">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-          {/* Cột 1: Thương hiệu & giờ hỗ trợ */}
-          <div className="sm:col-span-2 lg:col-span-4 space-y-3.5 text-left">
-            <img
-              src="/Tiengaming.png"
-              alt="Shop Tiến Gaming"
-              className="h-10 w-auto object-contain"
-            />
-            <p className="text-sm text-slate-400 leading-relaxed max-w-sm">
-              Mua bán, cho thuê tài khoản game, cày thuê và trung gian giao dịch tự động. Nhận thông tin ngay sau khi thanh toán, bảo hành 1 đổi 1 nếu sai dữ liệu.
+          {/* CỘT THƯƠNG HIỆU & GIỜ HOẠT ĐỘNG */}
+          <div className="lg:col-span-4 flex flex-col items-start gap-3.5">
+            <img src="/Tiengaming.png" alt="Shop Tiến Gaming" className="h-16 sm:h-[72px] w-auto object-contain drop-shadow-[0_2px_10px_rgba(245,166,35,0.25)]" />
+            <p className="text-sm text-[#CBD5E1] leading-relaxed max-w-sm">
+              Hệ thống mua bán, cho thuê tài khoản game và nạp tự động uy tín. Giao acc tự động 1 giây, bảo hành minh bạch.
             </p>
-            <div className="flex items-center gap-2 text-xs text-slate-400 pt-1">
-              <Clock size={14} className="text-slate-500 shrink-0" aria-hidden="true" />
-              <span>
-                Hỗ trợ trực tiếp <strong className="text-slate-200 font-medium tabular-nums">08:00 – 23:00</strong> · Hệ thống tự động 24/7
-              </span>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#131720] border border-white/[0.09] text-xs text-[#CBD5E1]">
+              <Clock size={13} className="text-[#38BDF8] shrink-0" aria-hidden="true" />
+              <span>Giờ hỗ trợ: <strong className="text-white tabular-nums font-semibold">8h00 – 23h00</strong> · Thẻ cào 24/7</span>
             </div>
           </div>
 
-          {/* Cột 2: Dịch vụ */}
-          <div className="lg:col-span-2 text-left">
-            <h4 className="text-sm font-semibold text-white mb-3.5">Dịch vụ</h4>
-            <ul className="space-y-2.5 text-sm text-slate-400">
+          {/* CỘT 1: DỊCH VỤ */}
+          <div className="lg:col-span-2 flex flex-col items-start">
+            <h4 className="text-sm font-semibold text-white mb-3.5">Dịch vụ chính</h4>
+            <ul className="space-y-2.5 text-sm text-[#CBD5E1]">
               <li>
-                <button
-                  type="button"
-                  onClick={() => { setCurrentView('dashboard'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  className="hover:text-white transition-colors duration-150 text-left"
-                >
-                  Mua bán &amp; thuê acc
+                <button type="button" onClick={() => { setCurrentView('dashboard'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
+                  Mua Bán &amp; Thuê Acc
                 </button>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => { requireAuth('bossgame'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  className="hover:text-white transition-colors duration-150 text-left"
-                >
+                <button type="button" onClick={() => { requireAuth('bossgame'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
                   Nạp Mộng Thiên Huyễn
                 </button>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => { setCurrentView('caythue'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  className="hover:text-white transition-colors duration-150 text-left"
-                >
-                  Cày thuê rank &amp; sự kiện
+                <button type="button" onClick={() => { setCurrentView('caythue'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
+                  Cày Thuê Rank &amp; Sự Kiện
                 </button>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => { setCurrentView('donate'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  className="hover:text-white transition-colors duration-150 text-left"
-                >
+                <button type="button" onClick={() => { setCurrentView('donate'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
                   Donate Live
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Cột 3: Tài khoản */}
-          <div className="lg:col-span-2 text-left">
+          {/* CỘT 2: TÀI KHOẢN & TIỆN ÍCH */}
+          <div className="lg:col-span-2 flex flex-col items-start">
             <h4 className="text-sm font-semibold text-white mb-3.5">Tài khoản</h4>
-            <ul className="space-y-2.5 text-sm text-slate-400">
+            <ul className="space-y-2.5 text-sm text-[#CBD5E1]">
               <li>
-                <button
-                  type="button"
-                  onClick={() => { requireAuth('naptien'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  className="hover:text-white transition-colors duration-150 text-left"
-                >
-                  Nạp tiền ví
+                <button type="button" onClick={() => { requireAuth('naptien'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
+                  Nạp Tiền Ví Tự Động
                 </button>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => { requireAuth('lichsu'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  className="hover:text-white transition-colors duration-150 text-left"
-                >
-                  Lịch sử giao dịch
+                <button type="button" onClick={() => { requireAuth('lichsu'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
+                  Lịch Sử Giao Dịch
                 </button>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => { setCurrentView('vip_info'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  className="hover:text-white transition-colors duration-150 text-left"
-                >
-                  Đặc quyền VIP
+                <button type="button" onClick={() => { setCurrentView('vip_info'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
+                  Đặc Quyền VIP
                 </button>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => { requireAuth('security'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  className="hover:text-white transition-colors duration-150 text-left"
-                >
-                  Bảo mật &amp; hỗ trợ
+                <button type="button" onClick={() => { requireAuth('security'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
+                  Bảo Mật &amp; Hỗ Trợ
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Cột 4: Liên hệ trực tiếp & trung gian */}
-          <div className="sm:col-span-2 lg:col-span-4 text-left">
-            <h4 className="text-sm font-semibold text-white mb-3.5">Liên hệ trực tiếp</h4>
-            <div className="divide-y divide-slate-800/80 border-y border-slate-800/80">
-              <a
-                href="https://zalo.me/0938240332"
-                target="_blank"
-                rel="noreferrer"
-                className="py-2.5 flex items-center justify-between gap-4 text-sm group"
-              >
-                <span className="text-slate-400 group-hover:text-slate-300 transition-colors">Zalo hỗ trợ</span>
-                <span className="text-white font-medium tabular-nums group-hover:text-blue-400 transition-colors">0938.240.332</span>
+          {/* CỘT 3: LIÊN HỆ TRỰC TIẾP */}
+          <div className="lg:col-span-4 flex flex-col items-start">
+            <h4 className="text-sm font-semibold text-white mb-3.5">Kênh liên hệ &amp; Cộng đồng</h4>
+            <div className="flex flex-col gap-2 w-full">
+              <a href="https://zalo.me/0938240332" target="_blank" rel="noreferrer" className="flex items-center gap-3 bg-[#131720] hover:bg-[#1B202C] border border-white/[0.09] hover:border-white/20 px-3.5 py-2.5 rounded-xl transition-colors duration-150">
+                <div className="w-7 h-7 bg-[#0068FF] rounded-lg flex items-center justify-center shrink-0">
+                  <span className="text-white font-bold text-[10px]">Zalo</span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-[#94A3B8]">Hỗ trợ Zalo</p>
+                  <p className="tabular-nums text-xs font-semibold text-white">0938.240.332</p>
+                </div>
               </a>
-              <a
-                href="https://www.facebook.com/giatien2408/"
-                target="_blank"
-                rel="noreferrer"
-                className="py-2.5 flex items-center justify-between gap-4 text-sm group"
-              >
-                <span className="text-slate-400 group-hover:text-slate-300 transition-colors">Facebook Admin</span>
-                <span className="text-white font-medium group-hover:text-blue-400 transition-colors">Nhâm Gia Tiến</span>
+
+              <a href="https://www.facebook.com/profile.php?id=61590569433504" target="_blank" rel="noreferrer" className="flex items-center gap-3 bg-[#131720] hover:bg-[#1B202C] border border-white/[0.09] hover:border-white/20 px-3.5 py-2.5 rounded-xl transition-colors duration-150">
+                <div className="w-7 h-7 bg-[#1877F2] rounded-lg flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="white" aria-hidden="true"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z" /></svg>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-[#94A3B8]">Admin Facebook</p>
+                  <p className="text-xs font-semibold text-white truncate">Nhâm Gia Tiến</p>
+                </div>
               </a>
-              <a
-                href={DISCORD_INVITE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="py-2.5 flex items-center justify-between gap-4 text-sm group"
-              >
-                <span className="text-slate-400 group-hover:text-slate-300 transition-colors">Cộng đồng</span>
-                <span className="text-white font-medium group-hover:text-blue-400 transition-colors">Server Discord</span>
+
+              <a href={DISCORD_INVITE_URL} target="_blank" rel="noreferrer" className="flex items-center gap-3 bg-[#131720] hover:bg-[#1B202C] border border-white/[0.09] hover:border-[#5865F2]/60 px-3.5 py-2.5 rounded-xl transition-colors duration-150">
+                <div className="w-7 h-7 bg-[#5865F2] rounded-lg flex items-center justify-center shrink-0">
+                  <DiscordIcon className="w-4 h-4 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-[#94A3B8]">Cộng đồng Discord</p>
+                  <p className="text-xs font-semibold text-white">Tham gia Server 24/7</p>
+                </div>
               </a>
             </div>
-            <p className="text-xs text-slate-500 mt-3 leading-relaxed">
-              Nhận tìm acc theo yêu cầu và trung gian giao dịch (phí từ 2,5%). Chỉ liên hệ qua các kênh trên để tránh giả mạo.
-            </p>
           </div>
         </div>
 
-        {/* Thanh bản quyền đáy trang */}
-        <div className="mt-8 pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500">
-          <p>© 2026 Shop Tiến Gaming. Bảo lưu mọi quyền.</p>
-          <p>shoptiengaming.com · Giao dịch tự động &amp; bảo mật</p>
+        <div className="mt-10 pt-6 border-t border-white/[0.09] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-[#94A3B8]">
+          <p>© {new Date().getFullYear()} Shop Tiến Gaming. Vận hành tự động trên Web &amp; Android APK.</p>
+          <p>Trung gian uy tín · Bảo hành 1 đổi 1 theo quy định</p>
         </div>
       </div>
     </footer>
@@ -3819,93 +4055,103 @@ const App = () => {
 
   const renderBoostingCard = (b, index) => {
     let gName = b.game || '';
-    let gAvatar = null;
     try {
       const parsed = JSON.parse(b.game);
       gName = parsed.name || '';
-      gAvatar = parsed.avatar || null;
     } catch { /* ignore */ }
 
-    return (
-      <div key={b.id} className="bg-[#151D2F] h-full border border-slate-800 rounded-2xl hover:border-blue-500/50 transition-all shadow-xl group flex flex-col relative mt-5 hover:-translate-y-1">
-        <div className="flex justify-center -mt-5 relative z-30">
-          <div className="flex items-center gap-2 bg-gradient-to-r from-[#1a2744] to-[#1e2d4a] border border-blue-500/30 rounded-full pl-1 pr-4 py-1 shadow-xl shadow-blue-500/10">
-            {gAvatar && <img src={gAvatar} alt={gName} className="w-8 h-8 md:w-9 md:h-9 rounded-full object-cover shrink-0 ring-2 ring-blue-400/50" />}
-            <span className="text-xs md:text-sm font-black text-blue-300 whitespace-nowrap">{gName}</span>
-          </div>
-        </div>
+    const discountPct = b.oldPrice > b.price
+      ? Math.round(((b.oldPrice - b.price) / b.oldPrice) * 100)
+      : (b.discountPercent || 0);
 
-        <div className="flex-1 flex flex-col relative overflow-hidden rounded-xl">
-          {(b.oldPrice > b.price || b.discountPercent > 0) && (
-            <div className="absolute top-3 md:top-6 -right-12 md:-right-10 w-36 md:w-40 text-center transform rotate-45 bg-gradient-to-r from-red-600 via-rose-500 to-red-600 text-white font-black text-[8px] md:text-[11px] py-0.5 md:py-1 shadow-lg z-30 border-y border-white/20 uppercase tracking-widest pointer-events-none mt-4">
-              GIẢM {b.oldPrice > b.price ? Math.round(((b.oldPrice - b.price) / b.oldPrice) * 100) : b.discountPercent}%
+    const openBoostingModal = () => {
+      if (!currentUser) return requireAuth('login');
+      setSelectedBoostRank(0);
+      const firstOpt = b.rankOptions?.[0];
+      setBoostSubTier(firstOpt?.inputType === 'bac' && (firstOpt?.tierCount || 1) > 1 ? toRoman(firstOpt?.tierCount || 1) : '');
+      setBoostCurrentPoints('');
+      setBoostTargetPoints('');
+      setBoostTargetRank('');
+      setBoostQuantity(1);
+      setBoostingModalData(b);
+    };
+
+    const isCumulative = b.rankOptions && b.rankOptions.length > 0 && b.rankOptions[0].points !== undefined;
+    const isRankTierCumulative = isCumulative && (
+      b.rankOptions.some(opt => /(?<![\p{L}\p{N}_])(I|II|III|IV|V|VI|VII|VIII|IX|X)(?![\p{L}\p{N}_])/u.test(opt.name || '')) ||
+      b.rankOptions.every((opt, i) => opt.points === i)
+    );
+    const positiveOptionPrices = (b.rankOptions || [])
+      .map(opt => Number(opt?.price || opt?.comboPrice || 0))
+      .filter(p => p > 0);
+    const minPositiveOptionPrice = positiveOptionPrices.length > 0 ? Math.min(...positiveOptionPrices) : 0;
+    const cumulativeUnit = isRankTierCumulative ? '/bậc' : (b.rankOptions?.[0]?.points !== undefined ? '/điểm' : '/bậc');
+
+    const displayPrice = b.oldPrice > b.price
+      ? b.price
+      : (b.discountPercent > 0 ? b.price - Math.floor(b.price * (b.discountPercent / 100)) : b.price);
+    const strikePrice = b.oldPrice > b.price ? b.oldPrice : (b.discountPercent > 0 ? b.price : 0);
+
+    const parsedImages = typeof b.image === 'string'
+      ? b.image.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    return (
+      <div key={b.id} className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
+        <div className="relative">
+          {discountPct > 0 && (
+            <div className="absolute top-2 right-2 z-20 pointer-events-none">
+              <span className="tabular-nums text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#C83717] text-white shadow-sm">
+                -{discountPct}%
+              </span>
             </div>
           )}
 
-          {b.image && (
+          {parsedImages.length > 0 ? (
             <ImageCarousel
-              images={b.image.split(',')}
+              images={parsedImages}
               title={b.title}
               setFullScreenImage={setFullScreenImage}
               index={index}
-              isFeatured={(() => { try { return JSON.parse(b.game).isFeatured; } catch { return false; } })()}
             />
-          )}
-
-          <div className="p-2 md:p-4 flex-1 flex flex-col relative z-10 bg-[#151D2F]">
-            <h4 className="text-sm md:text-base font-black text-white text-center mb-1 line-clamp-2 cursor-pointer hover:text-blue-400 leading-tight px-1 whitespace-pre-line" title={b.title} onClick={() => {
-              setSelectedBoostRank(0);
-              const firstOpt = b.rankOptions?.[0];
-              setBoostSubTier(firstOpt?.inputType === 'bac' && (firstOpt?.tierCount || 1) > 1 ? toRoman(firstOpt?.tierCount || 1) : '');
-              setBoostCurrentPoints('');
-              setBoostTargetPoints('');
-              setBoostTargetRank('');
-              setBoostQuantity(1);
-              setBoostingModalData(b);
-            }}>{b.title}</h4>
-            <p className="text-[10px] md:text-xs text-slate-400 mb-2 flex-grow whitespace-pre-wrap text-center px-1 line-clamp-2">{b.desc}</p>
-            <div className="border-t border-slate-800 pt-2 md:pt-4 flex flex-col gap-2 md:gap-3 flex-1">
-              {(() => {
-                const isCumulative = b.rankOptions && b.rankOptions.length > 0 && b.rankOptions[0].points !== undefined;
-                return (
-                  <>
-                    <div className="flex flex-col sm:flex-row gap-1.5 justify-center items-center text-center">
-                      {!isCumulative && (
-                        <div className="flex flex-col items-center py-1.5">
-                          <p className="text-[10px] md:text-xs tracking-wider text-slate-500 font-bold mb-0.5 uppercase">GIÁ TỪ</p>
-                          {b.oldPrice > b.price ? (
-                            <>
-                              <p className="text-xs md:text-sm font-bold text-slate-500 line-through mb-0.5">{new Intl.NumberFormat('vi-VN').format(b.oldPrice)}đ</p>
-                              <p className="text-lg md:text-2xl mt-0.5 font-black text-rose-500">{new Intl.NumberFormat('vi-VN').format(b.price)}<span className="text-xs md:text-sm opacity-70 ml-0.5">đ{b.priceUnit && `/${b.priceUnit}`}</span></p>
-                            </>
-                          ) : b.discountPercent > 0 ? (
-                            <>
-                              <p className="text-xs md:text-sm font-bold text-slate-500 line-through mb-0.5">{new Intl.NumberFormat('vi-VN').format(b.price)}đ</p>
-                              <p className="text-lg md:text-2xl mt-0.5 font-black text-rose-500">{new Intl.NumberFormat('vi-VN').format(b.price - Math.floor(b.price * (b.discountPercent / 100)))}<span className="text-xs md:text-sm opacity-70 ml-0.5">đ{b.priceUnit && `/${b.priceUnit}`}</span></p>
-                            </>
-                          ) : (
-                            <p className="text-lg md:text-2xl mt-0.5 font-black text-rose-500">{new Intl.NumberFormat('vi-VN').format(b.price)}<span className="text-xs md:text-sm opacity-70 ml-0.5">đ{b.priceUnit && `/${b.priceUnit}`}</span></p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-auto w-full pt-1 md:pt-2">
-                      <button onClick={() => {
-                        if (!currentUser) return requireAuth('login');
-                        setSelectedBoostRank(0);
-                        const firstOpt = b.rankOptions?.[0];
-                        setBoostSubTier(firstOpt?.inputType === 'bac' && (firstOpt?.tierCount || 1) > 1 ? toRoman(firstOpt?.tierCount || 1) : '');
-                        setBoostCurrentPoints('');
-                        setBoostTargetPoints('');
-                        setBoostTargetRank('');
-                        setBoostQuantity(1);
-                        setBoostingModalData(b);
-                      }} className="w-full py-1.5 md:py-2.5 rounded-lg text-[10px] md:text-sm font-bold flex items-center justify-center gap-1 transition-colors bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20">Đặt Đơn</button>
-                    </div>
-                  </>
-                );
-              })()}
+          ) : (
+            <div className="aspect-[4/3] w-full rounded-xl overflow-hidden img-outline-dark bg-[#0B0D11] flex flex-col items-center justify-center gap-1.5 text-[#94A3B8] select-none">
+              <ImageIcon size={24} aria-hidden="true" />
+              <span className="text-[11px] font-medium">Chưa có ảnh</span>
             </div>
+          )}
+        </div>
+
+        <div className="px-1.5 pt-3 pb-1 flex flex-col flex-1 gap-1.5">
+          <p className="text-xs font-medium text-[#6B7280] truncate">{gName || 'Cày thuê'}</p>
+          <h4 className="text-[14.5px] font-bold text-[#0D1117] line-clamp-2 cursor-pointer group-hover:text-[#0A58CA] transition-colors duration-150 leading-snug whitespace-pre-line" title={b.title} onClick={openBoostingModal}>{b.title}</h4>
+          <p className="text-xs text-[#4B5563] line-clamp-2 leading-relaxed">{b.desc}</p>
+          <div className="mt-auto pt-2 flex flex-col gap-2.5">
+            {isCumulative ? (
+              <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2 flex items-baseline justify-between gap-2 flex-wrap">
+                {minPositiveOptionPrice > 0 ? (
+                  <span className="tabular-nums text-sm sm:text-[15px] font-bold text-[#C83717]">
+                    Từ {new Intl.NumberFormat('vi-VN').format(minPositiveOptionPrice)}đ<span className="text-xs font-semibold text-[#4B5563]">{cumulativeUnit}</span>
+                  </span>
+                ) : (
+                  <span className="text-xs sm:text-[13px] font-semibold text-[#0A58CA]">
+                    Tính theo điểm / bậc
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2 flex items-baseline gap-2 flex-wrap">
+                <span className="tabular-nums text-base font-bold text-[#C83717]">
+                  {new Intl.NumberFormat('vi-VN').format(displayPrice)}đ{b.priceUnit && `/${b.priceUnit}`}
+                </span>
+                {strikePrice > 0 && (
+                  <span className="tabular-nums text-xs text-[#6B7280] line-through">
+                    {new Intl.NumberFormat('vi-VN').format(strikePrice)}đ
+                  </span>
+                )}
+              </div>
+            )}
+            <button type="button" onClick={openBoostingModal} className="w-full btn-royal-primary rounded-full text-xs sm:text-sm py-2.5 px-3">Đặt đơn ngay</button>
           </div>
         </div>
       </div>
@@ -4578,355 +4824,590 @@ const App = () => {
     const baseAccounts = activeTab === 'Tất cả' ? availableAccounts : availableAccounts.filter(acc => getGameInfo(acc.game).name === activeTab);
     const baseBoosting = boostingDb.filter(b => getGameInfo(b.game).isFeatured && (activeTab === 'Tất cả' || getGameInfo(b.game).name === activeTab));
 
-    const mixedItems = [...baseBoosting, ...baseAccounts].sort((a, b) => {
-      const aFeatured = getGameInfo(a.game).isFeatured;
-      const bFeatured = getGameInfo(b.game).isFeatured;
-      return (bFeatured === true) - (aFeatured === true);
-    });
+    const searchNormalized = dashboardSearch.trim().toLowerCase();
+    const getSortPrice = (item) => {
+      if (item.code) return Number(item.price || 0);
+      if (Number(item.price) > 0) return Number(item.price);
+      const optPrices = (item.rankOptions || []).map(o => Number(o?.price || o?.comboPrice || 0)).filter(p => p > 0);
+      return optPrices.length > 0 ? Math.min(...optPrices) : 0;
+    };
+    const mixedItems = [...baseBoosting, ...baseAccounts]
+      .filter((item) => {
+        if (!searchNormalized) return true;
+        const gName = getGameInfo(item.game).name.toLowerCase();
+        const title = (item.title || '').toLowerCase();
+        const code = (item.code || '').toLowerCase();
+        const desc = (item.description || item.desc || '').toLowerCase();
+        return gName.includes(searchNormalized) || title.includes(searchNormalized) || code.includes(searchNormalized) || desc.includes(searchNormalized);
+      })
+      .sort((a, b) => {
+        if (dashboardSort === 'price_asc') {
+          return getSortPrice(a) - getSortPrice(b);
+        }
+        if (dashboardSort === 'price_desc') {
+          return getSortPrice(b) - getSortPrice(a);
+        }
+        if (dashboardSort === 'rentable') {
+          const aRent = (a.rentPricePerHour || 0) > 0 ? 1 : 0;
+          const bRent = (b.rentPricePerHour || 0) > 0 ? 1 : 0;
+          if (bRent !== aRent) return bRent - aRent;
+        }
+        const aFeatured = getGameInfo(a.game).isFeatured;
+        const bFeatured = getGameInfo(b.game).isFeatured;
+        return (bFeatured === true) - (aFeatured === true);
+      });
 
+    const scrollToCatalog = () => {
+      document.getElementById('catalog-section')?.scrollIntoView({ behavior: 'smooth' });
+    };
+
+    // Public Visibility Guard: CHỈ chứa slide đang công khai
+    const heroSlides = [
+      {
+        img: '/hero_vip_accounts.jpg',
+        railTitle: 'Kho Tài Khoản VIP',
+        railSub: 'Mua đứt & Thuê giờ',
+        title: 'Kho Tài Khoản Game VIP — Mua Đứt & Thuê Theo Giờ',
+        desc: 'Nhận nick tự động sau 1 giây, bảo hành 1 đổi 1, hỗ trợ thuê theo giờ/combo và cày thuê thủ công.',
+        cta1Label: 'Xem Kho Nick',
+        cta1Class: 'btn-royal-primary',
+        onCta1: scrollToCatalog,
+        cta2Label: 'Nạp Tiền Ngay',
+        onCta2: () => requireAuth('naptien')
+      },
+      {
+        img: '/hero_mongthienhuyen.jpg',
+        railTitle: 'Mộng Thiên Huyễn',
+        railSub: 'Boss Hub & Chợ Xu',
+        title: 'Mộng Thiên Huyễn — Nạp Tự Động 1 Giây & Chợ Xu',
+        desc: 'Nạp Xu Game, Rương Hoàng Kim, giao dịch trang bị hiếm trên Sàn Đấu Giá & Xưởng Rèn Long Tộc.',
+        cta1Label: 'Mở Boss Hub',
+        cta1Class: 'btn-royal-primary',
+        onCta1: () => requireAuth('bossgame'),
+        cta2Label: 'Sàn Đấu Giá Chợ Xu',
+        onCta2: () => {
+          if (!requireAuth('bossgame')) return;
+          fetchAuctionMarketData();
+          setShowAuctionModal(true);
+        }
+      },
+      {
+        img: '/hero_boosting_discord.jpg',
+        railTitle: 'Cày Thuê & Discord',
+        railSub: 'Hỗ trợ 24/7',
+        title: 'Cày Thuê Thủ Công & Cộng Đồng Discord 24/7',
+        desc: 'Cày thuê rank, nhiệm vụ sự kiện an toàn, bảo mật và giao lưu săn Boss cùng cộng đồng Discord.',
+        cta1Label: 'Xem Bảng Giá Cày Thuê',
+        cta1Class: 'btn-royal-primary',
+        onCta1: () => setCurrentView('caythue'),
+        cta2Label: 'Tham Gia Discord',
+        cta2Href: DISCORD_INVITE_URL
+      }
+    ];
+
+    if (hasActiveWheelRewards && isWheelEventPublicOpen) {
+      heroSlides.push({
+        img: '/shoes_huyen_thoai.jpg',
+        fitContain: true,
+        railTitle: 'Vòng Quay May Mắn',
+        railSub: 'Săn Giày Huyền Thoại',
+        title: 'Vòng Quay May Mắn — Săn Giày Huyền Thoại',
+        desc: 'Săn Giày Huyền Thoại Thần Tốc và phần thưởng giá trị hấp dẫn mỗi ngày.',
+        showCountdown: true,
+        cta1Label: 'Quay Ngay',
+        cta1Class: 'btn-amber-gold',
+        onCta1: () => setCurrentView('vongquay'),
+        cta2Label: 'Xem Kho Nick',
+        onCta2: scrollToCatalog
+      });
+    }
+
+    if (isWizardEventOpen) {
+      heroSlides.push({
+        img: '/wizard_card_back.jpg',
+        fitContain: true,
+        railTitle: 'Lật Thẻ Phù Thủy',
+        railSub: 'Săn Nón Huyền Thoại',
+        title: 'Lật Thẻ Bài Phù Thủy — Săn Nón Huyền Thoại',
+        desc: 'Thử vận may lật thẻ bài bí ẩn săn Nón Huyền Thoại và nhiều phần quà hấp dẫn.',
+        cta1Label: 'Mở Bàn Bài',
+        cta1Class: 'btn-amber-gold',
+        onCta1: () => setCurrentView('wizard'),
+        cta2Label: 'Xem Kho Nick',
+        onCta2: scrollToCatalog
+      });
+    }
+
+    if (isMtcGameOpen) {
+      heroSlides.push({
+        img: '/mtc-showcase/hero_duel.jpg',
+        fitContain: true,
+        railTitle: 'Mộng Thiên Cửu',
+        railSub: 'Web & Android',
+        title: 'Mộng Thiên Cửu — Chơi Ngay Web & Android',
+        desc: 'Đăng nhập một chạm, đồng bộ ví Shop Tiến Gaming và nhận quà tân thủ ngay hôm nay.',
+        cta1Label: 'Khám phá & Tải game',
+        cta1Class: 'btn-royal-primary',
+        onCta1: () => setCurrentView('mongthiencuu'),
+        cta2Label: 'Xem Kho Nick',
+        onCta2: scrollToCatalog
+      });
+    }
+
+    const safeHeroIdx = heroSlides.length > 0 ? heroSlideIdx % heroSlides.length : 0;
+    const activeHeroSlide = heroSlides[safeHeroIdx] || heroSlides[0];
 
     return (
-      <div className="min-h-screen bg-[#0B1120] text-slate-200 font-sans pb-24 md:pb-20">
+      <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-20 md:pb-0">
         {renderNavbar()}
-        <main className="w-full max-w-7xl mx-auto px-4 lg:px-6 2xl:px-8 pt-6">
-          <div className="w-full space-y-8">
-            <section className="relative rounded-2xl border border-slate-800 overflow-hidden shadow-2xl min-h-[350px] flex items-center bg-[#0f172a]">
-              <div className="absolute inset-0 z-0">
-                <img src="https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&q=80&w=2000&h=800" alt="Gaming Banner" className="w-full h-full object-cover opacity-30 mix-blend-luminosity" />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#0B1120] via-[#0B1120]/90 to-transparent"></div>
-              </div>
 
-              <div className="relative z-10 w-full p-6 md:p-10 flex flex-col lg:flex-row items-center justify-between gap-8">
-                <div className="flex-1 text-left">
-                  <h2 className="text-3xl sm:text-4xl md:text-5xl font-black text-white mb-5 uppercase leading-[1.3] md:leading-[1.28] tracking-wide drop-shadow-lg">
-                    <span className="block">TRẢI NGHIỆM GAMING</span>
-                    <span className="block mt-1.5 md:mt-2 py-0.5 text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-emerald-400 to-rose-400">ĐỈNH CAO NHẤT</span>
-                  </h2>
-                  <p className="text-slate-300 mb-8 max-w-xl text-sm md:text-base leading-relaxed">Hệ thống Shop Tiến Gaming uy tín chất lượng số 1 Việt Nam. Hàng ngàn tài khoản VIP cho thuê và mua bán với giá cực sinh viên. Mua ngay nhận tài khoản trong 1 giây, bảo hành 1 đổi 1 nếu sai thông tin.</p>
-
-                  <div className="relative max-w-xl w-full group">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" size={20} />
-                    <input type="text" placeholder="Tìm tên game, mã ID, tướng, skin..." className="w-full pl-12 pr-12 py-4 bg-[#0B1120]/80 backdrop-blur-md border border-slate-700 rounded-xl text-sm md:text-base text-white focus:outline-none focus:border-blue-500 shadow-[0_0_20px_rgba(59,130,246,0.1)] transition-all" />
-                    <button className="absolute right-2 top-1/2 -translate-y-1/2 bg-blue-600 hover:bg-blue-500 text-white p-2 rounded-lg transition-colors shadow-lg flex items-center justify-center"><ArrowRight size={20} /></button>
+        {/* CHAPTER 1: SẢNH GIAO DỊCH HOÀNG GIA — CINEMA OBSIDIAN HERO STAGE */}
+        <section className="w-full bg-[#0B0D11] text-[#F8FAFC] border-b border-white/[0.09]">
+          <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-7 lg:py-9">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-center">
+              {/* CỘT TRÁI: EDITORIAL STAGE COPY & BALANCED CTAS */}
+              <div className="lg:col-span-6 flex flex-col items-start">
+                <div className="flex flex-wrap items-center gap-2.5 mb-3.5">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#131720] border border-white/[0.09] text-xs font-medium text-[#CBD5E1]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0" aria-hidden="true"></span>
+                    <span className="tabular-nums">8h00 – 23h00 · Giao tự động 1 giây</span>
                   </div>
+                  {activeHeroSlide.showCountdown && hasActiveWheelRewards && isWheelEventPublicOpen && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] tabular-nums text-xs font-semibold">
+                      <Clock size={12} aria-hidden="true" />
+                      {wheelCountdown.days}N {wheelCountdown.hours}:{wheelCountdown.minutes}:{wheelCountdown.seconds}
+                    </span>
+                  )}
                 </div>
 
-                <div className="hidden lg:flex flex-col gap-5 w-72">
-                  <div className="bg-[#151D2F]/80 backdrop-blur-md border border-slate-700 p-4 rounded-xl flex items-center gap-4 shadow-xl transform transition-transform hover:scale-105 hover:border-emerald-500/50 cursor-default">
-                    <div className="bg-emerald-500/20 p-3 rounded-full text-emerald-400"><ShieldCheck size={28} /></div>
-                    <div><p className="text-white font-bold text-lg">Uy tín 100%</p><p className="text-xs text-slate-400">Bảo hành trọn đời</p></div>
-                  </div>
-                  <div className="bg-[#151D2F]/80 backdrop-blur-md border border-slate-700 p-4 rounded-xl flex items-center gap-4 shadow-xl transform transition-transform hover:scale-105 hover:border-blue-500/50 cursor-default">
-                    <div className="bg-blue-500/20 p-3 rounded-full text-blue-400"><RefreshCw size={28} /></div>
-                    <div><p className="text-white font-bold text-lg">Giao dịch tự động</p><p className="text-xs text-slate-400">Nhận acc sau 1 giây</p></div>
-                  </div>
-                  <div className="bg-[#151D2F]/80 backdrop-blur-md border border-slate-700 p-4 rounded-xl flex items-center gap-4 shadow-xl transform transition-transform hover:scale-105 hover:border-rose-500/50 cursor-default">
-                    <div className="bg-rose-500/20 p-3 rounded-full text-rose-400"><Target size={28} /></div>
-                    <div><p className="text-white font-bold text-lg">Cày thuê VIP</p><p className="text-xs text-slate-400">Nhanh chóng, an toàn</p></div>
-                  </div>
-                </div>
-              </div>
-            </section>
+                <h1 className="text-2xl sm:text-3xl lg:text-[38px] font-bold leading-[1.16] tracking-[-0.01em] text-white text-balance mb-3">
+                  {activeHeroSlide.title}
+                </h1>
+                <p className="text-sm sm:text-[15px] text-[#CBD5E1] leading-relaxed mb-6 max-w-xl">
+                  {activeHeroSlide.desc}
+                </p>
 
-            <section>
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-                <div className="flex items-center gap-2">
-                  <Flame className="text-rose-500 animate-pulse" />
-                  <h3 className="text-xl font-bold text-white uppercase">{activeTab === 'Tất cả' ? 'Tất cả sản phẩm' : `Tài khoản ${activeTab}`}</h3>
-                </div>
-                <div className="flex gap-2 overflow-x-auto w-full sm:w-auto pb-2 scrollbar-hide">
-                  {gameTabs.map(tab => (
-                    <button key={tab} onClick={() => setActiveTab(tab)} className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-colors border flex items-center gap-1.5 ${activeTab === tab ? 'bg-blue-600 text-white border-blue-500 shadow-lg shadow-blue-600/20' : 'bg-[#151D2F] text-slate-400 border-slate-800 hover:bg-slate-800'}`}>
-                      {tab !== 'Tất cả' && uniqueGamesMap.get(tab) && <img src={uniqueGamesMap.get(tab)} className="w-4 h-4 rounded" alt="" />}
-                      {tab}
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={activeHeroSlide.onCta1}
+                    className={`${activeHeroSlide.cta1Class} rounded-full text-sm px-6 py-2.5 min-h-[44px]`}
+                  >
+                    <span>{activeHeroSlide.cta1Label}</span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                  {activeHeroSlide.cta2Href ? (
+                    <a
+                      href={activeHeroSlide.cta2Href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-cinema-secondary rounded-full text-sm px-5 py-2.5 min-h-[44px]"
+                    >
+                      {activeHeroSlide.cta2Label}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={activeHeroSlide.onCta2}
+                      className="btn-cinema-secondary rounded-full text-sm px-5 py-2.5 min-h-[44px]"
+                    >
+                      {activeHeroSlide.cta2Label}
                     </button>
-                  ))}
+                  )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-2.5 md:gap-x-5 gap-y-8 md:gap-y-10">
-                {/* THẺ DỊCH VỤ NẠP GAME MỘNG THIÊN HUYỄN (TỰ ĐỘNG) */}
-                {(activeTab === 'Tất cả' || activeTab === 'Mộng Thiên Huyễn') && (
-                  <div
-                    onClick={() => {
-                      requireAuth('bossgame');
-                      setCurrentView('bossgame');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="bg-[#151D2F] h-full border border-slate-800 hover:border-blue-500/50 rounded-2xl transition-all shadow-xl group flex flex-col relative mt-5 hover:-translate-y-1 cursor-pointer"
-                  >
-                    {/* BADGE GAME NHÔ LÊN TRÊN THẺ (GIỐNG HỆT CÁC THẺ GAME KHÁC) */}
-                    <div className="flex justify-center -mt-5 relative z-30">
-                      <div className="flex items-center gap-2 bg-gradient-to-r from-[#1a2744] to-[#1e2d4a] border border-blue-500/30 rounded-full pl-1 pr-4 py-1 shadow-xl shadow-blue-500/10">
-                        <img src="/mongthienhuyen.jpg" alt="Mộng Thiên Huyễn" className="w-8 h-8 md:w-9 md:h-9 rounded-full object-cover shrink-0 ring-2 ring-blue-400/50" />
-                        <span className="text-xs md:text-sm font-black text-blue-300 whitespace-nowrap">Mộng Thiên Huyễn</span>
-                      </div>
-                    </div>
+              {/* CỘT PHẢI: KHUNG ẢNH STUDIO SẮC NÉT */}
+              <div className="lg:col-span-6">
+                <div className={`aspect-[16/10] w-full rounded-2xl overflow-hidden shadow-[0_24px_56px_-12px_rgba(0,0,0,0.7)] img-outline-dark relative ${activeHeroSlide.fitContain ? 'bg-[#0B0D11]' : 'bg-[#131720]'}`}>
+                  {activeHeroSlide.fitContain && (
+                    <>
+                      <img
+                        key={`${activeHeroSlide.img}-backdrop`}
+                        src={activeHeroSlide.img}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full object-cover scale-105 blur-md opacity-30 pointer-events-none select-none"
+                      />
+                      <div className="absolute inset-0 bg-[#0B0D11]/55 pointer-events-none" aria-hidden="true" />
+                    </>
+                  )}
+                  <img
+                    key={activeHeroSlide.img}
+                    src={activeHeroSlide.img}
+                    alt={activeHeroSlide.title}
+                    className={activeHeroSlide.fitContain ? 'relative z-[1] w-full h-full object-contain p-2' : 'w-full h-full object-cover object-center'}
+                  />
+                </div>
+              </div>
+            </div>
 
-                    <div className="flex-1 flex flex-col relative overflow-hidden rounded-xl">
-                      {/* RIBBON HOT TỰ ĐỘNG */}
-                      <div className="absolute top-3 md:top-6 -right-12 md:-right-10 w-36 md:w-40 text-center transform rotate-45 bg-gradient-to-r from-red-600 via-rose-500 to-red-600 text-white font-black text-[8px] md:text-[11px] py-0.5 md:py-1 shadow-lg z-30 border-y border-white/20 uppercase tracking-widest pointer-events-none mt-4">
-                        TỰ ĐỘNG 24/7
-                      </div>
-
-                      {/* HÌNH ẢNH DỊCH VỤ */}
-                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-900">
-                        <img
-                          src="/mongthienhuyen.jpg"
-                          alt="Nạp Game Mộng Thiên Huyễn"
-                          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#151D2F] via-transparent to-transparent opacity-60"></div>
-                        <div className="absolute bottom-1.5 left-1.5 z-20 pointer-events-none">
-                          <span className="text-[9px] md:text-[10px] font-black px-2.5 py-1 rounded-md uppercase w-fit bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 text-white shadow-[0_2px_10px_rgba(0,0,0,0.8)] border border-amber-300/50 backdrop-blur-md">
-                            🔥 DỊCH VỤ NỔI BẬT
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="p-2 md:p-4 flex-1 flex flex-col relative z-10 bg-[#151D2F]">
-                        <h4 className="text-sm md:text-base font-black text-white text-center mb-1 group-hover:text-blue-400 transition-colors leading-tight px-1 line-clamp-2">
-                          ⚔️ Nạp Game Mộng Thiên Huyễn (Tự Động)
-                        </h4>
-                        <p className="text-[10px] md:text-xs text-slate-400 mb-2 flex-grow whitespace-pre-wrap text-center px-1 line-clamp-2">
-                          Nạp Xu Game, Rương Hoàng Kim, Rương Boss, Lượt Đánh Boss & Nhẫn Thần Binh. Tự động chuyển quà vào acc ngay sau 1 giây!
-                        </p>
-
-                        <div className="border-t border-slate-800 pt-2 md:pt-4 mt-auto w-full">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              requireAuth('bossgame');
-                              setCurrentView('bossgame');
-                              window.scrollTo({ top: 0, behavior: 'smooth' });
-                            }}
-                            className="w-full py-1.5 md:py-2.5 rounded-lg text-[10px] md:text-sm font-bold flex items-center justify-center gap-1 transition-colors bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20"
-                          >
-                            Nạp Ngay
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* THẺ Ô THAM GIA SERVER DISCORD ĐỂ CHƠI GAME TẠI ĐÂY */}
-                {(activeTab === 'Tất cả' || activeTab === 'Mộng Thiên Huyễn') && (
-                  <a
-                    href={DISCORD_INVITE_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="bg-[#151D2F] h-full border border-[#5865F2]/40 hover:border-[#5865F2] rounded-2xl transition-all shadow-xl hover:shadow-[0_0_25px_rgba(88,101,242,0.3)] group flex flex-col relative mt-5 hover:-translate-y-1 cursor-pointer"
-                  >
-                    {/* BADGE GAME NHÔ LÊN TRÊN THẺ */}
-                    <div className="flex justify-center -mt-5 relative z-30">
-                      <div className="flex items-center gap-2 bg-gradient-to-r from-[#1e1f38] to-[#272b5c] border border-[#5865F2]/50 rounded-full pl-2 pr-4 py-1 shadow-xl shadow-indigo-500/20">
-                        <div className="w-7 h-7 rounded-full bg-[#5865F2] flex items-center justify-center shrink-0 ring-2 ring-indigo-400/50 shadow">
-                          <DiscordIcon className="w-4 h-4 text-white" />
-                        </div>
-                        <span className="text-xs md:text-sm font-black text-indigo-300 whitespace-nowrap">Server Discord</span>
-                      </div>
-                    </div>
-
-                    <div className="flex-1 flex flex-col relative overflow-hidden rounded-xl">
-                      {/* RIBBON HOT TỰ ĐỘNG */}
-                      <div className="absolute top-3 md:top-6 -right-12 md:-right-10 w-36 md:w-40 text-center transform rotate-45 bg-gradient-to-r from-indigo-600 via-[#5865F2] to-indigo-600 text-white font-black text-[8px] md:text-[11px] py-0.5 md:py-1 shadow-lg z-30 border-y border-white/20 uppercase tracking-widest pointer-events-none mt-4">
-                        CHƠI 24/7
-                      </div>
-
-                      {/* HÌNH ẢNH DỊCH VỤ / BANNER */}
-                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-gradient-to-br from-[#1e1f38] via-[#2c2f5a] to-[#151D2F] flex items-center justify-center p-6">
-                        <div className="text-center flex flex-col items-center justify-center transform group-hover:scale-105 transition-transform duration-500">
-                          <div className="w-16 h-16 md:w-20 md:h-20 rounded-3xl bg-[#5865F2] flex items-center justify-center shadow-[0_0_30px_rgba(88,101,242,0.8)] border border-indigo-300/40 mb-2">
-                            <DiscordIcon className="w-10 h-10 md:w-12 md:h-12 text-white" />
-                          </div>
-                          <span className="text-[10px] md:text-xs font-black text-indigo-300 flex items-center gap-1">
-                            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> BOT ĐANG HOẠT ĐỘNG
-                          </span>
-                        </div>
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#151D2F] via-transparent to-transparent opacity-60"></div>
-                        <div className="absolute bottom-1.5 left-1.5 z-20 pointer-events-none">
-                          <span className="text-[9px] md:text-[10px] font-black px-2.5 py-1 rounded-md uppercase w-fit bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white shadow-[0_2px_10px_rgba(0,0,0,0.8)] border border-indigo-300/50 backdrop-blur-md flex items-center gap-1">
-                            🎮 CHƠI GAME MIỄN PHÍ
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="p-2 md:p-4 flex-1 flex flex-col relative z-10 bg-[#151D2F]">
-                        <h4 className="text-sm md:text-base font-black text-white text-center mb-1 group-hover:text-indigo-400 transition-colors leading-tight px-1 line-clamp-2">
-                          🎮 Tham Gia Server Discord Để Chơi Game Tại Đây
-                        </h4>
-                        <p className="text-[10px] md:text-xs text-slate-400 mb-2 flex-grow whitespace-pre-wrap text-center px-1 line-clamp-2">
-                          Chơi game Mộng Thiên Huyễn săn Boss, gõ lệnh nhận lượt đánh, mở rương nhận trang bị khủng & giao lưu cùng anh em game thủ 24/7!
-                        </p>
-
-                        <div className="border-t border-slate-800 pt-2 md:pt-4 mt-auto w-full">
-                          <div className="w-full py-1.5 md:py-2.5 rounded-lg text-[10px] md:text-sm font-bold flex items-center justify-center gap-1.5 transition-all bg-[#5865F2] hover:bg-[#4752C4] text-white shadow-lg shadow-indigo-600/30 group-hover:scale-[1.02]">
-                            <DiscordIcon className="w-4 h-4 text-white shrink-0" />
-                            <span>Tham Gia Ngay</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </a>
-                )}
-
-                {mixedItems.map((item, index) => {
-                  if (!item.code) return renderBoostingCard(item, index);
-                  const acc = item;
-                  const isRented = acc.rentedUntil && acc.rentedUntil > now;
-                  let timeStr = "";
-                  if (isRented) {
-                    const diff = acc.rentedUntil - now;
-
-                    // NẾU THỜI GIAN ĐÃ HẾT (CHẠM MỐC 0 HOẶC ÂM)
-                    if (diff <= 0) {
-                      timeStr = "00:00:00";
-
-                      // CHỈ GỬI MAIL 1 LẦN DUY NHẤT (Kiểm tra xem đã gửi mail chưa, tránh bị gửi liên tục mỗi giây)
-                      if (!acc.is_timeout_alerted && acc.currentRenterId) {
-                        // Gọi hàm gửi Mail thông báo cho Admin
-                        sendAdminAlert(
-                          'HẾT GIỜ THUÊ NICK',
-                          `Nick mã #${acc.code} đã hết thời gian thuê. Vui lòng vào kiểm tra và thu hồi tài khoản.`
-                        );
-
-                        // Cập nhật trạng thái để đánh dấu là "đã gửi mail", tránh bị lặp
-                        acc.is_timeout_alerted = true;
-                      }
-                    }
-                    // NẾU VẪN CÒN THỜI GIAN THÌ ĐẾM NGƯỢC BÌNH THƯỜNG
-                    else {
-                      const h = Math.floor(diff / 3600000);
-                      const m = Math.floor((diff % 3600000) / 60000);
-                      const s = Math.floor((diff % 60000) / 1000);
-                      timeStr = `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-                    }
-                  }
-
+            {/* THANH CHUYỂN SLIDE NGANG PHÍA DƯỚI HERO */}
+            <div className="mt-6 pt-4 border-t border-white/[0.09]">
+              <div className="hidden lg:flex items-stretch gap-2">
+                {heroSlides.map((slide, idx) => {
+                  const isActive = safeHeroIdx === idx;
                   return (
-                    <div key={acc.id} className="bg-[#151D2F] h-full rounded-xl border border-slate-800 hover:border-blue-500/50 transition-all flex flex-col group shadow-lg hover:-translate-y-1 relative mt-5">
-                      {/* --- BADGE GAME (NHÔ LÊN TRÊN THẺ) --- */}
-                      <div className="flex justify-center -mt-5 relative z-30">
-                        <div className="flex items-center gap-2 bg-gradient-to-r from-[#1a2744] to-[#1e2d4a] border border-blue-500/30 rounded-full pl-1.5 pr-4 md:pr-5 py-1 shadow-xl shadow-blue-500/10">
-                          {getGameInfo(acc.game).avatar ? <img src={getGameInfo(acc.game).avatar} alt={getGameInfo(acc.game).name} className="w-8 h-8 md:w-9 md:h-9 rounded-full object-cover shrink-0 ring-2 ring-blue-400/50" /> : <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-blue-500/20 ring-2 ring-blue-400/50 flex items-center justify-center shrink-0"><Gamepad2 size={16} className="text-blue-400" /></div>}
-                          <span className="text-xs md:text-sm font-black text-blue-300 whitespace-nowrap">{getGameInfo(acc.game).name}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex-1 flex flex-col relative overflow-hidden rounded-xl">
-                        {(() => {
-                          const buyDiscount = acc.oldPrice && acc.oldPrice > acc.price ? Math.round(((acc.oldPrice - acc.price) / acc.oldPrice) * 100) : 0;
-                          const rentDiscount = acc.oldRentPrice && acc.oldRentPrice > acc.rentPricePerHour ? Math.round(((acc.oldRentPrice - acc.rentPricePerHour) / acc.oldRentPrice) * 100) : 0;
-                          const packageRentDiscount = acc.rentDiscountPercent || 0;
-                          const maxDiscount = Math.max(buyDiscount, rentDiscount, packageRentDiscount);
-                          return maxDiscount > 0 ? (
-                            <div className="absolute top-3 md:top-6 -right-12 md:-right-10 w-36 md:w-40 text-center transform rotate-45 bg-gradient-to-r from-red-600 via-rose-500 to-red-600 text-white font-black text-[8px] md:text-[11px] py-0.5 md:py-1 shadow-lg z-30 border-y border-white/20 uppercase tracking-widest pointer-events-none mt-4">
-                              GIẢM {maxDiscount}%
-                            </div>
-                          ) : null;
-                        })()}
-                        <div className="relative h-24 sm:h-32 md:h-44 w-full bg-slate-900 cursor-pointer overflow-hidden mt-1 md:mt-2" onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}>
-                          <img
-                            src={acc.coverImage}
-                            loading={index < 8 ? "eager" : "lazy"}
-                            fetchPriority={index < 4 ? "high" : "auto"}
-                            decoding="async"
-                            alt={getGameInfo(acc.game).name}
-                            className={`w-full h-full object-cover transition-all duration-500 ${isRented ? 'opacity-50 grayscale hover:grayscale-0' : 'opacity-80 group-hover:opacity-100 group-hover:scale-110'}`}
-                          />
-                          <div className="absolute top-1.5 left-1.5 flex flex-col items-start gap-1 z-20">
-                            <div className="bg-rose-600 text-white text-[9px] md:text-xs font-bold px-1.5 md:px-2.5 py-0.5 md:py-1 rounded shadow-lg backdrop-blur-md bg-opacity-90 w-fit">Mã: {acc.code}</div>
-                            <div className="flex gap-1">
-                              <span className={`text-[8px] md:text-[10px] font-black px-1.5 md:px-2.5 py-0.5 md:py-1 rounded shadow-lg uppercase w-fit ${acc.tier === 'ULVIP' ? 'bg-gradient-to-r from-purple-600 via-pink-600 to-rose-600 text-white' : acc.tier === 'SVIP' ? 'bg-gradient-to-r from-yellow-500 to-amber-600 text-[#0B1120]' : 'bg-blue-600 text-white'}`}>
-                                {acc.tier || 'VIP'}
-                              </span>
-                            </div>
-                          </div>
-                          {isRented && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50 backdrop-blur-[2px] z-20 hover:backdrop-blur-0 transition-all pointer-events-none">
-                              <span className="text-white font-black text-[9px] md:text-xs tracking-wider bg-black/80 px-1.5 md:px-3 py-0.5 md:py-1 rounded-full mb-1 border border-yellow-500/50">ĐANG THUÊ</span>
-                              <span className="text-yellow-400 font-mono font-bold text-xs md:text-sm tracking-widest drop-shadow-md">{timeStr}</span>
-                            </div>
-                          )}
-
-                          {getGameInfo(acc.game).isFeatured && (
-                            <div className="absolute bottom-1.5 left-1.5 z-20 pointer-events-none">
-                              <span className="text-[9px] md:text-[10px] font-black px-2.5 py-1 rounded-md uppercase w-fit bg-gradient-to-r from-amber-500 via-orange-500 to-red-500 text-white shadow-[0_2px_10px_rgba(0,0,0,0.8)] border border-amber-300/50 backdrop-blur-md">
-                                🔥 DỊCH VỤ NỔI BẬT
-                              </span>
-                            </div>
-                          )}
-
-                        </div>
-                        <div className="p-2 md:p-4 flex-1 flex flex-col relative z-10 bg-[#151D2F]">
-                          <h4 className="text-sm md:text-base font-black text-white text-center mb-1 line-clamp-2 cursor-pointer hover:text-blue-400 leading-tight px-1 whitespace-pre-line" title={acc.title} onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}>{acc.title}</h4>
-                          <div className="flex justify-center w-full mb-3 md:mb-4">
-                            <span className="w-fit px-4 md:px-6 bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors text-emerald-400 text-xs md:text-sm font-bold py-1 md:py-1.5 rounded-lg border border-emerald-500/30 text-center tracking-wide">
-                              Kho: {acc.stock !== undefined ? acc.stock : 1}
-                            </span>
-                          </div>
-                          <div className="border-t border-slate-800 pt-2 md:pt-4 flex flex-col gap-2 md:gap-3 flex-1">
-                            <div className={`flex flex-col sm:flex-row gap-1.5 ${acc.rentPricePerHour > 0 ? 'justify-between items-start sm:items-center' : 'justify-center items-center text-center'}`}>
-                              <div className={acc.rentPricePerHour > 0 ? '' : 'flex flex-col items-center py-1.5'}>
-                                <p className={`${acc.rentPricePerHour > 0 ? 'text-[8px] md:text-[10px]' : 'text-[10px] md:text-xs tracking-wider'} text-slate-500 font-bold mb-0.5 uppercase`}>MUA ĐỨT</p>
-                                {acc.oldPrice && acc.oldPrice > acc.price && (
-                                  <p className={`${acc.rentPricePerHour > 0 ? 'text-[10px] md:text-xs' : 'text-xs md:text-sm'} font-bold text-slate-500 line-through mb-0.5`}>{new Intl.NumberFormat('vi-VN').format(acc.oldPrice)}đ</p>
-                                )}
-                                <p className={`${acc.rentPricePerHour > 0 ? 'text-sm md:text-lg' : 'text-lg md:text-2xl mt-0.5'} font-black text-rose-500`}>{new Intl.NumberFormat('vi-VN').format(acc.price)}<span className={`${acc.rentPricePerHour > 0 ? 'text-[9px] md:text-xs' : 'text-xs md:text-sm'} opacity-70 ml-0.5`}>đ</span></p>
-                              </div>
-
-                              {acc.rentPricePerHour > 0 && (
-                                <div className="text-left sm:text-right sm:border-l sm:border-slate-700 sm:pl-3 w-full sm:w-auto">
-                                  <p className="text-[8px] md:text-[10px] text-slate-500 font-bold mb-0.5 uppercase">THUÊ / GIỜ</p>
-                                  {acc.oldRentPrice && acc.oldRentPrice > acc.rentPricePerHour && (
-                                    <p className="text-[10px] md:text-xs font-bold text-slate-500 line-through mb-0.5">{new Intl.NumberFormat('vi-VN').format(acc.oldRentPrice)}đ</p>
-                                  )}
-                                  <p className="text-sm md:text-lg font-black text-blue-400">{new Intl.NumberFormat('vi-VN').format(acc.rentPricePerHour)}<span className="text-[9px] md:text-xs opacity-70 ml-0.5">đ</span></p>
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="mt-auto w-full pt-1 md:pt-2">
-                              {/* XỬ LÝ NÚT NGOÀI MẶT TIỀN: Phân biệt Chủ Thuê, Khách Vãng Lai và Gói Combo */}
-                              {isRented && currentUser?.id === acc.currentRenterId ? (
-                                (() => {
-                                  // Dò xem khách đang thuê gói gì
-                                  const activeReq = rentRequests.find(r => r.accCode === acc.code && r.status === 'Đã giao acc');
-                                  const isCombo = activeReq && (activeReq.time.toLowerCase().includes('combo đêm') || activeReq.time.toLowerCase().includes('combo ngày'));
-
-                                  return isCombo ? (
-                                    <button disabled className="w-full py-1.5 md:py-2.5 rounded-lg text-[10px] md:text-sm font-bold flex items-center justify-center gap-1 md:gap-2 bg-slate-700 text-slate-400 cursor-not-allowed shadow-inner border border-slate-600">
-                                      ĐANG THUÊ COMBO
-                                    </button>
-                                  ) : (
-                                    <button
-                                      onClick={(e) => { e.stopPropagation(); handleStopRent(acc); }}
-                                      className="w-full py-1.5 md:py-2.5 rounded-lg text-[10px] md:text-sm font-bold flex items-center justify-center gap-1 md:gap-2 transition-colors bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/20 active:scale-95"
-                                    >
-                                      <Clock size={12} className="animate-pulse" /> NGỪNG THUÊ
-                                    </button>
-                                  );
-                                })()
-                              ) : (
-                                <button
-                                  onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}
-                                  className={`w-full py-1.5 md:py-2.5 rounded-lg text-[10px] md:text-sm font-bold flex items-center justify-center gap-1 transition-colors ${isRented ? 'bg-slate-800 text-yellow-500 border border-slate-700 hover:bg-slate-700' : 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20'}`}
-                                >
-                                  {isRented ? 'ĐANG THUÊ' : <>CHI TIẾT <ArrowRight size={12} /></>}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )
+                    <button
+                      type="button"
+                      key={slide.railTitle}
+                      onClick={() => setHeroSlideIdx(idx)}
+                      className={`relative overflow-hidden flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-left transition-colors duration-150 ${
+                        isActive
+                          ? 'bg-[#1B202C] text-white border border-white/[0.09]'
+                          : 'bg-transparent text-[#94A3B8] hover:bg-[#131720] hover:text-white border border-transparent'
+                      }`}
+                    >
+                      <p className={`text-[11px] font-medium truncate ${isActive ? 'text-[#38BDF8]' : 'text-[#94A3B8]'}`}>
+                        {slide.railSub}
+                      </p>
+                      <p className="text-[13px] font-semibold truncate mt-0.5">
+                        {slide.railTitle}
+                      </p>
+                      {isActive && (
+                        <span key={safeHeroIdx} className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#0A58CA] animate-hero-progress" />
+                      )}
+                    </button>
+                  );
                 })}
               </div>
-            </section>
+
+              {/* MOBILE: DẢI CHẤM TRÒN CĂN GIỮA */}
+              <div className="flex lg:hidden items-center justify-center gap-1">
+                {heroSlides.map((slide, idx) => {
+                  const isActive = safeHeroIdx === idx;
+                  return (
+                    <button
+                      type="button"
+                      key={slide.railTitle}
+                      onClick={() => setHeroSlideIdx(idx)}
+                      aria-label={`Chuyển tới ${slide.railTitle}`}
+                      className="min-h-[40px] min-w-[28px] px-1 flex items-center justify-center"
+                    >
+                      <span
+                        className={`block h-2 rounded-full transition-[width,background-color] duration-200 ${
+                          isActive ? 'w-7 bg-[#0A58CA]' : 'w-2 bg-white/25 hover:bg-white/45'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
+        </section>
+
+        {/* CHAPTER 2: ALABASTER COMMERCE GALLERY CATALOG */}
+        <main id="catalog-section" className="w-full bg-[#F6F7F9] text-[#0D1117]">
+          {/* DẢI CỔNG DỊCH VỤ NHANH 4 Ô + BỘ LỌC */}
+          <div className="w-full bg-white border-b border-[#E2E6ED]">
+            <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col gap-4">
+              {/* 4-Tile Service Quick-Bar */}
+              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (requireAuth('bossgame')) {
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  className="bg-[#F6F7F9] hover:bg-[#EFF6FF] border border-[#E2E6ED] hover:border-[#0A58CA]/40 rounded-2xl p-3 flex items-center gap-3 text-left transition-colors duration-150 min-h-[60px] group"
+                >
+                  <div className="w-10 h-10 rounded-xl overflow-hidden img-outline-light bg-white shrink-0">
+                    <img src="/mongthienhuyen.jpg" alt="" className="w-full h-full object-cover" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-bold text-[#0D1117] group-hover:text-[#0A58CA] min-[480px]:truncate">Nạp Game M.T.Huyễn</p>
+                    <p className="text-[11px] text-[#0D8A5E] font-semibold min-[480px]:truncate">Giao tức thì 1 giây</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!requireAuth('bossgame')) return;
+                    fetchAuctionMarketData();
+                    setShowAuctionModal(true);
+                  }}
+                  className="bg-[#F6F7F9] hover:bg-[#FEF6E6] border border-[#E2E6ED] hover:border-[#D9820B]/40 rounded-2xl p-3 flex items-center gap-3 text-left transition-colors duration-150 min-h-[60px] group"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#FEF6E6] border border-[#FDE68A] flex items-center justify-center text-[#D9820B] shrink-0">
+                    <Sparkles size={18} aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-bold text-[#0D1117] group-hover:text-[#8A4B00] min-[480px]:truncate">Sàn Đấu Giá Chợ Xu</p>
+                    <p className="text-[11px] text-[#6B7280] min-[480px]:truncate">Mua bán trang bị hiếm</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!requireAuth('bossgame')) return;
+                    if (!bossPlayerSummary) handleGenerateLinkOtp(); else setShowBagModal(true);
+                  }}
+                  className="bg-[#F6F7F9] hover:bg-[#EFF6FF] border border-[#E2E6ED] hover:border-[#0A58CA]/40 rounded-2xl p-3 flex items-center gap-3 text-left transition-colors duration-150 min-h-[60px] group"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] flex items-center justify-center text-[#0A58CA] shrink-0">
+                    {bossPlayerSummary ? <Package size={18} aria-hidden="true" /> : <Link size={18} aria-hidden="true" />}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-bold text-[#0D1117] group-hover:text-[#0A58CA] min-[480px]:truncate">Túi Đồ &amp; OTP</p>
+                    <p className="text-[11px] text-[#6B7280] min-[480px]:truncate">{bossPlayerSummary ? `@${bossPlayerSummary.user_id}` : 'Liên kết nhân vật'}</p>
+                  </div>
+                </button>
+
+                <a
+                  href={DISCORD_INVITE_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="bg-[#F6F7F9] hover:bg-[#EEF2FF] border border-[#E2E6ED] hover:border-[#5865F2]/40 rounded-2xl p-3 flex items-center gap-3 text-left transition-colors duration-150 min-h-[60px] group"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#5865F2] flex items-center justify-center text-white shrink-0">
+                    <DiscordIcon className="w-5 h-5 text-white" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-bold text-[#0D1117] group-hover:text-[#4F46E5] min-[480px]:truncate">Server Discord 24/7</p>
+                    <p className="text-[11px] text-[#0D8A5E] font-semibold min-[480px]:truncate">Săn Boss miễn phí</p>
+                  </div>
+                </a>
+              </div>
+
+              {/* Tiêu đề, Tìm kiếm & Sắp xếp */}
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pt-1">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="text-xl sm:text-2xl font-bold text-[#0D1117] tracking-[-0.01em] text-balance">
+                    {activeTab === 'Tất cả' ? 'Kho Tài Khoản & Dịch Vụ' : `Tài khoản ${activeTab}`}
+                  </h2>
+                  <span className="tabular-nums text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#EEF1F5] text-[#4B5563] border border-[#E2E6ED]">
+                    {mixedItems.length} sản phẩm
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+                  <form onSubmit={(e) => e.preventDefault()} className="relative flex-1 sm:w-64">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280] pointer-events-none" size={15} aria-hidden="true" />
+                    <input
+                      type="search"
+                      name="search"
+                      aria-label="Tìm tên game, mã ID hoặc tài khoản"
+                      value={dashboardSearch}
+                      onChange={(e) => setDashboardSearch(e.target.value)}
+                      placeholder="Tìm tên game, mã ID, nick…"
+                      className="input-light w-full pl-9 pr-3 py-2 text-xs sm:text-sm min-h-[40px]"
+                    />
+                  </form>
+
+                  <select
+                    aria-label="Sắp xếp tài khoản"
+                    value={dashboardSort}
+                    onChange={(e) => setDashboardSort(e.target.value)}
+                    className="input-light px-3 py-2 text-xs sm:text-sm font-medium min-h-[40px] cursor-pointer"
+                  >
+                    <option value="default">Sắp xếp: Mặc định</option>
+                    <option value="price_asc">Giá tăng dần</option>
+                    <option value="price_desc">Giá giảm dần</option>
+                    <option value="rentable">Hỗ trợ thuê giờ</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Game Tabs Pill */}
+              <div className="flex flex-wrap items-center gap-2">
+                {gameTabs.map(tab => (
+                  <button
+                    type="button"
+                    key={tab}
+                    onClick={() => setActiveTab(tab)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold whitespace-nowrap border flex items-center gap-2 transition-colors duration-150 ${
+                      activeTab === tab
+                        ? 'bg-[#0D1117] text-white border-[#0D1117] dark:bg-[#0A58CA] dark:border-[#0A58CA]'
+                        : 'bg-[#EEF1F5] text-[#4B5563] border-transparent hover:bg-[#E2E6ED] hover:text-[#0D1117]'
+                    }`}
+                  >
+                    {tab !== 'Tất cả' && uniqueGamesMap.get(tab) && <img src={uniqueGamesMap.get(tab)} className="w-4 h-4 rounded object-cover" alt="" />}
+                    <span>{tab}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* LƯỚI THẺ SẢN PHẨM SẢNH GIAO DỊCH */}
+          <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+              {mixedItems.map((item, index) => {
+                if (!item.code) return renderBoostingCard(item, index);
+                const acc = item;
+                const isRented = acc.rentedUntil && acc.rentedUntil > now;
+                let timeStr = "";
+                if (isRented) {
+                  const diff = acc.rentedUntil - now;
+
+                  // NẾU THỜI GIAN ĐÃ HẾT (CHẠM MỐC 0 HOẶC ÂM)
+                  if (diff <= 0) {
+                    timeStr = "00:00:00";
+
+                    // CHỈ GỬI MAIL 1 LẦN DUY NHẤT (Kiểm tra xem đã gửi mail chưa, tránh bị gửi liên tục mỗi giây)
+                    if (!acc.is_timeout_alerted && acc.currentRenterId) {
+                      // Gọi hàm gửi Mail thông báo cho Admin
+                      sendAdminAlert(
+                        'HẾT GIỜ THUÊ NICK',
+                        `Nick mã #${acc.code} đã hết thời gian thuê. Vui lòng vào kiểm tra và thu hồi tài khoản.`
+                      );
+
+                      // Cập nhật trạng thái để đánh dấu là "đã gửi mail", tránh bị lặp
+                      acc.is_timeout_alerted = true;
+                    }
+                  }
+                  // NẾU VẪN CÒN THỜI GIAN THÌ ĐẾM NGƯỢC BÌNH THƯỜNG
+                  else {
+                    const h = Math.floor(diff / 3600000);
+                    const m = Math.floor((diff % 3600000) / 60000);
+                    const s = Math.floor((diff % 60000) / 1000);
+                    timeStr = `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+                  }
+                }
+
+                const buyDiscount = acc.oldPrice && acc.oldPrice > acc.price ? Math.round(((acc.oldPrice - acc.price) / acc.oldPrice) * 100) : 0;
+                const rentDiscount = acc.oldRentPrice && acc.oldRentPrice > acc.rentPricePerHour ? Math.round(((acc.oldRentPrice - acc.rentPricePerHour) / acc.oldRentPrice) * 100) : 0;
+                const packageRentDiscount = acc.rentDiscountPercent || 0;
+                const maxDiscount = Math.max(buyDiscount, rentDiscount, packageRentDiscount);
+                const gameInfo = getGameInfo(acc.game);
+
+                return (
+                  <div key={acc.id} className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
+                    <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden img-outline-light bg-[#EEF1F5] cursor-pointer" onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}>
+                      <img
+                        src={acc.coverImage}
+                        loading={index < 8 ? "eager" : "lazy"}
+                        fetchPriority={index < 4 ? "high" : "auto"}
+                        decoding="async"
+                        alt={gameInfo.name}
+                        className={`w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ${isRented ? 'opacity-45 grayscale' : ''}`}
+                      />
+
+                      {/* Góc trái trên: 1 cụm #code + hạng */}
+                      <div className="absolute top-2 left-2 z-20 pointer-events-none flex items-center gap-1 bg-[#0B0D11]/90 border border-white/15 rounded-full px-2 py-0.5">
+                        <span className="tabular-nums text-[11px] font-semibold text-white">#{acc.code}</span>
+                        {acc.tier && (
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase leading-none ${
+                            acc.tier === 'ULVIP'
+                              ? 'bg-[#C81B3A] text-white'
+                              : acc.tier === 'SVIP'
+                                ? 'bg-[#F5A623] text-[#0D1117]'
+                                : 'bg-[#0A58CA] text-white'
+                          }`}>
+                            {acc.tier}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Góc phải trên: -XX% hoặc overlay Đang thuê */}
+                      {isRented ? (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0D11]/75 z-20 pointer-events-none">
+                          <span className="text-[#F5A623] font-semibold text-xs px-3 py-1 rounded-full bg-[#0B0D11] border border-[#F5A623]/40 mb-1">Đang thuê</span>
+                          <span className="text-white tabular-nums font-semibold text-xs">{timeStr}</span>
+                        </div>
+                      ) : maxDiscount > 0 ? (
+                        <div className="absolute top-2 right-2 z-20 pointer-events-none">
+                          <span className="tabular-nums bg-[#C83717] text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-sm">
+                            -{maxDiscount}%
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="px-1.5 pt-3 pb-1 flex flex-col flex-1 gap-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-1.5 min-w-0 text-[#6B7280] font-medium">
+                          {gameInfo.avatar && <img src={gameInfo.avatar} alt="" className="w-4 h-4 rounded object-cover shrink-0" />}
+                          <span className="truncate">{gameInfo.name || 'Tài khoản game'}</span>
+                        </div>
+                        <span className="tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EAF8F2] text-[#065F46] border border-[#A7F3D0] shrink-0">Kho: {acc.stock !== undefined ? acc.stock : 1}</span>
+                      </div>
+
+                      <h4 className="text-[14.5px] font-bold text-[#0D1117] line-clamp-2 cursor-pointer group-hover:text-[#0A58CA] transition-colors duration-150 leading-snug whitespace-pre-line" title={acc.title} onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}>{acc.title}</h4>
+
+                      <div className="mt-auto pt-1 flex flex-col gap-2.5">
+                        {/* Bảng giá rõ nét: Mua đứt (#C83717) vs Thuê / giờ (#0A58CA) */}
+                        <div className={`grid ${acc.rentPricePerHour > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5 bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2`}>
+                          <div className="min-w-0 flex flex-col justify-center">
+                            <p className="text-[11px] font-medium text-[#6B7280] mb-0.5">Mua đứt</p>
+                            <p className="text-base sm:text-lg font-bold tabular-nums text-[#C83717] leading-tight truncate">
+                              {new Intl.NumberFormat('vi-VN').format(acc.price)}đ
+                            </p>
+                            {acc.oldPrice && acc.oldPrice > acc.price && (
+                              <p className="tabular-nums text-[11px] text-[#6B7280] line-through mt-0.5 truncate">
+                                {new Intl.NumberFormat('vi-VN').format(acc.oldPrice)}đ
+                              </p>
+                            )}
+                          </div>
+                          {acc.rentPricePerHour > 0 && (
+                            <div className="min-w-0 border-l border-[#E2E6ED] pl-2.5 flex flex-col justify-center">
+                              <p className="text-[11px] font-medium text-[#6B7280] mb-0.5">Thuê / giờ</p>
+                              <p className="text-sm sm:text-base font-bold tabular-nums text-[#0A58CA] leading-tight truncate">
+                                {new Intl.NumberFormat('vi-VN').format(acc.rentPricePerHour)}đ
+                              </p>
+                              {acc.oldRentPrice && acc.oldRentPrice > acc.rentPricePerHour && (
+                                <p className="tabular-nums text-[11px] text-[#6B7280] line-through mt-0.5 truncate">
+                                  {new Intl.NumberFormat('vi-VN').format(acc.oldRentPrice)}đ
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="w-full">
+                          {isRented && currentUser?.id === acc.currentRenterId ? (
+                            (() => {
+                              const activeReq = rentRequests.find(r => r.accCode === acc.code && r.status === 'Đã giao acc');
+                              const isCombo = activeReq && (activeReq.time.toLowerCase().includes('combo đêm') || activeReq.time.toLowerCase().includes('combo ngày'));
+
+                              return isCombo ? (
+                                <button type="button" disabled className="w-full btn-surface-secondary rounded-full text-xs sm:text-sm py-2.5 px-3 opacity-60 cursor-not-allowed">
+                                  Đang thuê Combo
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); handleStopRent(acc); }}
+                                  className="w-full btn-crimson-danger rounded-full text-xs sm:text-sm py-2.5 px-3"
+                                >
+                                  <Clock size={13} aria-hidden="true" /> Ngừng thuê
+                                </button>
+                              );
+                            })()
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}
+                              className={`w-full rounded-full text-xs sm:text-sm py-2.5 px-3 ${isRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
+                            >
+                              {isRented ? 'Đang thuê' : 'Xem chi tiết'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {mixedItems.length === 0 && (
+                <div className="col-span-full py-12 text-center bg-white border border-[#E2E6ED] rounded-2xl shadow-sm">
+                  <p className="text-sm text-[#4B5563] mb-3">
+                    {searchNormalized
+                      ? `Không tìm thấy tài khoản hoặc dịch vụ phù hợp với “${dashboardSearch}”.`
+                      : 'Hiện chưa có tài khoản nào trong mục này.'}
+                  </p>
+                  {searchNormalized && (
+                    <button type="button" onClick={() => setDashboardSearch('')} className="btn-surface-secondary rounded-full text-xs">Xóa bộ lọc tìm kiếm</button>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
         </main>
 
         {/* --- FOOTER TRANG CHỦ --- */}
@@ -4941,15 +5422,15 @@ const App = () => {
   const renderMongThienCuuScreen = () => {
     if (!isMtcGameAccessible) {
       return (
-        <div className="min-h-screen bg-[#0B1120] text-slate-200 font-sans pb-24">
+        <div className="min-h-screen bg-[#0B0D11] text-[#F8FAFC] font-sans pb-24 md:pb-0">
           {renderNavbar()}
           <div className="max-w-md mx-auto mt-16 px-4 text-center">
-            <div className="bg-[#151D2F] border border-amber-500/30 rounded-2xl p-8 shadow-2xl">
-              <Lock size={44} className="text-amber-400 mx-auto mb-4" />
-              <h3 className="text-xl font-black text-white mb-2">Trang Mộng Thiên Cửu Đang Tạm Ẩn</h3>
-              <p className="text-sm text-slate-400 mb-6">Admin hiện đang ẩn trang này để bảo trì hoặc thử nghiệm nội bộ. Vui lòng quay lại sau!</p>
-              <button onClick={() => setCurrentView('dashboard')} className="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl">
-                Về Trang Chủ
+            <div className="bg-[#131720] border border-white/[0.09] rounded-2xl p-8">
+              <Lock size={36} className="text-[#94A3B8] mx-auto mb-4" aria-hidden="true" />
+              <h3 className="text-lg font-semibold text-white mb-2">Trang Mộng Thiên Cửu đang tạm ẩn</h3>
+              <p className="text-sm text-[#CBD5E1] mb-6 leading-relaxed">Admin hiện đang ẩn trang này để bảo trì hoặc thử nghiệm nội bộ. Vui lòng quay lại sau!</p>
+              <button type="button" onClick={() => setCurrentView('dashboard')} className="btn-royal-primary rounded-full px-6">
+                Về trang chủ
               </button>
             </div>
           </div>
@@ -4964,9 +5445,9 @@ const App = () => {
       : configuredApkUrl;
 
     return (
-      <div className="min-h-screen bg-[#0B1120] text-slate-200 font-sans pb-24 md:pb-16">
+      <div className="min-h-screen bg-[#0B0D11] text-[#F8FAFC] font-sans pb-24 md:pb-0">
         {renderNavbar()}
-        <Suspense fallback={<div className="py-16 text-center text-slate-400 text-sm">Đang tải...</div>}>
+        <Suspense fallback={<div className="py-16 text-center text-[#CBD5E1] text-sm">Đang tải…</div>}>
           <MongThienCuuShowcase
             rawApkUrl={rawApkUrl}
             webPlayUrl="/play/"
@@ -4998,7 +5479,7 @@ const App = () => {
         {currentView === 'forgot-password' && renderForgotPasswordScreen()}
         {currentView === 'register' && renderRegisterScreen()}
         {currentView === 'dashboard' && renderDashboardScreen()}
-        <Suspense fallback={<div className="min-h-screen bg-[#0B1120] flex items-center justify-center text-slate-400 text-sm font-semibold">Đang tải...</div>}>
+        <Suspense fallback={<div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center text-[#4B5563] text-sm font-medium">Đang tải…</div>}>
           {currentView === 'security' && (
             <SecurityScreen
               currentUser={currentUser} setCurrentView={setCurrentView} showToast={showToast}
@@ -5194,11 +5675,11 @@ const App = () => {
           )}
         </Suspense>
         {currentView === 'wizard' && (
-          <div className="min-h-screen bg-[#070512] text-slate-200 font-sans pb-24 md:pb-20">
+          <div className="min-h-screen bg-[#0B0D11] text-[#F8FAFC] font-sans pb-24 md:pb-0">
             {renderNavbar()}
-            <main className="w-full max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 pt-4 sm:pt-6">
+            <main className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
               {isWizardEventAccessible ? (
-                <Suspense fallback={<div className="py-16 text-center text-slate-400 text-sm">Đang tải...</div>}>
+                <Suspense fallback={<div className="py-16 text-center text-[#CBD5E1] text-sm">Đang tải…</div>}>
                   <WizardCardFlip
                     currentUser={currentUser}
                     currentEventNow={currentEventNow}
@@ -5211,14 +5692,8 @@ const App = () => {
                     requireAuth={requireAuth}
                     onRequireAuth={() => requireAuth('wizard')}
                     setCurrentView={setCurrentView}
-                    onOpenDeposit={() => {
-                      requireAuth('naptien');
-                      setCurrentView('naptien');
-                    }}
-                    onOpenHistory={() => {
-                      requireAuth('lichsu');
-                      setCurrentView('lichsu');
-                    }}
+                    onOpenDeposit={() => requireAuth('naptien')}
+                    onOpenHistory={() => requireAuth('lichsu')}
                     transactionsDb={transactionsDb}
                     setTransactionsDb={setTransactionsDb}
                     onAddTransaction={(newTx) => {
@@ -5236,12 +5711,12 @@ const App = () => {
                 </Suspense>
               ) : (
                 <div className="text-center py-20">
-                  <div className="bg-purple-950/40 border border-purple-500/30 rounded-2xl p-8 max-w-md mx-auto">
-                    <Sparkles size={48} className="text-purple-400 mx-auto mb-4 animate-pulse" />
-                    <h3 className="text-xl font-bold text-white mb-2">Sự Kiện Đang Tạm Ẩn</h3>
-                    <p className="text-slate-400 text-sm mb-6">Sự kiện Lật Thẻ Bài Phù Thủy hiện đang được bảo trì hoặc chưa mở. Vui lòng quay lại sau!</p>
-                    <button onClick={() => setCurrentView('dashboard')} className="px-6 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold rounded-xl shadow-lg shadow-purple-600/30">
-                      Về Trang Chủ
+                  <div className="bg-[#131720] border border-white/[0.09] rounded-2xl p-8 max-w-md mx-auto">
+                    <Sparkles size={36} className="text-[#94A3B8] mx-auto mb-4" aria-hidden="true" />
+                    <h3 className="text-lg font-semibold text-white mb-2">Sự kiện đang tạm ẩn</h3>
+                    <p className="text-[#CBD5E1] text-sm mb-6 leading-relaxed">Sự kiện Lật Thẻ Bài Phù Thủy hiện đang được bảo trì hoặc chưa mở. Vui lòng quay lại sau!</p>
+                    <button type="button" onClick={() => setCurrentView('dashboard')} className="btn-royal-primary rounded-full px-6">
+                      Về trang chủ
                     </button>
                   </div>
                 </div>
@@ -5264,140 +5739,179 @@ const App = () => {
           />
         )}
         {currentView === 'vip_info' && (
-          <div className="min-h-screen bg-[#0B1120] text-slate-200 font-sans pb-20">
+          <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-24 md:pb-16">
             {renderNavbar()}
-            <div className="max-w-4xl mx-auto mt-8 px-4">
-              {/* BANNER VIP FULL WIDTH & CENTERED */}
-              <div className="w-full bg-gradient-to-br from-yellow-600/20 to-amber-900/20 border border-yellow-500/30 rounded-3xl p-8 flex flex-col items-center justify-center text-center relative overflow-hidden mb-8 shadow-[0_0_30px_rgba(234,179,8,0.1)] animate-fade-in">                 <Sparkles size={60} className="text-yellow-500 mb-4 animate-pulse" />
-                <h2 className="text-3xl md:text-4xl font-black text-white mb-2 uppercase tracking-tighter">Hệ Thống Khách Hàng VIP</h2>
-                <p className="text-yellow-500/80 font-medium">Nâng tầm trải nghiệm - Khẳng định đẳng cấp</p>
+            <div className="max-w-4xl mx-auto mt-8 px-4 sm:px-6 lg:px-8">
+              <div className="w-full bg-white border border-[#E2E6ED] rounded-2xl p-8 mb-6 flex flex-col items-center justify-center text-center shadow-sm">
+                <div className="w-12 h-12 rounded-2xl bg-[#FEF6E6] border border-[#FDE68A] flex items-center justify-center text-[#D9820B] mb-4">
+                  <Crown size={24} aria-hidden="true" />
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-bold text-[#0D1117] tracking-[-0.01em] mb-2 text-balance">Hệ thống khách hàng VIP</h2>
+                <p className="text-[#4B5563] text-sm sm:text-base">Nâng tầm trải nghiệm với đặc quyền miễn cọc và miễn CCCD</p>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fade-in">
-                <div className="bg-[#151D2F] border border-slate-800 p-6 rounded-2xl shadow-xl">
-                  <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2 text-yellow-500"><Target size={20} /> Cách thức lên VIP</h3>
-                  <ul className="space-y-3 text-sm text-slate-400">
-                    <li className="flex items-start gap-2">
-                      <div className="w-1.5 h-1.5 rounded-full bg-yellow-500 mt-1.5 shrink-0"></div>
-                      <span>Tổng tiền nạp tích lũy từ lúc tạo tài khoản đạt từ <strong className="text-white">3.000.000 VNĐ</strong> trở lên.</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="bg-white border border-[#E2E6ED] p-6 rounded-2xl shadow-sm">
+                  <h3 className="text-base font-bold text-[#0D1117] mb-4 flex items-center gap-2"><Target size={17} className="text-[#D9820B]" aria-hidden="true" /> Cách thức lên VIP</h3>
+                  <ul className="space-y-3 text-sm text-[#4B5563]">
+                    <li className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 flex items-start gap-2.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F5A623] mt-2 shrink-0"></span>
+                      <span>Tổng tiền nạp tích lũy từ lúc tạo tài khoản đạt từ <strong className="tabular-nums text-[#0D1117]">3.000.000 VNĐ</strong> trở lên.</span>
                     </li>
-                    <li className="flex items-start gap-2">
-                      <div className="w-1.5 h-1.5 rounded-full bg-yellow-500 mt-1.5 shrink-0"></div>
-                      <span>Hệ thống tự động nâng cấp ngay khi bạn đủ điều kiện (Theo dõi tại mục Cá nhân).</span>
+                    <li className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 flex items-start gap-2.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F5A623] mt-2 shrink-0"></span>
+                      <span>Hệ thống tự động nâng cấp ngay khi bạn đủ điều kiện (theo dõi tại mục Cá nhân).</span>
                     </li>
                   </ul>
                 </div>
 
-                <div className="bg-[#151D2F] border border-slate-800 p-6 rounded-2xl shadow-xl">
-                  <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2 text-rose-500"><ShieldCheck size={20} /> Đặc quyền VIP</h3>
-                  <ul className="space-y-4 text-sm text-slate-400">
-                    <li className="flex items-center gap-3">
-                      <div className="bg-emerald-500/10 p-2 rounded-lg text-emerald-500"><ShieldCheck size={18} /></div>
-                      <span><strong className="text-white">MIỄN CCCD:</strong> Thuê acc không cần chụp ảnh giấy tờ.</span>
+                <div className="bg-white border border-[#E2E6ED] p-6 rounded-2xl shadow-sm">
+                  <h3 className="text-base font-bold text-[#0D1117] mb-4 flex items-center gap-2"><ShieldCheck size={17} className="text-[#0D8A5E]" aria-hidden="true" /> Đặc quyền VIP</h3>
+                  <ul className="space-y-3 text-sm text-[#4B5563]">
+                    <li className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 flex items-center gap-3">
+                      <ShieldCheck size={17} className="text-[#0D8A5E] shrink-0" aria-hidden="true" />
+                      <span><strong className="text-[#0D1117]">Miễn CCCD:</strong> Thuê acc không cần cung cấp giấy tờ định danh.</span>
                     </li>
-                    <li className="flex items-center gap-3">
-                      <div className="bg-blue-500/10 p-2 rounded-lg text-blue-500"><Wallet size={18} /></div>
-                      <span><strong className="text-white">MIỄN CỌC:</strong> Không bị thu 500k tiền cọc an toàn.</span>
+                    <li className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 flex items-center gap-3">
+                      <Wallet size={17} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                      <span><strong className="text-[#0D1117]">Miễn cọc <span className="tabular-nums">500.000đ</span>:</strong> Không bị giữ tiền cọc an toàn khi thuê.</span>
                     </li>
                   </ul>
                 </div>
               </div>
 
-              <button onClick={() => setCurrentView('dashboard')} className="w-full mt-10 bg-slate-800 hover:bg-slate-700 text-white font-bold py-4 rounded-2xl transition-all shadow-lg animate-fade-in">QUAY LẠI CỬA HÀNG</button>
+              <button type="button" onClick={() => setCurrentView('dashboard')} className="w-full btn-surface-secondary rounded-full mt-6">
+                Quay lại cửa hàng
+              </button>
             </div>
           </div>
         )}
         {renderMobileSidebar()}
         {renderMobileBottomNav()}
 
-        {/* Global Toast Notification */}
+        {/* Non-Blocking Sonner-Style Floating Toast */}
         {toast && (
-          <div onClick={() => setToast(null)} className="fixed inset-0 z-[110] flex items-center justify-center pointer-events-auto cursor-pointer p-4 transition-all duration-300">
-            <div className={`flex flex-col items-center justify-center gap-4 px-8 py-8 rounded-3xl shadow-[0_10px_40px_rgba(0,0,0,0.6)] border backdrop-blur-xl max-w-sm w-full text-center transform scale-100 transition-transform active:scale-95 ${toast.type === 'error' ? 'bg-[#1a0f14]/95 border-red-500/40 text-white shadow-red-500/20' : 'bg-[#0f1a14]/95 border-emerald-500/40 text-white shadow-emerald-500/20'}`}>
-              <div className={`shrink-0 p-4 rounded-full ${toast.type === 'error' ? 'bg-red-500/20 text-red-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
-                {toast.type === 'error' ? <AlertCircle size={48} /> : <CheckCircle2 size={48} />}
+          <div aria-live="polite" className="fixed top-[88px] right-4 left-4 sm:left-auto sm:w-full sm:max-w-sm z-[110] pointer-events-none flex justify-end">
+            <div className={`pointer-events-auto w-full flex items-start gap-3 px-4 py-3.5 rounded-2xl border bg-white modal-enter shadow-[0_16px_36px_-6px_rgba(13,17,23,0.18)] text-[#0D1117] ${
+              toast.type === 'error'
+                ? 'border-[#FECACA]'
+                : toast.type === 'warning'
+                  ? 'border-[#FDE68A]'
+                  : toast.type === 'info'
+                    ? 'border-[#BFDBFE]'
+                    : 'border-[#A7F3D0]'
+            }`}>
+              <div className={`shrink-0 p-2 rounded-xl border ${
+                toast.type === 'error'
+                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81B3A]'
+                  : toast.type === 'warning'
+                    ? 'bg-[#FEF6E6] border-[#FDE68A] text-[#D9820B]'
+                    : toast.type === 'info'
+                      ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]'
+                      : 'bg-[#EAF8F2] border-[#A7F3D0] text-[#0D8A5E]'
+              }`}>
+                {toast.type === 'error' ? (
+                  <AlertCircle size={18} aria-hidden="true" />
+                ) : toast.type === 'warning' ? (
+                  <AlertTriangle size={18} aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                )}
               </div>
-              <p className="font-bold text-lg leading-relaxed">{toast.message}</p>
+              <p className="flex-1 min-w-0 font-semibold text-[13px] sm:text-sm leading-snug text-[#0D1117] pt-0.5">{toast.message}</p>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Đóng thông báo"
+                className="shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
             </div>
           </div>
         )}
         {/* Modal Hướng dẫn cài App điều khiển  */}
         {awesunGuideType && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#151D2F] border border-blue-500/50 w-full max-w-md md:max-w-3xl rounded-2xl overflow-hidden shadow-[0_0_40px_rgba(59,130,246,0.2)] max-h-[90vh] flex flex-col">
-              <div className="p-5 border-b border-slate-800 flex justify-between items-center bg-[#0B1120] shrink-0">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2 uppercase"><Download className="text-blue-500" /> HƯỚNG DẪN CÀI ĐẶT VÀ LẤY MÃ ĐIỀU KHIỂN</h3>
-                <button onClick={() => setAwesunGuideType(null)} className="text-slate-400 hover:text-white bg-slate-800 p-1.5 rounded-full"><X size={18} /></button>
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-md md:max-w-3xl bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[85vh] md:max-h-[90vh] flex flex-col shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
+                <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Download size={16} className="text-[#0A58CA] shrink-0" aria-hidden="true" /> Hướng dẫn cài đặt &amp; lấy mã điều khiển</h3>
+                <button type="button" onClick={() => setAwesunGuideType(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center text-[#4B5563] hover:text-[#0D1117] bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
 
-              <div className="p-6 text-base md:text-lg text-slate-300 overflow-y-auto custom-scrollbar flex-1">
-                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-center shadow-[0_0_15px_rgba(16,185,129,0.15)] mb-5">
-                  <p className="text-emerald-400 font-bold animate-pulse uppercase">TRÌNH DUYỆT CỦA BẠN ĐANG TẢI PHẦN MỀM XUỐNG. HÃY LÀM THEO CÁC BƯỚC SAU:</p>
+              <div className="p-5 sm:p-6 text-sm text-[#4B5563] overflow-y-auto custom-scrollbar flex-1">
+                <div className="bg-[#EAF8F2] border border-[#A7F3D0] rounded-xl p-3.5 text-center mb-5">
+                  <p className="text-[#065F46] font-semibold text-sm">Trình duyệt đang tải phần mềm xuống. Hãy làm theo 3 bước sau:</p>
                 </div>
 
                 <div className="flex flex-col md:flex-row gap-6">
                   {/* CỘT TRÁI: Bước 1 */}
                   <div className="flex-1 space-y-5">
-                    <div className="flex gap-4 items-start">
-                      <span className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center text-white font-black shrink-0 shadow-[0_0_10px_rgba(59,130,246,0.4)] border border-white/20 mt-1">1</span>
+                    <div className="flex gap-3 items-start">
+                      <span className="w-6 h-6 rounded-full bg-[#0A58CA] flex items-center justify-center text-white tabular-nums text-xs font-bold shrink-0 mt-0.5">1</span>
                       <div className="w-full">
-                        <p className="leading-relaxed uppercase font-bold mb-3 text-white">BẤM TỔ HỢP PHÍM <strong className="text-yellow-400 bg-yellow-400/10 border border-yellow-400/30 px-2 py-0.5 rounded shadow-[0_0_10px_rgba(250,204,21,0.2)] whitespace-nowrap">CTRL + J</strong> TRÊN TRÌNH DUYỆT WEB CỦA BẠN VÀ MỞ CÁI APP NHƯ HÌNH BÊN DƯỚI</p>
-                        <img src="/appdieukhien.png" alt="App điều khiển" className="w-24 rounded-2xl border border-slate-600 shadow-lg" />
+                        <p className="leading-relaxed font-medium mb-3 text-[#0D1117]">Bấm tổ hợp phím <strong className="text-[#0A58CA] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded-md whitespace-nowrap">Ctrl + J</strong> trên trình duyệt và mở ứng dụng như hình bên dưới:</p>
+                        <img src="/appdieukhien.png" alt="App điều khiển" className="w-24 rounded-xl img-outline-light" />
                       </div>
                     </div>
                   </div>
 
                   {/* ĐƯỜNG CHIA CỘT (chỉ desktop) */}
-                  <div className="hidden md:block w-[1px] bg-slate-700/50 self-stretch shrink-0"></div>
+                  <div className="hidden md:block w-[1px] bg-[#E2E6ED] self-stretch shrink-0"></div>
 
                   {/* CỘT PHẢI: Bước 2-3 */}
                   <div className="flex-1 space-y-5">
-                    <div className="flex gap-4 items-start">
-                      <span className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center text-white font-black shrink-0 shadow-[0_0_10px_rgba(59,130,246,0.4)] border border-white/20 mt-1">2</span>
+                    <div className="flex gap-3 items-start">
+                      <span className="w-6 h-6 rounded-full bg-[#0A58CA] flex items-center justify-center text-white tabular-nums text-xs font-bold shrink-0 mt-0.5">2</span>
                       <div className="w-full">
-                        <p className="leading-relaxed uppercase font-bold mb-3 text-white">BẤM <strong className="text-yellow-400 bg-yellow-400/10 border border-yellow-400/30 px-2 py-0.5 rounded shadow-[0_0_10px_rgba(250,204,21,0.2)]">INSTALL NOW</strong> HOẶC CÀI ĐẶT NGAY NHƯ HÌNH</p>
+                        <p className="leading-relaxed font-medium mb-3 text-[#0D1117]">Bấm <strong className="text-[#0D1117] bg-[#EEF1F5] border border-[#E2E6ED] px-2 py-0.5 rounded-md">Install Now</strong> hoặc Cài đặt ngay như hình:</p>
                         <div className="relative cursor-pointer group" onClick={() => setFullScreenImage('/installnow.png')}>
-                          <img src="/installnow.png" alt="Install Now" className="w-full rounded-lg border border-slate-600 shadow-lg" />
-                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-lg">
-                            <span className="bg-black/70 text-white text-xs font-bold px-3 py-1.5 rounded-full flex items-center gap-1.5"><ZoomIn size={14} /> Bấm để phóng to</span>
+                          <img src="/installnow.png" alt="Install Now" className="w-full rounded-xl img-outline-light" />
+                          <div className="absolute inset-0 bg-[#0D1117]/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-150 rounded-xl">
+                            <span className="bg-white border border-[#E2E6ED] text-[#0D1117] text-xs font-semibold px-3 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm"><ZoomIn size={14} className="text-[#0A58CA]" aria-hidden="true" /> Bấm để phóng to</span>
                           </div>
                         </div>
                       </div>
                     </div>
-                    <div className="flex gap-4 items-start relative">
-                      <div className="absolute -inset-1 bg-gradient-to-r from-rose-500/20 to-orange-500/20 rounded-2xl blur-md -z-10 animate-pulse"></div>
-                      <span className="w-8 h-8 rounded-full bg-gradient-to-br from-rose-500 to-orange-500 flex items-center justify-center text-white font-black shrink-0 shadow-[0_0_15px_rgba(244,63,94,0.5)] border border-white/20 mt-1">3</span>
-                      <div className="w-full bg-[#1A233A] border-2 border-rose-500/40 p-4 rounded-xl shadow-[0_0_20px_rgba(244,63,94,0.15)]">
-                        <p className="text-white mb-3 uppercase font-bold">CHỤP HOẶC GHI RA <strong className="text-rose-400 font-black text-xl bg-rose-500/10 px-2 py-0.5 rounded whitespace-nowrap">2 CÁI ID VÀ MẬT KHẨU</strong> CỦA APP NHƯ HÌNH BÊN DƯỚI:</p>
-                        <img src="/guide-hoptodesk.png" alt="Hướng dẫn HopToDesk" className="w-full rounded-lg border border-rose-500/30 shadow-lg" />
+                    <div className="flex gap-3 items-start">
+                      <span className="w-6 h-6 rounded-full bg-[#C81B3A] flex items-center justify-center text-white tabular-nums text-xs font-bold shrink-0 mt-0.5">3</span>
+                      <div className="w-full bg-[#FEF2F2] border border-[#FECACA] p-4 rounded-xl">
+                        <p className="text-[#0D1117] mb-3 font-medium text-sm">Chụp hoặc ghi lại <strong className="text-[#C81B3A] font-semibold bg-white border border-[#FECACA] px-1.5 py-0.5 rounded-md whitespace-nowrap">ID và Mật khẩu</strong> của app như hình bên dưới:</p>
+                        <img src="/guide-hoptodesk.png" alt="Hướng dẫn HopToDesk" className="w-full rounded-lg img-outline-light" />
                       </div>
                     </div>
 
                     {awesunGuideType === 'inside' && (
-                      <div className="flex gap-3 items-start pt-4 border-t border-slate-800">
-                        <span className="w-7 h-7 rounded-full bg-emerald-500 flex items-center justify-center text-white font-bold shrink-0"><CheckCircle2 size={18} /></span>
-                        <p className="text-emerald-400 font-bold uppercase">QUAY LẠI ĐÂY, GHI MÃ ID VÀ MẬT KHẨU VÀO Ô TRỐNG YÊU CẦU ĐỂ HOÀN TẤT.</p>
+                      <div className="flex gap-3 items-start pt-4 border-t border-[#E2E6ED]">
+                        <span className="w-6 h-6 rounded-full bg-[#EAF8F2] border border-[#A7F3D0] flex items-center justify-center text-[#065F46] shrink-0"><CheckCircle2 size={15} aria-hidden="true" /></span>
+                        <p className="text-[#065F46] font-medium text-sm">Quay lại đây, điền Mã ID và Mật khẩu vào ô trống yêu cầu để hoàn tất.</p>
                       </div>
                     )}
                   </div>
                 </div>
 
-                <button onClick={() => setAwesunGuideType(null)} className="w-full mt-6 bg-blue-600 hover:bg-blue-500 text-white font-bold py-3.5 rounded-xl transition-colors shadow-lg text-lg uppercase">ĐÃ HIỂU & ĐÓNG LẠI</button>
+                <button type="button" onClick={() => setAwesunGuideType(null)} className="w-full btn-royal-primary rounded-full mt-6 text-sm">Đã hiểu &amp; đóng lại</button>
               </div>
             </div>
           </div>
         )}
         {/* Modal Xác thực OTP */}
         {showOtpModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#151D2F] border border-blue-500/50 w-full max-w-sm rounded-2xl p-6 shadow-2xl">
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2"><ShieldCheck className="text-emerald-400" /> Xác Thực Email</h3>
-                <button onClick={() => setShowOtpModal(false)} className="text-slate-400 hover:text-white"><X size={18} /></button>
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-sm bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9]">
+                <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><ShieldCheck className="text-[#0D8A5E]" size={18} aria-hidden="true" /> Xác thực Email</h3>
+                <button type="button" onClick={() => setShowOtpModal(false)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
-              <p className="text-sm text-slate-400 mb-6">Chúng tôi đã gửi mã 6 chữ số đến <strong className="text-white">{currentUser?.email}</strong>. Vui lòng kiểm tra hộp thư (cả mục Spam).</p>
-              <form onSubmit={handleVerifyOtp} className="space-y-4">
-                <input type="text" value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))} maxLength="6" placeholder="Nhập mã 6 số..." className="w-full text-center tracking-[0.5em] placeholder:tracking-normal placeholder:font-sans placeholder:text-sm text-2xl font-mono p-4 bg-[#0B1120] border border-slate-700 focus:border-emerald-500 rounded-xl text-white outline-none transition-all" required />                <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl shadow-lg transition-colors">Xác Nhận Ngay</button>
-              </form>
+              <div className="p-5 sm:p-6">
+                <p className="text-sm text-[#4B5563] mb-4 leading-relaxed">Chúng tôi đã gửi mã 6 chữ số đến <strong className="text-[#0D1117]">{currentUser?.email}</strong>. Vui lòng kiểm tra hộp thư (cả mục Spam).</p>
+                <form onSubmit={handleVerifyOtp} className="space-y-4">
+                  <div>
+                    <label htmlFor="email-otp-code" className="block text-xs font-semibold text-[#0D1117] mb-1.5">Mã xác thực Email (6 số)</label>
+                    <input id="email-otp-code" type="text" inputMode="numeric" spellCheck={false} value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))} maxLength="6" placeholder="Nhập mã 6 số…" className="input-light w-full text-center tracking-[0.45em] placeholder:tracking-normal placeholder:font-sans placeholder:text-sm text-xl font-mono tabular-nums p-3.5" required />
+                  </div>
+                  <button type="submit" className="w-full btn-royal-primary rounded-full">Xác nhận ngay</button>
+                </form>
+              </div>
             </div>
           </div>
         )}
@@ -5405,27 +5919,25 @@ const App = () => {
           const comment = commentsDb.find(c => c.id === showEditHistoryId);
           if (!comment) return null;
           return (
-            <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-              <div className="bg-[#151D2F] rounded-2xl w-full max-w-lg border border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
-                <div className="p-4 border-b border-slate-700 flex justify-between items-center bg-[#0f172a]">
-                  <h3 className="font-bold text-white flex items-center gap-2"><History size={18} className="text-blue-400" /> Lịch sử chỉnh sửa</h3>
-                  <button onClick={() => setShowEditHistoryId(null)} className="text-slate-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-slate-800">
-                    <X size={20} />
+            <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+              <div className="w-full max-w-lg bg-white rounded-2xl border border-[#E2E6ED] modal-enter overflow-hidden flex flex-col max-h-[80vh] shadow-2xl text-[#0D1117]">
+                <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9]">
+                  <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><History size={16} className="text-[#0A58CA]" aria-hidden="true" /> Lịch sử chỉnh sửa</h3>
+                  <button type="button" onClick={() => setShowEditHistoryId(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150 rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED]">
+                    <X size={16} aria-hidden="true" />
                   </button>
                 </div>
-                <div className="p-4 overflow-y-auto custom-scrollbar space-y-4">
-                  <div className="border border-blue-500/30 rounded-xl p-3 bg-blue-500/5">
-                    <div className="text-xs font-bold text-blue-400 mb-1 flex justify-between">
-                      <span>Hiện tại</span>
-                    </div>
-                    <p className="text-sm text-slate-200 whitespace-pre-wrap">{comment.content}</p>
+                <div className="p-4 overflow-y-auto custom-scrollbar space-y-3">
+                  <div className="bg-[#EAF8F2] border border-[#A7F3D0] rounded-xl p-3.5">
+                    <div className="text-xs font-bold text-[#065F46] mb-1">Hiện tại</div>
+                    <p className="text-sm text-[#0D1117] whitespace-pre-wrap">{comment.content}</p>
                   </div>
                   {(comment.edit_history || []).slice().reverse().map((hist, idx) => (
-                    <div key={idx} className="border border-slate-700 rounded-xl p-3 bg-[#0B1120]">
-                      <div className="text-xs font-bold text-slate-500 mb-1 flex justify-between">
-                        <span>{new Date(hist.edited_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</span>
+                    <div key={idx} className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5">
+                      <div className="tabular-nums text-xs text-[#6B7280] mb-1">
+                        {new Date(hist.edited_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}
                       </div>
-                      <p className="text-sm text-slate-400 whitespace-pre-wrap line-through opacity-70">{hist.content}</p>
+                      <p className="text-sm text-[#4B5563] whitespace-pre-wrap line-through opacity-80">{hist.content}</p>
                     </div>
                   ))}
                 </div>
@@ -5436,61 +5948,53 @@ const App = () => {
 
         {/* Modal Thông báo ưu đãi Trang Chủ */}
         {showSpinNotice && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#111625] border border-rose-500/40 w-full max-w-md rounded-3xl overflow-hidden shadow-[0_0_50px_rgba(244,63,94,0.2)] p-6 md:p-8 text-center relative animate-zoom-in">
-
-              <div className="relative w-20 h-20 mx-auto mb-6">
-                <div className="absolute inset-0 bg-rose-500/20 rounded-full animate-ping"></div>
-                <div className="relative w-full h-full bg-[#111625] rounded-full flex items-center justify-center border border-rose-500/50 shadow-[0_0_15px_rgba(244,63,94,0.5)]">
-                  <Gift className="text-rose-500 drop-shadow-[0_0_10px_rgba(244,63,94,0.8)] animate-pulse" size={32} />
-                </div>
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-md bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9]">
+                <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Gift size={16} className="text-[#D9820B]" aria-hidden="true" /> Ưu đãi nạp tiền nhận lượt quay</h3>
+                <button type="button" onClick={() => setShowSpinNotice(false)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
-
-              <h3 className="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-pink-500 to-rose-400 mb-5 uppercase tracking-wide drop-shadow-md">
-                Khuyến Mãi Cực Sốc!
-              </h3>
-
-              <div className="text-left bg-slate-900/60 p-5 rounded-2xl border border-slate-800/80 mb-8 space-y-5 shadow-inner">
-                <p className="text-slate-300 text-base font-bold mb-3 text-center">
-                  Hôm nay Shop có chương trình khuyến mãi cực sốc như sau:
-                </p>
-
-                <div className="flex items-start gap-3">
-                  <div className="mt-1 bg-rose-500/20 p-1.5 rounded-lg text-rose-400 border border-rose-500/30"><Ticket size={20} /></div>
-                  <p className="text-base text-slate-300 leading-relaxed">
-                    Nạp <strong className="text-rose-400 text-lg">{new Intl.NumberFormat('vi-VN').format(depositBonusConfig.minAmount / 1000)}k VNĐ</strong> tặng ngay <strong className="text-rose-400 text-lg">{depositBonusConfig.bonusSpins} Lượt Quay</strong>
-                    <span className="block text-sm text-slate-500 mt-1.5 italic">(Không giới hạn số lần)</span>
+              <div className="p-5 sm:p-6">
+                <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl mb-5 space-y-3.5">
+                  <p className="text-[#4B5563] text-sm">
+                    Chương trình tặng lượt quay hiện đang áp dụng:
                   </p>
+
+                  <div className="flex items-start gap-3">
+                    <Ticket size={17} className="text-[#C83717] mt-0.5 shrink-0" aria-hidden="true" />
+                    <p className="text-sm text-[#0D1117] leading-relaxed">
+                      Nạp <strong className="tabular-nums text-[#C83717]">{new Intl.NumberFormat('vi-VN').format(depositBonusConfig.minAmount / 1000)}k VNĐ</strong> tặng ngay <strong className="tabular-nums text-[#C83717]">{depositBonusConfig.bonusSpins} lượt quay</strong>
+                      <span className="block text-xs text-[#6B7280] mt-0.5">Không giới hạn số lần nhận trong ngày.</span>
+                    </p>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <Sparkles size={17} className="text-[#8A4B00] mt-0.5 shrink-0" aria-hidden="true" />
+                    <p className="text-sm text-[#0D1117] leading-relaxed">
+                      Giá trị giải thưởng Vòng Quay lên tới <strong className="tabular-nums text-[#8A4B00]">500k VNĐ</strong>
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex items-start gap-3">
-                  <div className="mt-1 bg-yellow-500/20 p-1.5 rounded-lg text-yellow-400 border border-yellow-500/30"><Sparkles size={20} /></div>
-                  <p className="text-base text-slate-300 leading-relaxed pt-1">
-                    Cơ cấu Vòng Quay giải thưởng lên tới <strong className="text-yellow-400 text-xl drop-shadow-md">500k VNĐ</strong>
-                  </p>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSpinNotice(false)}
+                    className="w-full btn-royal-primary rounded-full text-sm"
+                  >
+                    OK, đã rõ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDismissNotice(true);
+                      setShowSpinNotice(false);
+                    }}
+                    className="w-full btn-ghost text-xs text-[#6B7280] hover:text-[#0D1117]"
+                  >
+                    Không hiển thị lại
+                  </button>
                 </div>
-
-                <p className="text-center text-rose-400 font-black pt-4 mt-3 border-t border-slate-800 uppercase text-sm tracking-widest animate-pulse">
-                  Mời quý khách tham gia ạ !!!
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-3 px-2 md:px-6">
-                <button
-                  onClick={() => setShowSpinNotice(false)}
-                  className="w-full bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 text-white font-black text-xl py-4 rounded-2xl transition-all duration-300 shadow-[0_10px_20px_rgba(244,63,94,0.3)] hover:shadow-[0_15px_30px_rgba(244,63,94,0.5)] hover:-translate-y-1 active:scale-95 tracking-wider"
-                >
-                  OK!
-                </button>
-                <button
-                  onClick={() => {
-                    setDismissNotice(true);
-                    setShowSpinNotice(false);
-                  }}
-                  className="w-full py-2 mt-1 text-slate-500 hover:text-rose-400 text-base font-bold transition-colors"
-                >
-                  Không hiển thị lại!!
-                </button>
               </div>
             </div>
           </div>
@@ -5498,54 +6002,50 @@ const App = () => {
 
         {/* Modal Hướng Dẫn Tham Gia Vòng Quay */}
         {showSpinRules && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#111625] border border-blue-500/40 w-full max-w-md rounded-3xl overflow-hidden shadow-[0_0_50px_rgba(59,130,246,0.2)] p-6 md:p-8 relative animate-zoom-in">
-              <div className="relative w-20 h-20 mx-auto mb-6">
-                <div className="absolute inset-0 bg-blue-500/20 rounded-full animate-ping"></div>
-                <div className="relative w-full h-full bg-[#111625] rounded-full flex items-center justify-center border border-blue-500/50 shadow-[0_0_15px_rgba(59,130,246,0.5)]">
-                  <Gamepad2 className="text-blue-400 drop-shadow-[0_0_10px_rgba(59,130,246,0.8)] animate-pulse" size={32} />
-                </div>
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-md bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9]">
+                <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Gamepad2 size={16} className="text-[#0A58CA]" aria-hidden="true" /> Cách thức tham gia</h3>
+                <button type="button" onClick={() => setShowSpinRules(false)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
-              <h3 className="text-3xl font-black text-center text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-400 to-blue-400 mb-6 uppercase tracking-wide drop-shadow-md">
-                Cách Thức Tham Gia
-              </h3>
-              <div className="space-y-5 text-slate-300 text-base mb-8 text-left bg-slate-900/60 p-5 rounded-2xl border border-slate-800/80 shadow-inner">
-                <div className="flex items-start gap-3">
-                  <span className="w-7 h-7 rounded-full bg-blue-600/20 text-blue-400 flex items-center justify-center text-sm font-bold shrink-0 border border-blue-500/30 mt-0.5">1</span>
-                  <p className="pt-0.5 leading-relaxed">Cứ mỗi <strong className="text-rose-400 text-lg drop-shadow-sm">{new Intl.NumberFormat('vi-VN').format(depositBonusConfig.minAmount / 1000)}k VNĐ</strong> nạp vào website sẽ được tặng <strong className="text-rose-400 text-lg drop-shadow-sm">{depositBonusConfig.bonusSpins} lượt quay</strong> miễn phí ở vòng quay này.</p>
+              <div className="p-5 sm:p-6">
+                <div className="space-y-3.5 text-[#4B5563] text-sm mb-5 bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl">
+                  <div className="flex items-start gap-3">
+                    <span className="w-6 h-6 rounded-full bg-white text-[#0D1117] flex items-center justify-center tabular-nums text-xs font-bold shrink-0 border border-[#E2E6ED] mt-0.5">1</span>
+                    <p className="leading-relaxed">Cứ mỗi <strong className="tabular-nums text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(depositBonusConfig.minAmount / 1000)}k VNĐ</strong> nạp vào website sẽ được tặng <strong className="tabular-nums text-[#0D1117]">{depositBonusConfig.bonusSpins} lượt quay</strong> miễn phí.</p>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <span className="w-6 h-6 rounded-full bg-white text-[#0D1117] flex items-center justify-center tabular-nums text-xs font-bold shrink-0 border border-[#E2E6ED] mt-0.5">2</span>
+                    <p className="leading-relaxed">Có thể nhận thêm lượt quay thông qua <strong className="text-[#065F46]">Voucher</strong> hoặc sự kiện trên Fanpage Admin.</p>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <span className="w-6 h-6 rounded-full bg-white text-[#0D1117] flex items-center justify-center tabular-nums text-xs font-bold shrink-0 border border-[#E2E6ED] mt-0.5">3</span>
+                    <p className="leading-relaxed">Quà trúng thưởng sẽ được cộng trực tiếp vào tài khoản trong vòng <strong className="tabular-nums text-[#8A4B00]">24H</strong>.</p>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <span className="w-6 h-6 rounded-full bg-white text-[#0D1117] flex items-center justify-center tabular-nums text-xs font-bold shrink-0 border border-[#E2E6ED] mt-0.5">4</span>
+                    <p className="leading-relaxed">Mọi thắc mắc vui lòng liên hệ Admin để được hỗ trợ nhanh nhất.</p>
+                  </div>
                 </div>
-                <div className="flex items-start gap-3">
-                  <span className="w-7 h-7 rounded-full bg-blue-600/20 text-blue-400 flex items-center justify-center text-sm font-bold shrink-0 border border-blue-500/30 mt-0.5">2</span>
-                  <p className="pt-0.5 leading-relaxed">Quý khách có thể kiếm lượt quay thông qua <strong className="text-emerald-400 text-lg drop-shadow-sm">Voucher</strong> hoặc sự kiện ở Fanpage Admin.</p>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSpinRules(false)}
+                    className="w-full btn-royal-primary rounded-full text-sm"
+                  >
+                    OK, đã hiểu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDismissSpinRules(true);
+                      setShowSpinRules(false);
+                    }}
+                    className="w-full btn-ghost text-xs text-[#6B7280] hover:text-[#0D1117]"
+                  >
+                    Không hiển thị lại
+                  </button>
                 </div>
-                <div className="flex items-start gap-3">
-                  <span className="w-7 h-7 rounded-full bg-blue-600/20 text-blue-400 flex items-center justify-center text-sm font-bold shrink-0 border border-blue-500/30 mt-0.5">3</span>
-                  <p className="pt-0.5 leading-relaxed">Quà trúng thưởng sẽ được cộng trực tiếp vào tài khoản quý khách trong <strong className="text-yellow-400 text-lg drop-shadow-sm">24H</strong>.</p>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="w-7 h-7 rounded-full bg-blue-600/20 text-blue-400 flex items-center justify-center text-sm font-bold shrink-0 border border-blue-500/30 mt-0.5">4</span>
-                  <p className="pt-0.5 leading-relaxed">Mọi thắc mắc vấn đề cứ liên hệ Admin hỗ trợ nhé !!</p>
-                </div>
-                <p className="text-center text-yellow-400 font-bold mt-4 pt-4 border-t border-slate-700/50 uppercase tracking-widest text-sm animate-pulse">
-                  🍀 Chúc quý khách may mắn 🍀
-                </p>
-              </div>
-              <div className="flex flex-col gap-3 px-2 md:px-6">
-                <button
-                  onClick={() => setShowSpinRules(false)}
-                  className="w-full bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-cyan-500 text-white font-black text-xl py-4 rounded-2xl transition-all duration-300 shadow-[0_10px_20px_rgba(59,130,246,0.3)] hover:shadow-[0_15px_30px_rgba(59,130,246,0.5)] hover:-translate-y-1 active:scale-95 tracking-wider"
-                >
-                  OK! ĐÃ HIỂU
-                </button>
-                <button
-                  onClick={() => {
-                    setDismissSpinRules(true);
-                    setShowSpinRules(false);
-                  }}
-                  className="w-full py-2 mt-1 text-slate-500 hover:text-blue-400 text-base font-bold transition-colors"
-                >
-                  Không hiển thị lại!!
-                </button>
               </div>
             </div>
           </div>
@@ -5553,35 +6053,36 @@ const App = () => {
 
         {/* Modal Mua Tài Khoản */}
         {buyModalData && (
-          <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-sm rounded-2xl overflow-hidden shadow-2xl">
-              <div className="p-6 text-center">
-                <div className="w-16 h-16 bg-blue-600/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-blue-500/30">
-                  <Gamepad2 size={30} className="text-blue-400" />
-                </div>
-                <h3 className="text-xl font-bold text-white mb-2">Xác nhận Mua Đứt</h3>
-                <p className="text-sm text-slate-400 mb-4">Bạn đang mua nick <strong className="text-white">#{buyModalData.code}</strong></p>
+          <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-sm bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9]">
+                <h3 className="text-base font-bold text-[#0D1117]">Xác nhận mua đứt</h3>
+                <button type="button" onClick={() => setBuyModalData(null)} disabled={isGlobalProcessing} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
+              </div>
+              <div className="p-5">
+                <p className="text-sm text-[#4B5563] mb-4">Bạn đang mua tài khoản <strong className="tabular-nums text-[#0D1117]">#{buyModalData.code}</strong></p>
 
-                <div className="bg-[#0B1120] p-4 rounded-xl border border-slate-800 mb-4 text-left">
+                <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl mb-4">
                   <div className="flex justify-between items-center mb-2">
-                    <span className="text-sm text-slate-400">Đơn giá:</span>
-                    <span className="text-sm font-bold text-emerald-400">{new Intl.NumberFormat('vi-VN').format(buyModalData.price)}đ</span>
+                    <span className="text-sm text-[#4B5563]">Đơn giá:</span>
+                    <span className="tabular-nums text-sm font-bold text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(buyModalData.price)}đ</span>
                   </div>
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="text-sm text-slate-400">Tồn kho hiện tại:</span>
-                    <span className="text-sm font-bold text-white">{buyModalData.stock !== undefined ? buyModalData.stock : 1}</span>
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-[#4B5563]">Tồn kho hiện tại:</span>
+                    <span className="tabular-nums text-sm font-bold text-[#0D1117]">{buyModalData.stock !== undefined ? buyModalData.stock : 1}</span>
                   </div>
                   {getGameInfo(buyModalData.game).allowQuantity && (() => {
                     const actualStock = buyModalData.stock !== undefined ? buyModalData.stock : 1;
                     const gameInfo = getGameInfo(buyModalData.game);
                     const maxLimit = (gameInfo.maxQuantityPerOrder > 0) ? Math.min(actualStock, gameInfo.maxQuantityPerOrder) : actualStock;
                     return (
-                      <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between gap-3">
+                      <div className="mt-3 pt-3 border-t border-[#E2E6ED] flex items-center justify-between gap-3">
                         <div className="flex flex-col">
-                          <span className="text-sm font-bold text-white">Số lượng mua:</span>
-                          {gameInfo.maxQuantityPerOrder > 0 && <span className="text-[10px] text-slate-400">Tối đa {maxLimit} / lần</span>}
+                          <label htmlFor="buy-quantity-input" className="text-sm font-semibold text-[#0D1117]">Số lượng mua:</label>
+                          {gameInfo.maxQuantityPerOrder > 0 && <span className="text-[11px] text-[#6B7280]">Tối đa <span className="tabular-nums">{maxLimit}</span> / lần</span>}
                         </div>
                         <input
+                          id="buy-quantity-input"
                           type="number"
                           min="1"
                           max={maxLimit}
@@ -5592,22 +6093,21 @@ const App = () => {
                             if (val < 1) val = 1;
                             setBuyQuantity(val);
                           }}
-                          className="w-20 p-2 bg-[#151D2F] border border-slate-700 rounded-lg text-white font-bold text-center outline-none focus:border-blue-500"
+                          className="input-light w-20 p-2 tabular-nums font-bold text-center"
                         />
                       </div>
                     );
                   })()}
                 </div>
 
-                <div className="flex justify-between items-center bg-emerald-500/10 p-3 rounded-lg border border-emerald-500/20">
-                  <span className="text-sm font-bold text-emerald-400">Tổng thanh toán:</span>
-                  <span className="text-lg font-black text-emerald-400">{new Intl.NumberFormat('vi-VN').format(buyModalData.price * buyQuantity)}đ</span>
+                <div className="flex justify-between items-center bg-[#EAF8F2] p-3.5 rounded-xl border border-[#A7F3D0]">
+                  <span className="text-sm font-semibold text-[#0D1117]">Tổng thanh toán:</span>
+                  <span className="tabular-nums text-lg font-bold text-[#C83717]">{new Intl.NumberFormat('vi-VN').format(buyModalData.price * buyQuantity)}đ</span>
                 </div>
               </div>
-              <div className="flex border-t border-slate-800 bg-[#0B1120]">
-                <button onClick={() => setBuyModalData(null)} disabled={isGlobalProcessing} className="flex-1 p-4 font-bold text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">Hủy</button>
-                <div className="w-[1px] bg-slate-800"></div>
-                <button disabled={isGlobalProcessing} onClick={() => executeBuyAccount(buyModalData, buyQuantity)} className="flex-1 p-4 font-bold text-blue-500 hover:bg-blue-600 hover:text-white transition-colors">{isGlobalProcessing ? 'Đang xử lý...' : 'Thanh Toán'}</button>
+              <div className="flex gap-2.5 px-5 py-3.5 border-t border-[#E2E6ED] bg-[#F6F7F9]">
+                <button type="button" onClick={() => setBuyModalData(null)} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
+                <button type="button" disabled={isGlobalProcessing} onClick={() => executeBuyAccount(buyModalData, buyQuantity)} className="flex-1 btn-ember-commerce rounded-full text-sm">{isGlobalProcessing ? 'Đang xử lý…' : 'Thanh toán'}</button>
               </div>
             </div>
           </div>
@@ -5615,31 +6115,27 @@ const App = () => {
 
         {/* Global Confirm Dialog */}
         {confirmDialog && (
-          <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-sm rounded-2xl overflow-hidden shadow-2xl">
-              <div className="p-6 text-center">
-                {isConfirmProcessing ? (
-                  <>
-                    <div className="w-16 h-16 bg-emerald-600/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-500/30">
-                      <RefreshCw size={30} className="text-emerald-400 animate-spin" />
-                    </div>
-                    <h3 className="text-xl font-bold text-white mb-2">Đang xử lý...</h3>
-                    <p className="text-sm text-slate-400">Vui lòng chờ trong giây lát, không tắt trang!</p>
-                  </>
-                ) : (
-                  <>
-                    <div className="w-16 h-16 bg-blue-600/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-blue-500/30">
-                      <AlertCircle size={30} className="text-blue-400" />
-                    </div>
-                    <h3 className="text-xl font-bold text-white mb-2">{confirmDialog.title}</h3>
-                    <p className="text-sm text-slate-400">{confirmDialog.message}</p>
-                  </>
+          <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-sm bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9]">
+                <h3 className="text-base font-bold text-[#0D1117]">{isConfirmProcessing ? 'Đang xử lý…' : confirmDialog.title}</h3>
+                {!isConfirmProcessing && (
+                  <button type="button" onClick={() => setConfirmDialog(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
                 )}
               </div>
-              <div className="flex border-t border-slate-800 bg-[#0B1120]">
-                <button onClick={() => { if (!isConfirmProcessing) setConfirmDialog(null); }} disabled={isConfirmProcessing} className={`flex-1 p-4 font-bold transition-colors ${isConfirmProcessing ? 'text-slate-600 cursor-not-allowed' : 'text-slate-400 hover:text-white hover:bg-slate-800'}`}>Hủy</button>
-                <div className="w-[1px] bg-slate-800"></div>
-                <button disabled={isConfirmProcessing} onClick={async () => {
+              <div className="p-5 text-center">
+                {isConfirmProcessing ? (
+                  <>
+                    <RefreshCw size={24} className="text-[#0A58CA] animate-spin mx-auto mb-3" aria-hidden="true" />
+                    <p className="text-sm text-[#4B5563]">Vui lòng chờ trong giây lát, không tắt trang.</p>
+                  </>
+                ) : (
+                  <p className="text-sm text-[#4B5563] leading-relaxed">{confirmDialog.message}</p>
+                )}
+              </div>
+              <div className="flex gap-2.5 px-5 py-3.5 border-t border-[#E2E6ED] bg-[#F6F7F9]">
+                <button type="button" onClick={() => { if (!isConfirmProcessing) setConfirmDialog(null); }} disabled={isConfirmProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
+                <button type="button" disabled={isConfirmProcessing} onClick={async () => {
                   if (isProcessingActionRef.current || isConfirmProcessing) return;
                   isProcessingActionRef.current = true;
                   setIsConfirmProcessing(true);
@@ -5649,7 +6145,7 @@ const App = () => {
                     setIsConfirmProcessing(false);
                     setConfirmDialog(null);
                   }
-                }} className={`flex-1 p-4 font-bold transition-colors ${isConfirmProcessing ? 'text-slate-600 cursor-not-allowed' : 'text-blue-500 hover:bg-blue-600 hover:text-white'}`}>{isConfirmProcessing ? 'Đang xử lý...' : 'Đồng Ý'}</button>
+                }} className="flex-1 btn-royal-primary rounded-full text-sm">{isConfirmProcessing ? 'Đang xử lý…' : 'Đồng ý'}</button>
               </div>
             </div>
           </div>
@@ -5658,7 +6154,7 @@ const App = () => {
         {/* Viewer Phóng to ảnh (Hỗ trợ chuyển ảnh Trái/Phải, Phím mũi tên, Vuốt cảm ứng điện thoại & Thanh Thumbnail) */}
         {activeFullScreenData && (
           <div
-            className="fixed inset-0 z-[100] flex flex-col items-center justify-between bg-black/95 backdrop-blur-md p-2 md:p-4 animate-fade-in select-none"
+            className="fixed inset-0 z-[100] flex flex-col items-center justify-between bg-black/95 p-3 sm:p-4 select-none"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 setFullScreenImage(null);
@@ -5671,12 +6167,12 @@ const App = () => {
             <div className="w-full flex items-center justify-between px-2 md:px-6 py-2 z-[102]">
               <div className="flex items-center gap-2 md:gap-3 max-w-[70%]">
                 {activeFullScreenData.images.length > 1 && (
-                  <span className="bg-blue-600/90 text-white text-xs md:text-sm font-black px-3 py-1 rounded-full border border-blue-400/40 shadow-lg tracking-wider shrink-0">
+                  <span className="bg-[#161A24] text-[#F8FAFC] tabular-nums text-xs md:text-sm font-medium px-2.5 py-1 rounded-lg border border-white/[0.14] shrink-0">
                     {activeFullScreenData.index + 1} / {activeFullScreenData.images.length}
                   </span>
                 )}
                 {activeFullScreenData.title && (
-                  <span className="text-xs md:text-sm text-slate-300 font-bold truncate hidden sm:inline-block">
+                  <span className="text-xs md:text-sm text-[#A6B0C3] font-medium truncate hidden sm:inline-block">
                     {activeFullScreenData.title}
                   </span>
                 )}
@@ -5685,10 +6181,11 @@ const App = () => {
               <button
                 type="button"
                 onClick={() => setFullScreenImage(null)}
-                className="p-2 md:p-2.5 bg-slate-800/80 hover:bg-rose-600 active:scale-95 rounded-full text-white transition-all border border-slate-700/80 shadow-lg cursor-pointer"
+                aria-label="Đóng"
+                className="w-10 h-10 flex items-center justify-center bg-[#161A24] hover:bg-[#1D2230] rounded-lg text-[#F8FAFC] transition-colors duration-150 border border-white/[0.14] cursor-pointer"
                 title="Đóng phóng to (Esc)"
               >
-                <X size={24} className="md:w-6 md:h-6 w-5 h-5" />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
@@ -5706,10 +6203,11 @@ const App = () => {
                 <button
                   type="button"
                   onClick={handlePrevFullScreenImage}
-                  className="absolute left-2 md:left-6 z-[103] p-2.5 md:p-4 bg-slate-900/85 hover:bg-blue-600 active:scale-90 text-white rounded-full border border-white/20 shadow-[0_4px_25px_rgba(0,0,0,0.9)] backdrop-blur-md transition-all cursor-pointer group"
+                  aria-label="Ảnh trước"
+                  className="absolute left-2 md:left-6 z-[103] p-2.5 md:p-3 bg-[#161A24]/90 hover:bg-[#1D2230] text-[#F8FAFC] rounded-lg border border-white/[0.14] transition-colors duration-150 cursor-pointer"
                   title="Ảnh trước (Phím ←)"
                 >
-                  <ChevronLeft size={28} className="md:w-8 md:h-8 w-6 h-6 transition-transform group-hover:-translate-x-0.5" />
+                  <ChevronLeft size={22} aria-hidden="true" />
                 </button>
               )}
 
@@ -5717,7 +6215,7 @@ const App = () => {
               <img
                 key={activeFullScreenData.images[activeFullScreenData.index]}
                 src={activeFullScreenData.images[activeFullScreenData.index]}
-                className="max-w-full max-h-[72vh] md:max-h-[82vh] w-auto h-auto object-contain shadow-2xl border border-slate-800 rounded-xl transition-all duration-200 select-none"
+                className="max-w-full max-h-[72vh] md:max-h-[82vh] w-auto h-auto object-contain border border-white/[0.12] rounded-xl select-none"
                 alt={`Ảnh ${activeFullScreenData.index + 1}`}
               />
 
@@ -5726,10 +6224,11 @@ const App = () => {
                 <button
                   type="button"
                   onClick={handleNextFullScreenImage}
-                  className="absolute right-2 md:right-6 z-[103] p-2.5 md:p-4 bg-slate-900/85 hover:bg-blue-600 active:scale-90 text-white rounded-full border border-white/20 shadow-[0_4px_25px_rgba(0,0,0,0.9)] backdrop-blur-md transition-all cursor-pointer group"
+                  aria-label="Ảnh tiếp theo"
+                  className="absolute right-2 md:right-6 z-[103] p-2.5 md:p-3 bg-[#161A24]/90 hover:bg-[#1D2230] text-[#F8FAFC] rounded-lg border border-white/[0.14] transition-colors duration-150 cursor-pointer"
                   title="Ảnh tiếp theo (Phím →)"
                 >
-                  <ChevronRight size={28} className="md:w-8 md:h-8 w-6 h-6 transition-transform group-hover:translate-x-0.5" />
+                  <ChevronRight size={22} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -5737,7 +6236,7 @@ const App = () => {
             {/* THANH THUMBNAIL PHÍA DƯỚI CHO PHÉP NHẢY NHANH ĐẾN ẢNH BẤT KỲ */}
             {activeFullScreenData.images.length > 1 && (
               <div className="w-full max-w-2xl px-2 py-2 z-[102] flex items-center justify-center">
-                <div className="flex gap-2 overflow-x-auto max-w-full py-1.5 px-2.5 custom-scrollbar bg-slate-900/70 backdrop-blur-md rounded-2xl border border-slate-800/80 shadow-2xl">
+                <div className="flex gap-2 overflow-x-auto max-w-full py-1.5 px-2.5 custom-scrollbar bg-[#161A24]/95 rounded-xl border border-white/[0.1]">
                   {activeFullScreenData.images.map((img, idx) => (
                     <button
                       type="button"
@@ -5752,10 +6251,10 @@ const App = () => {
                         }));
                         setSelectedImageIndex(idx);
                       }}
-                      className={`relative flex-shrink-0 w-12 h-9 md:w-16 md:h-11 rounded-lg overflow-hidden border-2 transition-all ${
+                      className={`relative flex-shrink-0 w-12 h-9 md:w-16 md:h-11 rounded-md overflow-hidden border transition-opacity duration-150 ${
                         activeFullScreenData.index === idx
-                          ? 'border-blue-500 ring-2 ring-blue-500/50 scale-105 opacity-100'
-                          : 'border-transparent opacity-50 hover:opacity-100 hover:scale-100'
+                          ? 'border-[#0074E4] opacity-100'
+                          : 'border-transparent opacity-55 hover:opacity-100'
                       }`}
                     >
                       <img src={img} className="w-full h-full object-cover" alt={`Thumbnail ${idx + 1}`} />
@@ -5774,20 +6273,21 @@ const App = () => {
 
           return (
             <>
-              {/* Nút quay lại lơ lửng trên di động theo sát việc cuộn - Nằm ngoài lớp backdrop-filter để không bị ảnh hưởng bởi cuộn */}
+              {/* Nút quay lại lơ lửng trên di động theo sát việc cuộn */}
               <button
+                type="button"
                 onClick={() => setViewingAcc(null)}
-                className="fixed top-4 left-4 z-[90] md:hidden bg-slate-900/95 hover:bg-slate-800 text-white font-bold px-4 py-2.5 rounded-full border border-slate-700 shadow-[0_0_20px_rgba(0,0,0,0.8)] flex items-center gap-1.5 transition-all"
+                className="fixed top-4 left-4 z-[90] md:hidden btn-surface-secondary rounded-full text-sm shadow-md"
               >
-                <ArrowLeft size={16} /> Quay lại
+                <ArrowLeft size={16} aria-hidden="true" /> Quay lại
               </button>
 
-              <div className="fixed inset-0 z-40 flex items-start md:items-center justify-center p-2 md:p-4 bg-black/95 backdrop-blur-md overflow-y-auto">
-                <div className="bg-[#151D2F] border border-slate-700 w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col md:flex-row mt-2 mb-28 md:my-auto md:max-h-[90vh] overflow-visible md:overflow-hidden">
+              <div className="fixed inset-0 z-40 flex items-start md:items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70 overflow-y-auto">
+                <div className="w-full max-w-4xl bg-white border border-[#E2E6ED] rounded-2xl modal-enter mt-2 mb-28 md:my-auto md:max-h-[90vh] flex flex-col md:flex-row overflow-visible md:overflow-hidden shadow-2xl text-[#0D1117]">
 
-                  <div className="w-full md:w-1/2 bg-[#0B1120] p-3 md:p-4 flex flex-col gap-2 md:overflow-y-auto md:custom-scrollbar">
+                  <div className="w-full md:w-1/2 bg-[#F6F7F9] border-b md:border-b-0 md:border-r border-[#E2E6ED] p-3 md:p-4 flex flex-col gap-3 md:overflow-y-auto md:custom-scrollbar">
                     <div
-                      className="relative w-full shrink-0 rounded-xl overflow-hidden border border-slate-800 bg-black cursor-zoom-in group select-none"
+                      className="relative w-full shrink-0 rounded-xl overflow-hidden img-outline-light bg-white cursor-zoom-in group select-none"
                       onClick={() => setFullScreenImage({ images: viewingAllImages, index: selectedImageIndex, title: viewingAcc.title })}
                       onTouchStart={handleModalTouchStart}
                       onTouchEnd={(e) => handleModalTouchEnd(e, viewingAllImages.length)}
@@ -5795,8 +6295,8 @@ const App = () => {
                       <img src={viewingAllImages[selectedImageIndex] || viewingAllImages[0]} className="w-full h-auto block select-none pointer-events-none" alt="Main View" />
                       
                       {/* Lớp phủ hover với icon phóng to */}
-                      <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity pointer-events-none">
-                        <div className="bg-black/60 p-3 rounded-full text-white flex items-center gap-2"><ZoomIn size={24} /></div>
+                      <div className="absolute inset-0 bg-[#0D1117]/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-150 pointer-events-none">
+                        <div className="bg-white border border-[#E2E6ED] p-2.5 rounded-full text-[#0A58CA] shadow-md"><ZoomIn size={20} aria-hidden="true" /></div>
                       </div>
 
                       {/* Nút chuyển ảnh Trái/Phải và Huy hiệu đếm số ảnh trực tiếp trên khung xem chi tiết */}
@@ -5808,10 +6308,11 @@ const App = () => {
                               e.stopPropagation();
                               setSelectedImageIndex(prev => (prev - 1 + viewingAllImages.length) % viewingAllImages.length);
                             }}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-2 bg-black/60 hover:bg-blue-600 active:scale-90 text-white rounded-full transition-all border border-white/20 shadow-lg z-10"
+                            aria-label="Ảnh trước"
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-2 bg-white hover:bg-[#EEF1F5] text-[#0D1117] rounded-full transition-colors duration-150 border border-[#E2E6ED] shadow-sm z-10"
                             title="Ảnh trước"
                           >
-                            <ChevronLeft size={20} />
+                            <ChevronLeft size={18} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
@@ -5819,50 +6320,53 @@ const App = () => {
                               e.stopPropagation();
                               setSelectedImageIndex(prev => (prev + 1) % viewingAllImages.length);
                             }}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-black/60 hover:bg-blue-600 active:scale-90 text-white rounded-full transition-all border border-white/20 shadow-lg z-10"
+                            aria-label="Ảnh tiếp"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-white hover:bg-[#EEF1F5] text-[#0D1117] rounded-full transition-colors duration-150 border border-[#E2E6ED] shadow-sm z-10"
                             title="Ảnh tiếp"
                           >
-                            <ChevronRight size={20} />
+                            <ChevronRight size={18} aria-hidden="true" />
                           </button>
-                          <div className="absolute bottom-2 right-2 bg-black/75 backdrop-blur-md text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full border border-white/20 shadow pointer-events-none z-10">
+                          <div className="absolute bottom-2 right-2 bg-[#0B0D11]/90 text-white tabular-nums text-[11px] font-semibold px-2.5 py-0.5 rounded-full pointer-events-none z-10">
                             {selectedImageIndex + 1} / {viewingAllImages.length}
                           </div>
                         </>
                       )}
                     </div>
                     {viewingAllImages.length > 1 && (
-                      <div className="flex gap-2 overflow-x-auto custom-scrollbar py-2 shrink-0">
+                      <div className="flex gap-2 overflow-x-auto custom-scrollbar py-1 shrink-0">
                         {viewingAllImages.map((img, idx) => (
-                          <button key={idx} onClick={() => setSelectedImageIndex(idx)} className={`flex-shrink-0 w-20 h-14 rounded-lg overflow-hidden border-2 transition-all ${selectedImageIndex === idx ? 'border-blue-500 ring-2 ring-blue-500/50 scale-105' : 'border-transparent opacity-50 hover:opacity-100'}`}>
-                            <img src={img} className="w-full h-full object-cover" />
+                          <button type="button" key={idx} onClick={() => setSelectedImageIndex(idx)} className={`flex-shrink-0 w-20 h-14 rounded-lg overflow-hidden border-2 transition-opacity duration-150 ${selectedImageIndex === idx ? 'border-[#0A58CA] opacity-100' : 'border-transparent opacity-60 hover:opacity-100'}`}>
+                            <img src={img} className="w-full h-full object-cover" alt="" />
                           </button>
                         ))}
                       </div>
                     )}
-                    {/* === GÓI THUÊ TRẢI NGHIỆM CHUYỂN SANG CỘT TRÁI === */}
+                    {/* === GÓI THUÊ TRẢI NGHIỆM === */}
                     {viewingAcc.rentOptions && viewingAcc.rentOptions.length > 0 && (
-                      <div className="pt-3 mt-1 border-t border-slate-800">
-                        <div className="relative overflow-hidden bg-gradient-to-r from-emerald-600/20 via-teal-500/25 to-emerald-600/20 border border-emerald-500/40 rounded-xl p-5 mb-4 shadow-[0_0_20px_rgba(16,185,129,0.15)] animate-fade-in text-center">
-                          <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMSIgZmlsbD0icmdiYSgxNiwxODUsMTI5LDAuMSkiLz48L3N2Zz4=')] opacity-50"></div>
-                          <p className="relative text-emerald-400 font-black text-base md:text-lg leading-relaxed uppercase tracking-wider">🎁 Tất cả gói thuê mua từ 2H đều được bảo lưu giờ dư khi chơi không hết</p>
-                          <p className="relative text-emerald-300/60 text-xs mt-2 font-medium tracking-wide">Ngừng thuê bất cứ lúc nào — Giờ dư sẽ được lưu lại cho lần sau!</p>
+                      <div className="pt-3 mt-1 border-t border-[#E2E6ED]">
+                        <div className="bg-[#EAF8F2] border border-[#A7F3D0] rounded-xl p-3.5 mb-3 text-center">
+                          <p className="text-[#065F46] font-semibold text-sm leading-relaxed flex items-center justify-center gap-2">
+                            <Gift size={15} className="shrink-0" aria-hidden="true" />
+                            <span>Tất cả gói thuê từ 2H đều được bảo lưu giờ dư khi chơi không hết</span>
+                          </p>
+                          <p className="text-[#4B5563] text-xs mt-1">Ngừng thuê bất cứ lúc nào - Giờ dư được lưu lại cho lần sau.</p>
                         </div>
                         {currentUser && (currentUser.rentFund || 0) > 0 && (
-                          <div className="bg-gradient-to-r from-yellow-500/10 to-amber-600/10 border border-yellow-500/30 p-4 rounded-xl mb-4 shadow-inner">
+                          <div className="bg-white border border-[#E2E6ED] p-3.5 rounded-xl mb-3">
                             <div className="flex justify-between items-center mb-1">
-                              <p className="text-xs text-yellow-500 font-bold flex items-center gap-1.5"><Clock size={16} /> QUỸ THUÊ BẢO LƯU</p>
-                              <p className="text-xl font-black text-yellow-400">{new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ</p>
+                              <p className="text-xs text-[#8A4B00] font-semibold flex items-center gap-1.5"><Clock size={14} aria-hidden="true" /> Quỹ thuê bảo lưu</p>
+                              <p className="tabular-nums text-base font-bold text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ</p>
                             </div>
-                            <p className="text-[10px] text-slate-400 mt-1">Khi thuê nick, hệ thống sẽ ưu tiên dùng tiền từ Quỹ này để thanh toán trước.</p>
+                            <p className="text-[11px] text-[#6B7280]">Hệ thống ưu tiên trừ tiền từ Quỹ này trước khi trừ Ví chính.</p>
                           </div>
                         )}
-                        <p className="text-xs text-slate-500 font-bold mb-2 uppercase flex items-center gap-1"><Clock size={12} /> Các gói thuê trải nghiệm</p>
-                        {isCurrentlyRented && <div className="text-xs text-yellow-500 mb-3 bg-yellow-500/10 p-2 rounded border border-yellow-500/20">Nick đang được thuê bởi khách khác, tạm thời không thể thuê. Bạn vẫn có thể mua đứt ngay lập tức.</div>}
+                        <p className="text-xs text-[#4B5563] font-semibold mb-2.5 flex items-center gap-1.5"><Clock size={13} className="text-[#0A58CA]" aria-hidden="true" /> Các gói thuê trải nghiệm</p>
+                        {isCurrentlyRented && <div className="text-xs text-[#8A4B00] mb-3 bg-[#FEF6E6] p-2.5 rounded-xl border border-[#FDE68A]">Nick đang được thuê bởi khách khác, tạm thời không thể thuê. Bạn vẫn có thể mua đứt ngay.</div>}
                         {isCurrentlyRented && currentUser?.id === viewingAcc.currentRenterId && (
-                          <div className="bg-rose-500/10 border border-rose-500/30 p-3 rounded-xl mb-3 shadow-[0_0_15px_rgba(225,29,72,0.1)]">
-                            <div className="flex items-center gap-2 text-rose-500 mb-2">
-                              <Clock size={16} className="animate-pulse" />
-                              <span className="font-bold text-xs uppercase">Bạn đang trong phiên thuê</span>
+                          <div className="bg-[#FEF2F2] border border-[#FECACA] p-3.5 rounded-xl mb-3">
+                            <div className="flex items-center gap-2 text-[#C81B3A] mb-2">
+                              <Clock size={15} aria-hidden="true" />
+                              <span className="font-semibold text-xs">Bạn đang trong phiên thuê</span>
                             </div>
 
                             {(() => {
@@ -5870,9 +6374,9 @@ const App = () => {
                               const isComboLeft = activeReqLeft && (activeReqLeft.time.toLowerCase().includes('combo đêm') || activeReqLeft.time.toLowerCase().includes('combo ngày'));
 
                               return isComboLeft ? (
-                                <p className="text-[10px] text-slate-400 italic">Gói Combo không hỗ trợ ngừng thuê. Acc sẽ hết hạn tự động.</p>
+                                <p className="text-[11px] text-[#4B5563]">Gói Combo không hỗ trợ ngừng thuê. Acc sẽ hết hạn tự động.</p>
                               ) : (
-                                <button onClick={async () => {
+                                <button type="button" onClick={async () => {
                                   const activeReq = rentRequests.find(r => r.accCode === viewingAcc.code && r.status === 'Đã giao acc');
                                   if (!activeReq) return showToast('Không tìm thấy phiên thuê đang hoạt động!', 'error');
                                   setConfirmDialog({
@@ -5934,12 +6438,12 @@ const App = () => {
                                       }
                                     }
                                   });
-                                }} className="w-full bg-rose-600 hover:bg-rose-500 text-white py-2 rounded-lg font-bold text-xs flex items-center justify-center gap-2 transition-colors"><RotateCcw size={14} /> Ngừng Thuê Ngay</button>
+                                }} className="w-full btn-crimson-danger rounded-full text-xs py-2"><RotateCcw size={14} aria-hidden="true" /> Ngừng thuê ngay</button>
                               );
                             })()}
                           </div>
                         )}
-                        <div className="grid grid-cols-2 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-2.5">
                           {viewingAcc.rentOptions.map((opt, idx) => {
                             const activePrice = viewingAcc.rentDiscountPercent > 0
                               ? opt.price - Math.floor(opt.price * (viewingAcc.rentDiscountPercent / 100))
@@ -5947,108 +6451,103 @@ const App = () => {
 
                             return (
                               <button
+                                type="button"
                                 key={idx}
                                 disabled={isCurrentlyRented}
                                 onClick={() => initiateRent(viewingAcc, { ...opt, price: activePrice, originalPrice: opt.price })}
-                                className={`p-4 rounded-xl border transition-all flex flex-col items-center justify-center text-center gap-1 animate-fade-in shadow-inner w-full ${isCurrentlyRented ? 'border-slate-800 bg-slate-900/50 opacity-50 cursor-not-allowed' : 'border-slate-800 bg-[#0B1120] hover:border-blue-500 hover:bg-blue-900/20 cursor-pointer'}`}
+                                className={`p-3 rounded-xl border transition-colors duration-150 flex flex-col items-center justify-center text-center gap-1 w-full ${isCurrentlyRented ? 'border-[#E2E6ED] bg-[#EEF1F5] opacity-50 cursor-not-allowed' : 'border-[#E2E6ED] bg-white hover:border-[#0A58CA] hover:bg-[#EFF6FF] cursor-pointer'}`}
                               >
-                                <div className="flex flex-col items-center gap-1.5 w-full mb-1">
-                                  <p className="font-black text-xl text-white">Thuê {opt.time}</p>
+                                <div className="flex flex-col items-center gap-1 w-full mb-1">
+                                  <p className="font-bold text-sm sm:text-base text-[#0D1117]">Thuê {opt.time}</p>
                                   {opt.bonusTime && (
-                                    <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/30 whitespace-nowrap font-bold shadow-sm">
+                                    <span className="text-[10px] bg-[#EAF8F2] text-[#065F46] px-2 py-0.5 rounded-full border border-[#A7F3D0] whitespace-nowrap font-semibold">
                                       + Tặng {opt.bonusTime}
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center justify-center gap-1.5 text-blue-400 mt-2 border-t border-slate-800 w-full pt-3 relative">
+                                <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-lg flex items-center justify-center gap-1.5 text-[#0A58CA] mt-1 w-full py-2 px-2 relative">
                                   {viewingAcc.rentDiscountPercent > 0 && (
-                                    <div className="absolute top-0 right-2 bg-rose-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded shadow-lg transform -translate-y-1/2">
+                                    <div className="absolute -top-2 right-1 bg-[#C83717] text-white tabular-nums text-[9px] font-bold px-1.5 py-0.5 rounded-full">
                                       -{viewingAcc.rentDiscountPercent}%
                                     </div>
                                   )}
-                                  <Wallet size={16} className="text-blue-500" />
+                                  <Wallet size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
                                   <div className="flex flex-col items-start leading-tight">
                                     {viewingAcc.rentDiscountPercent > 0 && (
-                                      <p className="text-[10px] text-slate-500 line-through -mb-0.5">{new Intl.NumberFormat('vi-VN').format(opt.price)}đ</p>
+                                      <p className="tabular-nums text-[10px] text-[#6B7280] line-through">{new Intl.NumberFormat('vi-VN').format(opt.price)}đ</p>
                                     )}
-                                    <p className="font-black text-lg">
-                                      {new Intl.NumberFormat('vi-VN').format(activePrice)}
-                                      <span className="text-xs ml-0.5">đ</span>
+                                    <p className="tabular-nums font-bold text-sm">
+                                      {new Intl.NumberFormat('vi-VN').format(activePrice)}đ
                                     </p>
                                   </div>
                                 </div>
                               </button>
-                            )
+                            );
                           })}
                         </div>
                       </div>
                     )}
                   </div>
 
-                  <div className="w-full md:w-1/2 p-4 md:p-6 pb-4 md:pb-6 flex flex-col md:overflow-y-auto md:custom-scrollbar">
-                    <div className="flex justify-between items-start mb-4">
-                      <div>
-                        <div className="flex gap-2 items-center mb-2">
-                          <span className="bg-rose-500 text-white text-xs font-bold px-2 py-1 rounded">Mã: {viewingAcc.code}</span>
-                          <span className="bg-emerald-600 text-white text-xs font-bold px-2 py-1 rounded">Kho: {viewingAcc.stock !== undefined ? viewingAcc.stock : 1}</span>
-                          <span className={`text-xs font-bold px-2 py-1 rounded border flex items-center gap-1 ${viewingAcc.tagColor}`}>
-                            {getGameInfo(viewingAcc.game).avatar && <img src={getGameInfo(viewingAcc.game).avatar} className="w-4 h-4 rounded" alt="Game Avatar" />}
+                  <div className="w-full md:w-1/2 p-4 md:p-6 flex flex-col md:overflow-y-auto md:custom-scrollbar bg-white">
+                    <div className="flex justify-between items-start gap-3 mb-4 pb-3.5 border-b border-[#E2E6ED]">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap gap-1.5 items-center mb-2">
+                          <span className="tabular-nums bg-[#EEF1F5] text-[#0D1117] border border-[#E2E6ED] text-xs font-semibold px-2.5 py-0.5 rounded-full">#{viewingAcc.code}</span>
+                          <span className="tabular-nums bg-[#EAF8F2] text-[#065F46] border border-[#A7F3D0] text-xs font-semibold px-2.5 py-0.5 rounded-full">Kho: {viewingAcc.stock !== undefined ? viewingAcc.stock : 1}</span>
+                          <span className="text-xs font-medium px-2.5 py-0.5 rounded-full border border-[#E2E6ED] bg-[#F6F7F9] text-[#4B5563] flex items-center gap-1.5">
+                            {getGameInfo(viewingAcc.game).avatar && <img src={getGameInfo(viewingAcc.game).avatar} className="w-3.5 h-3.5 rounded object-cover" alt="Game Avatar" />}
                             {getGameInfo(viewingAcc.game).name}
                           </span>
-
-                          {/* HIỂN THỊ TAG ĐẲNG CẤP MỚI TẠI ĐÂY */}
-                          <span className={`text-xs font-black px-2 py-1 rounded shadow-md uppercase ${viewingAcc.tier === 'ULVIP' ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white' : viewingAcc.tier === 'SVIP' ? 'bg-gradient-to-r from-yellow-500 to-amber-600 text-[#0B1120]' : 'bg-blue-600 text-white'}`}>
+                          <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full uppercase ${viewingAcc.tier === 'ULVIP' ? 'bg-[#C81B3A] text-white' : viewingAcc.tier === 'SVIP' ? 'bg-[#F5A623] text-[#0D1117]' : 'bg-[#0A58CA] text-white'}`}>
                             {viewingAcc.tier || 'VIP'}
                           </span>
                         </div>
-                        <h2 className="text-lg md:text-xl font-bold text-white leading-snug whitespace-pre-line">{viewingAcc.title}</h2>
+                        <h2 className="text-lg md:text-xl font-bold text-[#0D1117] leading-snug whitespace-pre-line">{viewingAcc.title}</h2>
                       </div>
-                      <button onClick={() => setViewingAcc(null)} className="hidden md:block p-2 bg-[#0B1120] rounded-full text-slate-400 hover:text-white transition-colors border border-slate-800"><X size={20} /></button>
+                      <button type="button" onClick={() => setViewingAcc(null)} aria-label="Đóng" className="hidden md:flex w-8 h-8 items-center justify-center bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150 shrink-0"><X size={16} aria-hidden="true" /></button>
                     </div>
 
                     {/* SỐ DƯ VÍ - HIỂN THỊ NGAY TRÊN ĐẦU */}
                     {currentUser && (
-                      <div className="flex items-center justify-between bg-[#0B1120] border border-emerald-500/30 rounded-xl px-4 py-3 mb-4 shadow-inner">
+                      <div className="bg-[#EAF8F2] border border-[#A7F3D0] flex items-center justify-between rounded-xl px-3.5 py-2.5 mb-4">
                         <div className="flex items-center gap-2">
-                          <Wallet size={18} className="text-emerald-500" />
-                          <span className="text-sm text-slate-400 font-bold">Số dư ví của bạn:</span>
+                          <Wallet size={15} className="text-[#0D8A5E]" aria-hidden="true" />
+                          <span className="text-xs sm:text-sm text-[#065F46] font-semibold">Số dư ví của bạn:</span>
                         </div>
-                        <span className="text-emerald-400 font-black text-lg">{new Intl.NumberFormat('vi-VN').format(currentUser.balance)}đ</span>
+                        <span className="tabular-nums text-[#065F46] font-bold text-sm sm:text-base">{new Intl.NumberFormat('vi-VN').format(currentUser.balance)}đ</span>
                       </div>
                     )}
 
-                    <p className="text-sm text-slate-400 mb-6 bg-[#0B1120] p-4 rounded-xl border border-slate-800 leading-relaxed whitespace-pre-wrap">{viewingAcc.description}</p>
+                    <p className="text-sm text-[#4B5563] mb-4 bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl leading-relaxed whitespace-pre-wrap">{viewingAcc.description}</p>
 
-                    <div className="grid grid-cols-2 gap-2 md:gap-3 mb-6 md:mb-8">
+                    <div className="grid grid-cols-2 gap-2 mb-6">
                       {viewingAcc.tags.map((tag, i) => (
-                        <div key={i} className="bg-[#0B1120] border border-slate-800 p-2 md:p-2.5 rounded-lg text-xs md:text-sm text-slate-300 font-medium flex items-center gap-1.5 md:gap-2">
-                          <CheckCircle2 size={14} className="text-blue-500 shrink-0" /> <span className="line-clamp-1">{tag}</span>
+                        <div key={i} className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-xl text-xs text-[#0D1117] font-medium flex items-center gap-2">
+                          <CheckCircle2 size={14} className="text-[#0D8A5E] shrink-0" aria-hidden="true" /> <span className="line-clamp-1">{tag}</span>
                         </div>
                       ))}
                     </div>
 
-
-
-                    <div className="hidden md:block mt-auto space-y-3">
-
-                      <button onClick={() => handleBuyAccount(viewingAcc)} className="w-full bg-rose-600 hover:bg-rose-700 text-white p-4 rounded-xl flex items-center justify-between transition-colors shadow-lg hover:-translate-y-1">
+                    <div className="hidden md:block mt-auto">
+                      <button type="button" onClick={() => handleBuyAccount(viewingAcc)} className="w-full btn-ember-commerce rounded-full p-3.5 px-5 justify-between">
                         <div className="text-left">
-                          <p className="font-bold text-lg">Mua Đứt Tài Khoản</p>
-                          <p className="text-xs text-rose-200">Giao acc ngay, có thông tin TK/MK</p>
+                          <p className="font-bold text-sm">Mua đứt tài khoản</p>
+                          <p className="text-xs text-white/85 font-normal">Giao acc ngay, có thông tin TK/MK</p>
                         </div>
-                        <span className="text-xl md:text-2xl font-black">{new Intl.NumberFormat('vi-VN').format(viewingAcc.price)}đ</span>
+                        <span className="tabular-nums text-lg font-bold">{new Intl.NumberFormat('vi-VN').format(viewingAcc.price)}đ</span>
                       </button>
                     </div>
                   </div>
 
                   {/* Nút Mua Đứt Tự Động Dock Vào Cuối Content (Dùng Sticky) */}
-                  <div className="md:hidden sticky bottom-[76px] w-full p-3 z-40 bg-[#151D2F] border-t border-slate-800 rounded-b-2xl shadow-[0_-10px_20px_rgba(0,0,0,0.5)]">
-                    <button onClick={() => handleBuyAccount(viewingAcc)} className="w-full bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white p-3.5 rounded-2xl flex items-center justify-between transition-all shadow-[0_8px_30px_rgba(225,29,72,0.4)] border border-rose-500/50">
+                  <div className="md:hidden sticky bottom-[64px] w-full p-3 z-40 bg-white border-t border-[#E2E6ED] rounded-b-2xl">
+                    <button type="button" onClick={() => handleBuyAccount(viewingAcc)} className="w-full btn-ember-commerce rounded-full px-5 py-3 justify-between">
                       <div className="text-left">
-                        <p className="font-bold text-base uppercase tracking-wide">Mua Đứt Ngay</p>
-                        <p className="text-[10px] text-rose-200">Giao ngay, có TK/MK</p>
+                        <p className="font-bold text-sm">Mua đứt ngay</p>
+                        <p className="text-[11px] text-white/85 font-normal">Giao ngay, có TK/MK</p>
                       </div>
-                      <span className="text-lg font-black">{new Intl.NumberFormat('vi-VN').format(viewingAcc.price)}đ</span>
+                      <span className="tabular-nums text-base font-bold">{new Intl.NumberFormat('vi-VN').format(viewingAcc.price)}đ</span>
                     </button>
                   </div>
                 </div>
@@ -6058,51 +6557,51 @@ const App = () => {
         })()}
         {/* MODAL QUY ĐỊNH THUÊ NICK TỪ ADMIN */}
         {showRentRules && (
-          <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#151D2F] border border-rose-500/50 w-full max-w-lg rounded-3xl overflow-hidden shadow-[0_0_40px_rgba(225,29,72,0.2)]">
-              <div className="p-5 border-b border-slate-800 flex justify-between items-center bg-[#0B1120]">
-                <h3 className="text-xl font-bold text-rose-500 flex items-center gap-2"><AlertCircle size={22} /> QUY ĐỊNH THUÊ NICK</h3>
-                <button onClick={() => setShowRentRules(null)} className="text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 p-2 rounded-full transition-colors"><X size={20} /></button>
+          <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] flex flex-col shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
+                <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><AlertCircle size={18} className="text-[#C81B3A]" aria-hidden="true" /> Quy định thuê nick</h3>
+                <button type="button" onClick={() => setShowRentRules(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center text-[#4B5563] hover:text-[#0D1117] bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
-              <div className="p-6 md:p-8">
-                <h4 className="text-lg md:text-xl font-black text-white mb-6 text-center tracking-wide">VUI LÒNG ĐỌC KĨ QUY ĐỊNH TRƯỚC KHI THUÊ</h4>
+              <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar">
+                <h4 className="text-base font-bold text-[#0D1117] mb-4 text-center">Vui lòng đọc kỹ quy định trước khi thuê</h4>
 
-                <div className="space-y-4 text-sm text-slate-300 mb-8 bg-[#0B1120] p-5 rounded-2xl border border-slate-800 shadow-inner">
+                <div className="space-y-3 text-sm text-[#4B5563] mb-5 bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl">
                   <div className="flex gap-3 items-start">
-                    <span className="w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center font-black shrink-0 text-xs shadow-lg shadow-rose-500/30">1</span>
-                    <p><strong className="text-white">HỆ THỐNG SẼ TÍNH TỐI THIỂU 2 GIỜ/LẦN THUÊ</strong><br /><span className="text-slate-400 text-xs mt-0.5 block">(Bạn nghỉ sớm thì vẫn bị tính là 2 giờ chơi)</span></p>
+                    <span className="w-6 h-6 rounded-full bg-[#C81B3A] text-white flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">1</span>
+                    <p><strong className="text-[#0D1117]">Hệ thống tính tối thiểu 2 giờ/lần thuê</strong><span className="text-[#6B7280] text-xs mt-0.5 block">(Nghỉ sớm vẫn tính tối thiểu 2 giờ chơi)</span></p>
                   </div>
                   <div className="flex gap-3 items-start">
-                    <span className="w-6 h-6 rounded-full bg-rose-500 text-white flex items-center justify-center font-black shrink-0 text-xs shadow-lg shadow-rose-500/30">2</span>
-                    <p><strong className="text-rose-400">TUYỆT ĐỐI KHÔNG ĐƯỢC TẮT APP ĐIỀU KHIỂN</strong><br /><span className="text-slate-400 text-xs mt-0.5 block">(Phát hiện tắt: Xóa sạch tiền thuê và kick ra khỏi acc)</span></p>
+                    <span className="w-6 h-6 rounded-full bg-[#C81B3A] text-white flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">2</span>
+                    <p><strong className="text-[#C81B3A]">Tuyệt đối không tắt App điều khiển</strong><span className="text-[#6B7280] text-xs mt-0.5 block">(Phát hiện tắt: hủy phiên thuê và thu hồi acc)</span></p>
                   </div>
                   <div className="flex gap-3 items-start">
-                    <span className="w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center font-black shrink-0 text-xs shadow-lg shadow-blue-500/30">3</span>
-                    <p><strong className="text-white">QUÝ KHÁCH MUỐN NGỪNG THUÊ VUI LÒNG VÀO LẠI WEBSITE BẤM NGỪNG THUÊ</strong><br /><span className="text-slate-400 text-xs mt-0.5 block">Hệ thống sẽ tự động lưu lại giờ dư cho bạn (Nếu có).</span></p>
+                    <span className="w-6 h-6 rounded-full bg-white border border-[#E2E6ED] text-[#0D1117] flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">3</span>
+                    <p><strong className="text-[#0D1117]">Muốn ngừng thuê vui lòng vào website bấm Ngừng thuê</strong><span className="text-[#6B7280] text-xs mt-0.5 block">Hệ thống tự động lưu lại giờ dư vào Quỹ thuê (nếu có).</span></p>
                   </div>
                   <div className="flex gap-3 items-start">
-                    <span className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center font-black shrink-0 text-xs shadow-lg shadow-emerald-500/30">4</span>
-                    <p><strong className="text-emerald-400">THÔNG TIN CHI TIẾT LIÊN HỆ ADMIN ĐỂ HỖ TRỢ</strong></p>
+                    <span className="w-6 h-6 rounded-full bg-[#0D8A5E] text-white flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">4</span>
+                    <p><strong className="text-[#065F46]">Cần hỗ trợ chi tiết hãy liên hệ Admin qua Zalo/Facebook/Hộp thư.</strong></p>
                   </div>
                 </div>
 
-                <label className="flex items-center gap-3 p-4 bg-blue-500/10 border border-blue-500/30 rounded-2xl cursor-pointer hover:bg-blue-500/20 transition-colors mb-6 group shadow-inner">
-                  <input type="checkbox" checked={isRulesAccepted} onChange={(e) => setIsRulesAccepted(e.target.checked)} className="w-6 h-6 accent-blue-500 cursor-pointer rounded" />
-                  <span className="text-sm font-bold text-blue-400 group-hover:text-blue-300">Tôi đã đọc kỹ quy định & chấp hành theo</span>
+                <label className="bg-[#F6F7F9] border border-[#E2E6ED] hover:border-[#0A58CA]/40 flex items-center gap-3 p-3.5 rounded-xl cursor-pointer transition-colors duration-150 mb-5">
+                  <input type="checkbox" checked={isRulesAccepted} onChange={(e) => setIsRulesAccepted(e.target.checked)} className="w-4 h-4 accent-[#0A58CA] cursor-pointer rounded shrink-0" />
+                  <span className="text-sm font-semibold text-[#0D1117]">Tôi đã đọc kỹ quy định &amp; chấp hành theo</span>
                 </label>
 
                 <button
+                  type="button"
                   disabled={!isRulesAccepted}
                   onClick={() => {
-                    // Chuyển dữ liệu sang Modal Thanh toán
                     setRentKycMethod('cccd');
                     setRentModalData({ acc: showRentRules.acc, opt: showRentRules.opt });
                     setKycImagePreview(null);
-                    setShowRentRules(null); // Tắt bảng quy định đi
+                    setShowRentRules(null);
                   }}
-                  className={`w-full font-black py-4 rounded-xl transition-all flex items-center justify-center gap-2 uppercase tracking-widest text-lg ${isRulesAccepted ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-[0_0_20px_rgba(37,99,235,0.4)] hover:scale-[1.02]' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}`}
+                  className="w-full btn-royal-primary rounded-full text-sm"
                 >
-                  OK! Đã hiểu
+                  OK, đã hiểu
                 </button>
               </div>
             </div>
@@ -6120,19 +6619,20 @@ const App = () => {
           const totalRentCost = rentModalData.opt.price + (needsDeposit ? 500000 : 0);
 
           return (
-            <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-fade-in">
-              <div className="bg-[#151D2F] border border-slate-700 w-full max-w-lg rounded-2xl p-6 shadow-2xl overflow-y-auto max-h-[95vh] custom-scrollbar">
-                <div className="flex justify-between items-center mb-4 border-b border-slate-800 pb-4">
-                  <h3 className="text-xl font-bold text-white flex items-center gap-2"><Clock className="text-blue-500" /> Thủ tục thuê Nick</h3>
-                  <button onClick={() => setRentModalData(null)} className="text-slate-400 hover:text-white p-1 bg-slate-800 rounded-full"><X size={20} /></button>
+            <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
+              <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] sm:max-h-[90vh] flex flex-col shadow-2xl text-[#0D1117]">
+                <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
+                  <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Clock size={16} className="text-[#0A58CA]" aria-hidden="true" /> Thủ tục thuê Nick</h3>
+                  <button type="button" onClick={() => setRentModalData(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center text-[#4B5563] hover:text-[#0D1117] bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
                 </div>
 
-                <div className="text-sm text-slate-400 mb-4 bg-blue-900/10 p-3 rounded-lg border border-blue-500/20">
-                  Đang thuê nick <strong className="text-white">#{rentModalData.acc.code}</strong> gói <strong className="text-white">{rentModalData.opt.time}</strong>
-                  {rentModalData.opt.bonusTime && <strong className="text-emerald-400 ml-1">(+ Tặng {rentModalData.opt.bonusTime})</strong>}<br />
-                  Phí thuê: <strong className="text-rose-400">{new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price)}đ</strong>
-                  {needsDeposit && <><br />Tiền cọc an toàn (Sẽ hoàn trả): <strong className="text-yellow-400">+500.000đ</strong></>}
-                </div>
+                <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar flex-1">
+                  <div className="text-sm text-[#4B5563] mb-4 bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl leading-relaxed">
+                    Đang thuê nick <strong className="tabular-nums text-[#0D1117]">#{rentModalData.acc.code}</strong> gói <strong className="text-[#0D1117]">{rentModalData.opt.time}</strong>
+                    {rentModalData.opt.bonusTime && <strong className="text-[#065F46] ml-1">(+ Tặng {rentModalData.opt.bonusTime})</strong>}<br />
+                    Phí thuê: <strong className="tabular-nums text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price)}đ</strong>
+                    {needsDeposit && <><br />Tiền cọc an toàn (sẽ hoàn trả): <strong className="tabular-nums text-[#8A4B00]">+500.000đ</strong></>}
+                  </div>
 
                 <form onSubmit={(e) => {
                   e.preventDefault();
@@ -6306,12 +6806,12 @@ const App = () => {
                   {/* PHẦN HIỂN THỊ ĐIỀU KIỆN */}
                   {/* LỰA CHỌN NGUỒN TIỀN THANH TOÁN (HỖ TRỢ TRỪ HỖN HỢP) */}
                   {(currentUser.rentFund || 0) > 0 && rentModalData.opt.price > 0 && (
-                    <label className="flex items-center gap-3 p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-xl mb-4 cursor-pointer hover:bg-yellow-500/20 transition-colors shadow-inner group">
-                      <input type="checkbox" name="useFundCheckbox" className="w-5 h-5 accent-yellow-500 cursor-pointer" defaultChecked />
+                    <label className="bg-[#F6F7F9] border border-[#E2E6ED] hover:border-[#0A58CA]/40 flex items-start gap-3 p-3.5 rounded-xl mb-4 cursor-pointer transition-colors duration-150">
+                      <input type="checkbox" name="useFundCheckbox" className="w-4 h-4 accent-[#0A58CA] cursor-pointer mt-0.5 shrink-0" defaultChecked />
                       <div>
-                        <p className="text-sm font-bold text-yellow-400 group-hover:text-yellow-300">Dùng Quỹ Bảo Lưu để thanh toán/giảm giá</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          Quỹ đang có: {new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ.
+                        <p className="text-sm font-semibold text-[#0D1117]">Dùng Quỹ Bảo Lưu để thanh toán</p>
+                        <p className="text-xs text-[#4B5563] mt-1 leading-relaxed">
+                          Quỹ đang có: <span className="tabular-nums text-[#0D1117] font-bold">{new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ</span>.
                           <br />
                           {(currentUser.rentFund || 0) >= rentModalData.opt.price
                             ? `Hệ thống sẽ trừ ${new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price)}đ từ Quỹ.`
@@ -6321,221 +6821,342 @@ const App = () => {
                     </label>
                   )}
                   {isVIP ? (
-                    <div className="bg-gradient-to-r from-yellow-500/10 to-amber-600/10 p-4 rounded-xl border border-yellow-500/50 mb-4 text-center">
-                      <Sparkles size={24} className="text-yellow-400 mx-auto mb-1" />
-                      <p className="text-yellow-400 font-bold uppercase tracking-widest text-sm">Đặc Quyền Khách VIP</p>
-                      <p className="text-sm text-slate-300 mt-2">Bạn được <span className="text-emerald-400 font-bold">MIỄN CHỤP CCCD</span> và <span className="text-emerald-400 font-bold">MIỄN CỌC 500K</span> khi thuê nick.</p>
+                    <div className="bg-[#FEF6E6] p-4 rounded-xl border border-[#FDE68A] mb-4 text-center">
+                      <Crown size={20} className="text-[#D9820B] mx-auto mb-1.5" aria-hidden="true" />
+                      <p className="text-[#8A4B00] font-bold text-sm">Đặc quyền khách VIP</p>
+                      <p className="text-xs sm:text-sm text-[#4B5563] mt-1">Bạn được <span className="text-[#065F46] font-semibold">miễn CCCD</span> và <span className="text-[#065F46] font-semibold">miễn cọc 500k</span> khi thuê nick.</p>
                     </div>
                   ) : isTrusted ? (
-                    <div className="bg-gradient-to-r from-emerald-500/10 to-teal-600/10 p-4 rounded-xl border border-emerald-500/50 mb-4 text-center shadow-[0_0_15px_rgba(16,185,129,0.1)]">
-                      <CheckCircle2 size={24} className="text-emerald-400 mx-auto mb-1" />
-                      <p className="text-emerald-400 font-black uppercase tracking-widest text-lg">Khách Quen Uy Tín</p>
-                      <p className="text-sm text-slate-300 mt-2">Hệ thống đã nhận diện. Bạn được <span className="text-emerald-400 font-bold">MIỄN CHỤP CCCD</span> và <span className="text-emerald-400 font-bold">MIỄN CỌC 500K</span>.</p>
+                    <div className="bg-[#EAF8F2] p-4 rounded-xl border border-[#A7F3D0] mb-4 text-center">
+                      <CheckCircle2 size={20} className="text-[#0D8A5E] mx-auto mb-1.5" aria-hidden="true" />
+                      <p className="text-[#065F46] font-bold text-sm">Khách quen uy tín</p>
+                      <p className="text-xs sm:text-sm text-[#4B5563] mt-1">Hệ thống đã nhận diện. Bạn được <span className="text-[#065F46] font-semibold">miễn CCCD</span> và <span className="text-[#065F46] font-semibold">miễn cọc 500k</span>.</p>
                     </div>
                   ) : (
-                    <div className="bg-[#0B1120] p-4 rounded-xl border border-slate-800 mb-4">
-                      <label className="text-sm font-bold text-slate-300 mb-3 block">Khách hàng vui lòng chọn 1 trong 2 thủ tục:</label>
-                      <div className="flex gap-3 mb-4">
-                        <div onClick={() => setRentKycMethod('cccd')} className={`flex-1 p-3 rounded-xl border cursor-pointer transition-colors flex flex-col justify-center items-center ${rentKycMethod === 'cccd' ? 'bg-blue-600/20 border-blue-500 text-blue-400' : 'bg-[#151D2F] border-slate-700 text-slate-400 hover:border-slate-500'}`}>
-                          <p className="font-bold text-sm">Cung cấp CCCD</p>
-                          <p className="text-[10px] mt-1">(Miễn phí cọc)</p>
-                        </div>
-                        <div onClick={() => setRentKycMethod('deposit')} className={`flex-1 p-3 rounded-xl border cursor-pointer transition-colors flex flex-col justify-center items-center ${rentKycMethod === 'deposit' ? 'bg-rose-600/20 border-rose-500 text-rose-400' : 'bg-[#151D2F] border-slate-700 text-slate-400 hover:border-slate-500'}`}>
-                          <p className="font-bold text-sm">Cọc 500.000đ</p>
-                          <p className="text-[10px] mt-1">(Hoàn lại khi trả nick)</p>
-                        </div>
+                    <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl mb-4">
+                      <label className="text-xs font-semibold text-[#0D1117] mb-2.5 block">Chọn 1 trong 2 thủ tục xác minh:</label>
+                      <div className="flex gap-2.5 mb-3.5">
+                        <button type="button" onClick={() => setRentKycMethod('cccd')} className={`flex-1 p-3 rounded-xl border cursor-pointer transition-colors duration-150 flex flex-col justify-center items-center text-center ${rentKycMethod === 'cccd' ? 'bg-[#EFF6FF] border-[#0A58CA] text-[#0A58CA]' : 'bg-white border-[#E2E6ED] text-[#4B5563] hover:border-[#CBD5E1]'}`}>
+                          <p className="font-semibold text-sm">Cung cấp CCCD</p>
+                          <p className="text-[11px] opacity-80 mt-0.5">(Miễn phí cọc)</p>
+                        </button>
+                        <button type="button" onClick={() => setRentKycMethod('deposit')} className={`flex-1 p-3 rounded-xl border cursor-pointer transition-colors duration-150 flex flex-col justify-center items-center text-center ${rentKycMethod === 'deposit' ? 'bg-[#EFF6FF] border-[#0A58CA] text-[#0A58CA]' : 'bg-white border-[#E2E6ED] text-[#4B5563] hover:border-[#CBD5E1]'}`}>
+                          <p className="font-semibold text-sm tabular-nums">Cọc 500.000đ</p>
+                          <p className="text-[11px] opacity-80 mt-0.5">(Hoàn lại khi trả nick)</p>
+                        </button>
                       </div>
 
-                      {/* Chỉ hiện chỗ up ảnh nếu khách chọn CCCD */}
                       {rentKycMethod === 'cccd' && (
                         currentUser?.is_cccd_verified ? (
-                          <div className="col-span-2 bg-emerald-500/10 p-5 rounded-xl border border-emerald-500/30 text-center animate-fade-in mb-4">
-                            <CheckCircle2 size={36} className="text-emerald-400 mx-auto mb-2" />
-                            <p className="text-emerald-400 font-bold text-lg">CCCD của bạn đã được Admin phê duyệt!</p>
-                            <p className="text-sm text-slate-400 mt-1">Hệ thống đã lưu lại số CCCD, bạn có thể ấn Thanh toán ngay.</p>
+                          <div className="bg-[#EAF8F2] p-4 rounded-xl border border-[#A7F3D0] text-center">
+                            <CheckCircle2 size={24} className="text-[#0D8A5E] mx-auto mb-1.5" aria-hidden="true" />
+                            <p className="text-[#065F46] font-bold text-sm">CCCD của bạn đã được Admin phê duyệt!</p>
+                            <p className="text-xs text-[#4B5563] mt-1">Hệ thống đã lưu lại số CCCD, bạn có thể bấm thanh toán ngay.</p>
                           </div>
                         ) : (
-                          <div className="grid grid-cols-2 gap-3 animate-fade-in mb-4">
-                            <div className="col-span-2">
-                              <label className="text-xs text-slate-400 block mb-1.5 font-bold">Số Căn Cước Công Dân (12 số):</label>
-                              <input name="cccd" placeholder="Nhập chính xác số CCCD của bạn" maxLength="12" className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-white outline-none focus:border-blue-500" required />
-                              <p className="text-[11px] text-slate-500 mt-1">Hệ thống bảo mật tối đa: Chỉ lưu số định danh, không yêu cầu tải ảnh chụp để tránh chiếm dụng bộ nhớ.</p>
-                            </div>
+                          <div>
+                            <label htmlFor="rent-cccd-input" className="text-xs text-[#0D1117] block mb-1.5 font-semibold">Số Căn Cước Công Dân (12 số)</label>
+                            <input id="rent-cccd-input" name="cccd" placeholder="Nhập chính xác số CCCD…" maxLength="12" inputMode="numeric" className="input-light w-full p-2.5 text-sm tabular-nums" required />
+                            <p className="text-[11px] text-[#6B7280] mt-1.5 leading-relaxed">Hệ thống chỉ lưu số định danh, không yêu cầu tải ảnh chụp.</p>
                           </div>
                         )
                       )}
 
-                      {/* Bảng thông báo nạp cọc nếu khách chọn Cọc */}
                       {rentKycMethod === 'deposit' && (
-                        <div className="text-sm text-rose-400 bg-rose-500/10 p-3 rounded-lg border border-rose-500/20 text-center animate-fade-in">
-                          Hệ thống sẽ tạm giữ <strong>500.000đ</strong> từ số dư của bạn làm tiền cọc.
+                        <div className="text-sm text-[#8A4B00] bg-[#FEF6E6] p-3 rounded-xl border border-[#FDE68A] text-center">
+                          Hệ thống sẽ tạm giữ <strong className="tabular-nums">500.000đ</strong> từ số dư của bạn làm tiền cọc.
                         </div>
                       )}
                     </div>
                   )}
 
-                  <div className="bg-[#0B1120] p-4 rounded-xl border border-slate-800">
-                    <div className="flex justify-between items-center mb-3 border-b border-slate-800 pb-2">
-                      <h4 className="text-sm font-bold text-blue-400 flex items-center gap-2"><Gamepad2 size={16} /> Cung cấp App điều khiển & SĐT</h4>
+                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl">
+                    <div className="flex flex-wrap justify-between items-center gap-2 mb-3 border-b border-[#E2E6ED] pb-2.5">
+                      <h4 className="text-sm font-bold text-[#0D1117] flex items-center gap-2"><Gamepad2 size={15} className="text-[#0A58CA]" aria-hidden="true" /> App điều khiển &amp; SĐT</h4>
                       <button
                         type="button"
                         onClick={() => {
                           window.open('https://down.aweray.com/awesun/windows/Aweray_Remote_2.0.0.45399_x64.exe', '_blank');
                           setAwesunGuideType('inside');
                         }}
-                        className="bg-blue-600/20 hover:bg-blue-600 text-blue-400 hover:text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 border border-blue-500/30 shadow-sm"
+                        className="btn-surface-secondary rounded-full px-3 py-1.5 min-h-[32px] text-xs"
                       >
-                        <Download size={14} /> Tải App Điều Khiển
+                        <Download size={13} aria-hidden="true" /> Tải App Điều Khiển
                       </button>
                     </div>
 
-                    {/* Mới thêm: Ô tải App điều khiển lớn trong khối cung cấp thông tin */}
-                    <div className="flex flex-col justify-center bg-[#151D2F] border border-blue-500/30 p-5 rounded-xl shadow-inner mb-4 relative overflow-hidden group">
-                      <div className="absolute -top-4 -right-4 p-4 opacity-5 group-hover:opacity-10 transition-opacity pointer-events-none">
-                        <Download size={100} />
+                    <div className="bg-white border border-[#E2E6ED] p-3 rounded-xl mb-3.5">
+                      <p className="text-[#0D1117] font-semibold text-xs mb-1">Chưa có app điều khiển?</p>
+                      <p className="text-xs text-[#4B5563] mb-2.5">Tải phần mềm điều khiển từ xa để chuẩn bị sẵn sàng trước khi thuê nick.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          window.open('https://down.aweray.com/awesun/windows/Aweray_Remote_2.0.0.45399_x64.exe', '_blank');
+                          setAwesunGuideType('inside');
+                        }}
+                        className="w-full btn-surface-secondary rounded-full text-xs py-1.5 min-h-[36px]"
+                      >
+                        <Download size={14} aria-hidden="true" /> Tải xuống ngay
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="rent-awesun-id" className="block text-xs font-semibold text-[#0D1117] mb-1">ID App (9 số)</label>
+                        <input id="rent-awesun-id" name="awesunId" placeholder="9 chữ số…" pattern="[0-9]{9}" maxLength="9" inputMode="numeric" onInput={enforceNumberInput} title="Vui lòng nhập đúng 9 số" className="input-light w-full p-2.5 text-sm tabular-nums" required />
                       </div>
-                      <h3 className="text-white font-bold text-base mb-1 relative z-10 flex items-center gap-2">
-                        <Gamepad2 className="text-blue-500" size={18} /> Bạn chưa có app điều khiển?
-                      </h3>
-                      <p className="text-xs text-slate-400 mb-3 relative z-10">Tải phần mềm điều khiển xa để chuẩn bị sẵn sàng trước khi thuê tài khoản game.</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          window.open('https://down.aweray.com/awesun/windows/Aweray_Remote_2.0.0.45399_x64.exe', '_blank');
-                          setAwesunGuideType('inside');
-                        }}
-                        className="w-full bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2 shadow-sm relative z-10"
-                      >
-                        <Download size={16} /> Tải xuống ngay
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 mb-3">
-                      <div><input name="awesunId" placeholder="ID App (9 số)" pattern="[0-9]{9}" maxLength="9" onInput={enforceNumberInput} title="Vui lòng nhập đúng 9 số" className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-white font-mono outline-none" required /></div>
-                      <div><input name="awesunPass" placeholder="Mật khẩu" className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-white font-mono outline-none" required /></div>
-                      <div className="col-span-2"><input name="phone" type="tel" pattern="0[0-9]{9,10}" maxLength="11" onInput={enforcePhoneZeroInput} placeholder="SĐT liên hệ (bắt đầu bằng số 0, 10-11 số)" title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số" className="w-full p-3 bg-[#151D2F] border border-slate-700 rounded-lg text-sm text-white outline-none" required /></div>
+                      <div>
+                        <label htmlFor="rent-awesun-pass" className="block text-xs font-semibold text-[#0D1117] mb-1">Mật khẩu App</label>
+                        <input id="rent-awesun-pass" name="awesunPass" placeholder="Mật khẩu…" className="input-light w-full p-2.5 text-sm" required />
+                      </div>
+                      <div className="col-span-2">
+                        <label htmlFor="rent-phone" className="block text-xs font-semibold text-[#0D1117] mb-1">SĐT liên hệ</label>
+                        <input id="rent-phone" name="phone" type="tel" inputMode="tel" pattern="0[0-9]{9,10}" maxLength="11" onInput={enforcePhoneZeroInput} placeholder="0912345678…" title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số" className="input-light w-full p-2.5 text-sm tabular-nums" required />
+                      </div>
                     </div>
                   </div>
 
-                  <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-xl mt-4 shadow-lg shadow-blue-600/20 text-lg uppercase tracking-wide">
-                    Thanh toán {new Intl.NumberFormat('vi-VN').format(totalRentCost)}đ
+                  <button type="submit" className="w-full btn-royal-primary rounded-full mt-2 text-sm">
+                    Thanh toán <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(totalRentCost)}đ</span>
                   </button>
                 </form>
+                </div>
               </div>
             </div>
           );
         })()}
-        {/* Modal Khách Đặt Cày Thuê */}
+        {/* Modal Khách Đặt Cày Thuê (Bước 1: Chọn Bậc / Tính Phí · Bước 2: Thông Tin Bàn Giao) */}
         {boostingModalData && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-md rounded-2xl overflow-hidden shadow-2xl">
-              <div className="p-5 border-b border-slate-800 flex justify-between items-center bg-[#0B1120]">
-                <h3 className="text-xl font-bold text-white flex items-center gap-2"><Target className="text-blue-500" /> Đặt Đơn Cày Thuê</h3>
-                <button onClick={() => setBoostingModalData(null)} className="text-slate-400 hover:text-white"><X size={20} /></button>
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-md bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] flex flex-col shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
+                <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Target size={16} className="text-[#0A58CA]" aria-hidden="true" /> Đặt đơn cày thuê</h3>
+                <button type="button" onClick={() => setBoostingModalData(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
-              <div className="p-6 max-h-[75vh] overflow-y-auto custom-scrollbar">
-                {(() => {
-                  const hasOptions = boostingModalData.rankOptions && boostingModalData.rankOptions.length > 0;
-                  const currentOption = hasOptions ? boostingModalData.rankOptions[selectedBoostRank] : null;
-                  const optionInputType = currentOption?.inputType || 'bac';
-                  const currentOptionName = currentOption?.rank || '';
-                  const perUnitPrice = currentOption?.price || boostingModalData.price;
-                  const comboPrice = currentOption?.comboPrice || 0;
-                  const maxPoints = currentOption?.maxPoints || 0;
-                  const basePoints = currentOption?.basePoints || 0;
-                  const absoluteMaxPoints = basePoints > 0 ? basePoints + maxPoints : maxPoints;
-                  const optTierCount = currentOption?.tierCount || 1;
-                  // Generate dynamic tier list: e.g. tierCount=3 → ['III','II','I'], tierCount=1 → ['I']
-                  const tierList = Array.from({ length: optTierCount }, (_, i) => toRoman(optTierCount - i));
+              {(() => {
+                const hasOptions = boostingModalData.rankOptions && boostingModalData.rankOptions.length > 0;
+                const currentOption = hasOptions ? boostingModalData.rankOptions[selectedBoostRank] : null;
+                const optionInputType = currentOption?.inputType || 'bac';
+                const currentOptionName = currentOption?.rank || '';
+                const perUnitPrice = currentOption?.price || boostingModalData.price;
+                const comboPrice = currentOption?.comboPrice || 0;
+                const maxPoints = currentOption?.maxPoints || 0;
+                const basePoints = currentOption?.basePoints || 0;
+                const absoluteMaxPoints = basePoints > 0 ? basePoints + maxPoints : maxPoints;
+                const optTierCount = currentOption?.tierCount || 1;
+                // Generate dynamic tier list: e.g. tierCount=3 → ['III','II','I'], tierCount=1 → ['I']
+                const tierList = Array.from({ length: optTierCount }, (_, i) => toRoman(optTierCount - i));
 
-                  // --- LOGIC TÍNH GIÁ TỰ ĐỘNG ---
-                  let activePrice = boostingModalData.price;
-                  let priceLabel = '';
+                // --- LOGIC TÍNH GIÁ TỰ ĐỘNG ---
+                let activePrice = boostingModalData.price;
+                let priceLabel = '';
 
-                  // Trích số điểm đích từ title (VD: "Rank Truyền Kỳ (3700pt)" hoặc "3700 Points")
-                  const titlePointsMatch = boostingModalData.title?.match(/(\d+)\s*(?:Points?|pt)/i);
-                  const titleTargetPoints = titlePointsMatch ? parseInt(titlePointsMatch[1]) : 0;
+                // Trích số điểm đích từ title (VD: "Rank Truyền Kỳ (3700pt)" hoặc "3700 Points")
+                const titlePointsMatch = boostingModalData.title?.match(/(\d+)\s*(?:Points?|pt)/i);
+                const titleTargetPoints = titlePointsMatch ? parseInt(titlePointsMatch[1]) : 0;
 
-                  // Trích số điểm tối thiểu từ tên option (VD: "Thần Súng (3000pt)" → 3000)
-                  const optionPointsMatch = currentOptionName?.match(/(\d+)\s*(?:Points?|pt)/i);
-                  const optionMinPoints = optionPointsMatch ? parseInt(optionPointsMatch[1]) : 0;
+                // Trích số điểm tối thiểu từ tên option (VD: "Thần Súng (3000pt)" → 3000)
+                const optionPointsMatch = currentOptionName?.match(/(\d+)\s*(?:Points?|pt)/i);
+                const optionMinPoints = optionPointsMatch ? parseInt(optionPointsMatch[1]) : 0;
 
-                  // Validate điểm nhập
-                  let pointsError = '';
+                // Validate điểm nhập
+                let pointsError = '';
 
-                  const isPointBased = boostingModalData.rankOptions && boostingModalData.rankOptions.length > 0 && boostingModalData.rankOptions[0].points !== undefined;
-                  const isRankCumulative = isPointBased && (boostingModalData.rankOptions.some(opt => /\b(I|II|III|IV|V|VI|VII|VIII|IX|X)\b/.test(opt.name)) || boostingModalData.rankOptions.every((opt, i) => opt.points === i));
-                  if (isPointBased) {
-                    const currentPts = parseInt(boostCurrentPoints);
-                    const targetPts = parseInt(boostTargetPoints);
-                    if (!isNaN(currentPts) && !isNaN(targetPts) && boostCurrentPoints !== '' && boostTargetPoints !== '') {
-                      if (currentPts >= targetPts) {
-                        pointsError = isRankCumulative ? 'Rank mục tiêu phải cao hơn rank hiện tại!' : 'Điểm mục tiêu phải lớn hơn điểm hiện tại!';
+                const isPointBased = boostingModalData.rankOptions && boostingModalData.rankOptions.length > 0 && boostingModalData.rankOptions[0].points !== undefined;
+                const isRankCumulative = isPointBased && (boostingModalData.rankOptions.some(opt => /(?<![\p{L}\p{N}_])(I|II|III|IV|V|VI|VII|VIII|IX|X)(?![\p{L}\p{N}_])/u.test(opt.name || '')) || boostingModalData.rankOptions.every((opt, i) => opt.points === i));
+                if (isPointBased) {
+                  const currentPts = parseInt(boostCurrentPoints);
+                  const targetPts = parseInt(boostTargetPoints);
+                  if (!isNaN(currentPts) && !isNaN(targetPts) && boostCurrentPoints !== '' && boostTargetPoints !== '') {
+                    if (currentPts >= targetPts) {
+                      pointsError = isRankCumulative ? 'Rank mục tiêu phải cao hơn rank hiện tại!' : 'Điểm mục tiêu phải lớn hơn điểm hiện tại!';
+                      activePrice = 0;
+                    } else {
+                      activePrice = calculateBoostPrice(currentPts, targetPts, boostingModalData.rankOptions);
+                      if (activePrice === 0) pointsError = 'Lỗi tính toán điểm!';
+                      priceLabel = `(${getRankByPoints(currentPts, boostingModalData.rankOptions)} lên ${getRankByPoints(targetPts, boostingModalData.rankOptions)})`;
+                    }
+                  } else {
+                    activePrice = 0;
+                  }
+                } else if (hasOptions && currentOption) {
+                  if (optionInputType === 'bac') {
+                    if (optTierCount <= 1) {
+                      activePrice = perUnitPrice;
+                    } else {
+                      const maxTierLabel = toRoman(optTierCount);
+                      const selectedTierIdx = tierList.indexOf(boostSubTier);
+                      if (boostSubTier === maxTierLabel || selectedTierIdx === 0 || selectedTierIdx === -1) {
+                        activePrice = comboPrice || perUnitPrice;
+                        priceLabel = '(Trọn gói)';
+                      } else {
+                        const romanToNum = { 'I': 1, 'II': 2, 'III': 3, 'IV': 4, 'V': 5, 'VI': 6, 'VII': 7, 'VIII': 8, 'IX': 9, 'X': 10 };
+                        const stepsRemaining = romanToNum[boostSubTier] || 1;
+                        activePrice = perUnitPrice * stepsRemaining;
+                        priceLabel = `(${stepsRemaining} bậc × ${new Intl.NumberFormat('vi-VN').format(perUnitPrice)}đ)`;
+                      }
+                    }
+                  } else {
+                    // ĐIỂM: Tính giá dựa trên basePoints + maxPoints
+                    const currentPts = parseInt(boostCurrentPoints) || 0;
+                    const targetPts = titleTargetPoints || absoluteMaxPoints || 0;
+                    const lowerBound = basePoints > 0 ? basePoints : (optionMinPoints > 0 ? optionMinPoints : 0);
+                    if (currentPts > 0 && targetPts > 0) {
+                      if (lowerBound > 0 && currentPts < lowerBound) {
+                        pointsError = `Điểm phải từ ${new Intl.NumberFormat('vi-VN').format(lowerBound)} trở lên (khởi đầu rank này)`;
+                        activePrice = 0;
+                      } else if (currentPts >= targetPts) {
+                        pointsError = `Bạn đã vượt mốc ${new Intl.NumberFormat('vi-VN').format(targetPts)} điểm, hãy chọn gói cao hơn!`;
                         activePrice = 0;
                       } else {
-                        activePrice = calculateBoostPrice(currentPts, targetPts, boostingModalData.rankOptions);
-                        if (activePrice === 0) pointsError = 'Lỗi tính toán điểm!';
-                        priceLabel = `(${getRankByPoints(currentPts, boostingModalData.rankOptions)} lên ${getRankByPoints(targetPts, boostingModalData.rankOptions)})`;
+                        const pointsNeeded = Math.max(0, targetPts - currentPts);
+                        activePrice = perUnitPrice * pointsNeeded;
                       }
                     } else {
                       activePrice = 0;
                     }
-                  } else if (hasOptions && currentOption) {
-                    if (optionInputType === 'bac') {
-                      if (optTierCount <= 1) {
-                        activePrice = perUnitPrice;
-                      } else {
-                        const maxTierLabel = toRoman(optTierCount);
-                        const selectedTierIdx = tierList.indexOf(boostSubTier);
-                        if (boostSubTier === maxTierLabel || selectedTierIdx === 0 || selectedTierIdx === -1) {
-                          activePrice = comboPrice || perUnitPrice;
-                          priceLabel = '(Trọn gói)';
-                        } else {
-                          const romanToNum = { 'I': 1, 'II': 2, 'III': 3, 'IV': 4, 'V': 5, 'VI': 6, 'VII': 7, 'VIII': 8, 'IX': 9, 'X': 10 };
-                          const stepsRemaining = romanToNum[boostSubTier] || 1;
-                          activePrice = perUnitPrice * stepsRemaining;
-                          priceLabel = `(${stepsRemaining} bậc × ${new Intl.NumberFormat('vi-VN').format(perUnitPrice)}đ)`;
+                  }
+                }
+
+                // --- APPLY DISCOUNT ---
+                if (boostingModalData.discountPercent > 0 && activePrice > 0) {
+                  const discountAmt = Math.floor(activePrice * (boostingModalData.discountPercent / 100));
+                  activePrice = activePrice - discountAmt;
+                  priceLabel = priceLabel ? `${priceLabel} (Giảm ${boostingModalData.discountPercent}%)` : `(Giảm ${boostingModalData.discountPercent}%)`;
+                }
+
+                // --- APPLY QUANTITY ---
+                if (boostingModalData.allow_quantity && boostQuantity > 1) {
+                  activePrice = activePrice * boostQuantity;
+                }
+
+                return (
+                  <form
+                    className="flex flex-col flex-1 min-h-0"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
+                      if (isGlobalProcessing) return;
+                      if (activePrice <= 0) { showToast('Phí thanh toán không hợp lệ (0đ). Vui lòng kiểm tra lại thông tin điểm hoặc bậc.', 'error'); return; }
+                      setIsGlobalProcessing(true);
+                      try {
+                        const loginMethod = e.target.loginMethod ? e.target.loginMethod.value : 'Không Cần';
+                        const username = e.target.username ? e.target.username.value : (e.target.eventCode ? e.target.eventCode.value : '');
+                        const password = e.target.password ? e.target.password.value : 'Bảo Mật Bằng Mã';
+                        const note = e.target.note ? e.target.note.value : '';
+
+                        const targetModal = boostingModalData;
+                        setBoostingModalData(null);
+
+                        if (currentUser.balance < activePrice) {
+                          showToast("Số dư không đủ! Vui lòng nạp thêm tiền.", 'error');
+                          setCurrentView('naptien');
+                          return;
                         }
-                      }
-                    } else {
-                      // ĐIỂM: Tính giá dựa trên basePoints + maxPoints
-                      const currentPts = parseInt(boostCurrentPoints) || 0;
-                      const targetPts = titleTargetPoints || absoluteMaxPoints || 0;
-                      const lowerBound = basePoints > 0 ? basePoints : (optionMinPoints > 0 ? optionMinPoints : 0);
-                      if (currentPts > 0 && targetPts > 0) {
-                        if (lowerBound > 0 && currentPts < lowerBound) {
-                          pointsError = `Điểm phải từ ${new Intl.NumberFormat('vi-VN').format(lowerBound)} trở lên (khởi đầu rank này)`;
-                          activePrice = 0;
-                        } else if (currentPts >= targetPts) {
-                          pointsError = `Bạn đã vượt mốc ${new Intl.NumberFormat('vi-VN').format(targetPts)} điểm, hãy chọn gói cao hơn!`;
-                          activePrice = 0;
-                        } else {
-                          const pointsNeeded = Math.max(0, targetPts - currentPts);
-                          activePrice = perUnitPrice * pointsNeeded;
+
+                        const reqId = `BST${Date.now()}`;
+                        const newBalance = currentUser.balance - activePrice;
+
+                        let packageTitle = targetModal.title;
+                        const targetPts = titleTargetPoints || maxPoints || 0;
+                        if (isRankCumulative) {
+                          const cPts = parseInt(boostCurrentPoints);
+                          const tPts = parseInt(boostTargetPoints);
+                          if (!isNaN(cPts) && !isNaN(tPts)) {
+                            const fromRank = getRankByPoints(cPts, boostingModalData.rankOptions);
+                            const toRank = getRankByPoints(tPts, boostingModalData.rankOptions);
+                            packageTitle = `${targetModal.title} [${fromRank} -> ${toRank}]`;
+                          }
+                        } else if (isPointBased) {
+                          const cPts = parseInt(boostCurrentPoints) || 0;
+                          const tPts = parseInt(boostTargetPoints) || 0;
+                          packageTitle = `${targetModal.title} [${cPts} điểm -> ${tPts} điểm]`;
+                        } else if (hasOptions && currentOption) {
+                          const rankDetail = optionInputType === 'bac'
+                            ? `Bậc ${boostSubTier}${boostSubTier === 'V' ? ' (Combo)' : ''}`
+                            : (boostCurrentPoints && parseInt(boostCurrentPoints) > 0
+                              ? `${boostCurrentPoints} điểm → ${new Intl.NumberFormat('vi-VN').format(targetPts)} điểm`
+                              : 'Combo');
+                          packageTitle = `${targetModal.title} [${rankDetail}]`;
                         }
-                      } else {
-                        activePrice = 0;
-                      }
-                    }
-                  }
 
-                  // --- APPLY DISCOUNT ---
-                  if (boostingModalData.discountPercent > 0 && activePrice > 0) {
-                    const discountAmt = Math.floor(activePrice * (boostingModalData.discountPercent / 100));
-                    activePrice = activePrice - discountAmt;
-                    priceLabel = priceLabel ? `${priceLabel} (Giảm ${boostingModalData.discountPercent}%)` : `(Giảm ${boostingModalData.discountPercent}%)`;
-                  }
+                        if (targetModal.allow_quantity && boostQuantity > 1) {
+                          packageTitle += ` (x${boostQuantity})`;
+                        }
 
-                  // --- APPLY QUANTITY ---
-                  if (boostingModalData.allow_quantity && boostQuantity > 1) {
-                    activePrice = activePrice * boostQuantity;
-                  }
+                        const newTx = {
+                          id: `TX${Date.now()}`,
+                          user: currentUser.name,
+                          action: `Đặt cày thuê: ${packageTitle}`,
+                          amount: activePrice,
+                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                          status: 'Thành công',
+                          type: 'boost',
+                          accDetails: {
+                            balanceAfter: newBalance,
+                            fundAfter: currentUser.rentFund || 0
+                          }
+                        };
 
-                  return (
-                    <>
-                      <p className="text-sm text-slate-400 mb-3">Số dư của bạn: <span className="text-emerald-400 font-bold text-base">{new Intl.NumberFormat('vi-VN').format(currentUser?.balance || 0)}đ</span></p>
-                      <div className="mb-4 bg-blue-900/10 p-4 rounded-xl border border-blue-500/20">
-                        <p className="text-sm text-slate-300">Dịch vụ: <strong className="text-white">{boostingModalData.title}</strong></p>
+                        // GỌI RPC TRỪ TIỀN VÀ GHI LỊCH SỬ AN TOÀN
+                        const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_client_spend', {
+                          p_amount: activePrice,
+                          p_fund_amount: 0,
+                          p_tx_data: newTx
+                        });
+
+                        if (rpcError || !rpcData?.success) {
+                          return showToast(rpcError?.message || rpcData?.message || 'Lỗi thanh toán cày thuê!', 'error');
+                        }
+
+                        const dbPayload = {
+                          id: reqId,
+                          user: currentUser.name,
+                          boostingId: targetModal.id,
+                          boostingTitle: packageTitle,
+                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                          status: 'Chờ xử lý',
+                          info: JSON.stringify({ loginMethod, username, password, note, amount: activePrice, quantity: targetModal.allow_quantity ? boostQuantity : 1 })
+                        };
+
+                        const { error: insertErr } = await supabase.from('boosting_requests').insert([dbPayload]);
+                        if (insertErr) {
+                          showToast("Lỗi Database: " + insertErr.message, "error");
+                          return;
+                        }
+
+                        const newBoostReq = {
+                          ...dbPayload,
+                          info: { loginMethod, username, password, note, amount: activePrice, quantity: targetModal.allow_quantity ? boostQuantity : 1 }
+                        };
+                        const updatedUser = { ...currentUser, balance: newBalance };
+                        setCurrentUser(updatedUser);
+                        localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser));
+                        setUsersDb(usersDb.map(u => u.id === currentUser?.id ? updatedUser : u));
+
+                        setTransactionsDb([newTx, ...transactionsDb]);
+                        setBoostingRequests([newBoostReq, ...boostingRequests]);
+
+                        showToast("Đặt đơn thành công! Admin sẽ sớm xử lý.");
+                        sendAdminAlert('ĐẶT CÀY THUÊ', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle}.`);
+                        setHistoryTab('boost');
+                        setCurrentView('lichsu');
+                      } finally { setIsGlobalProcessing(false); }
+                    }}
+                  >
+                    <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar flex-1 space-y-4">
+                      <p className="text-sm text-[#065F46] flex items-center justify-between bg-[#EAF8F2] border border-[#A7F3D0] px-3.5 py-2.5 rounded-xl">
+                        <span className="font-semibold">Số dư của bạn:</span>
+                        <span className="tabular-nums font-bold text-sm sm:text-base">{new Intl.NumberFormat('vi-VN').format(currentUser?.balance || 0)}đ</span>
+                      </p>
+
+                      {/* BƯỚC 1: TÍNH PHÍ THEO BẬC / ĐIỂM */}
+                      <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl">
+                        <div className="flex items-center gap-2 mb-2.5">
+                          <span className="w-5 h-5 rounded-full bg-[#0A58CA] text-white text-[11px] font-bold flex items-center justify-center tabular-nums shrink-0">1</span>
+                          <span className="text-xs font-bold text-[#0D1117]">Chọn gói &amp; tính phí tự động</span>
+                        </div>
+                        <p className="text-sm text-[#4B5563]">Dịch vụ: <strong className="text-[#0D1117]">{boostingModalData.title}</strong></p>
 
                         {/* --- KHU VỰC NHẬP SỐ LƯỢNG --- */}
                         {boostingModalData.allow_quantity && !hasOptions && (() => {
@@ -6543,11 +7164,12 @@ const App = () => {
                           const maxLimit = gameInfo.maxQuantityPerOrder || 0;
                           return (
                             <div className="mt-3">
-                              <div className="flex justify-between items-end mb-1">
-                                <label className="text-xs text-emerald-400 font-bold">Số lượng mua</label>
-                                {maxLimit > 0 && <span className="text-[10px] text-slate-400">Tối đa {maxLimit} / lần</span>}
+                              <div className="flex justify-between items-end mb-1.5">
+                                <label htmlFor="boost-qty" className="text-xs text-[#0D1117] font-semibold">Số lượng mua</label>
+                                {maxLimit > 0 && <span className="text-[11px] text-[#6B7280]">Tối đa <span className="tabular-nums">{maxLimit}</span> / lần</span>}
                               </div>
                               <input
+                                id="boost-qty"
                                 type="number"
                                 min="1"
                                 max={maxLimit > 0 ? maxLimit : undefined}
@@ -6557,17 +7179,18 @@ const App = () => {
                                   if (maxLimit > 0 && val > maxLimit) val = maxLimit;
                                   setBoostQuantity(Math.max(1, val));
                                 }}
-                                className="w-full p-2.5 bg-[#0B1120] border border-emerald-500/50 rounded-lg text-emerald-400 font-bold outline-none shadow-inner"
+                                className="input-light w-full p-2.5 tabular-nums font-bold"
                               />
                             </div>
                           );
                         })()}
 
                         {isRankCumulative ? (
-                          <div className="mt-3 space-y-4">
+                          <div className="mt-3 space-y-3.5">
                             <div>
-                              <label className="text-xs text-blue-400 font-bold block mb-1.5">Rank hiện tại của bạn</label>
+                              <label htmlFor="boost-rank-curr" className="text-xs text-[#0D1117] font-semibold block mb-1.5">Rank hiện tại của bạn</label>
                               <select
+                                id="boost-rank-curr"
                                 value={boostCurrentPoints}
                                 onChange={(e) => {
                                   setBoostCurrentPoints(e.target.value);
@@ -6575,7 +7198,7 @@ const App = () => {
                                     setBoostTargetPoints('');
                                   }
                                 }}
-                                className="w-full p-2.5 bg-[#0B1120] border border-blue-500/50 rounded-lg text-blue-400 font-bold outline-none shadow-inner text-sm cursor-pointer"
+                                className="input-light w-full p-2.5 text-sm cursor-pointer"
                               >
                                 <option value="">-- Chọn rank hiện tại --</option>
                                 {boostingModalData.rankOptions.slice(0, -1).map((opt, idx) => (
@@ -6584,12 +7207,13 @@ const App = () => {
                               </select>
                             </div>
                             <div>
-                              <label className="text-xs text-rose-400 font-bold block mb-1.5">Rank mong muốn</label>
+                              <label htmlFor="boost-rank-target" className="text-xs text-[#0D1117] font-semibold block mb-1.5">Rank mong muốn</label>
                               <select
+                                id="boost-rank-target"
                                 value={boostTargetPoints}
                                 onChange={(e) => setBoostTargetPoints(e.target.value)}
                                 disabled={boostCurrentPoints === ''}
-                                className="w-full p-2.5 bg-[#0B1120] border border-rose-500/50 rounded-lg text-rose-400 font-bold outline-none shadow-inner text-sm cursor-pointer disabled:opacity-50"
+                                className="input-light w-full p-2.5 text-sm cursor-pointer disabled:opacity-50"
                               >
                                 <option value="">-- Chọn rank mong muốn --</option>
                                 {boostingModalData.rankOptions.map((opt, idx) => {
@@ -6599,45 +7223,48 @@ const App = () => {
                               </select>
                             </div>
                             {pointsError && (
-                              <p className="text-[11px] text-rose-400 font-bold flex items-center gap-1"><AlertCircle size={12} /> {pointsError}</p>
+                              <p className="text-xs text-[#C81B3A] font-medium flex items-center gap-1"><AlertCircle size={13} aria-hidden="true" /> {pointsError}</p>
                             )}
                           </div>
                         ) : isPointBased ? (
-                          <div className="mt-3 space-y-4">
+                          <div className="mt-3 space-y-3.5">
                             <div>
-                              <label className="text-xs text-blue-400 font-bold block mb-1.5">Điểm hiện tại của bạn</label>
+                              <label htmlFor="boost-pts-curr" className="text-xs text-[#0D1117] font-semibold block mb-1.5">Điểm hiện tại của bạn</label>
                               <input
+                                id="boost-pts-curr"
                                 type="number" min="0" value={boostCurrentPoints}
                                 onChange={(e) => {
                                   let val = parseInt(e.target.value) || 0;
                                   setBoostCurrentPoints(val > 0 ? val.toString() : '');
                                 }}
-                                placeholder="Nhập số điểm hiện tại của bạn..."
-                                className="w-full p-2.5 bg-[#0B1120] border border-blue-500/50 rounded-lg text-blue-400 font-bold outline-none shadow-inner text-sm"
+                                placeholder="Nhập số điểm hiện tại…"
+                                className="input-light w-full p-2.5 tabular-nums font-bold text-sm"
                               />
                               {boostCurrentPoints && parseInt(boostCurrentPoints) > 0 && (
-                                <p className="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1">
-                                  <Target size={12} className="text-emerald-400" /> Hệ thống nhận diện: <span className="text-emerald-400 font-bold">{getRankByPoints(parseInt(boostCurrentPoints), boostingModalData.rankOptions)}</span>
+                                <p className="text-xs text-[#4B5563] mt-1.5 flex items-center gap-1">
+                                  <Target size={12} className="text-[#0D8A5E]" aria-hidden="true" /> Hệ thống nhận diện: <span className="text-[#065F46] font-semibold">{getRankByPoints(parseInt(boostCurrentPoints), boostingModalData.rankOptions)}</span>
                                 </p>
                               )}
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                               <div>
-                                <label className="text-xs text-rose-400 font-bold block mb-1.5">Điểm muốn đạt</label>
+                                <label htmlFor="boost-pts-target" className="text-xs text-[#0D1117] font-semibold block mb-1.5">Điểm muốn đạt</label>
                                 <input
+                                  id="boost-pts-target"
                                   type="number" min="0" value={boostTargetPoints}
                                   onChange={(e) => {
                                     let val = parseInt(e.target.value) || 0;
                                     setBoostTargetPoints(val > 0 ? val.toString() : '');
                                     setBoostTargetRank(getRankByPoints(val, boostingModalData.rankOptions));
                                   }}
-                                  placeholder="Nhập số điểm muốn đạt..."
-                                  className="w-full p-2.5 bg-[#0B1120] border border-rose-500/50 rounded-lg text-rose-400 font-bold outline-none shadow-inner text-sm"
+                                  placeholder="Số điểm…"
+                                  className="input-light w-full p-2.5 tabular-nums font-bold text-sm"
                                 />
                               </div>
                               <div>
-                                <label className="text-xs text-rose-400 font-bold block mb-1.5">Hoặc Rank muốn đạt</label>
+                                <label htmlFor="boost-rank-select" className="text-xs text-[#0D1117] font-semibold block mb-1.5">Hoặc Rank muốn đạt</label>
                                 <select
+                                  id="boost-rank-select"
                                   value={boostTargetRank}
                                   onChange={(e) => {
                                     const rankName = e.target.value;
@@ -6645,7 +7272,7 @@ const App = () => {
                                     const matchedTier = boostingModalData.rankOptions.find(t => t.name === rankName || t.rank === rankName);
                                     if (matchedTier) setBoostTargetPoints(matchedTier.points.toString());
                                   }}
-                                  className="w-full p-2.5 bg-[#0B1120] border border-rose-500/50 rounded-lg text-rose-400 font-bold outline-none shadow-inner text-sm"
+                                  className="input-light w-full p-2.5 text-sm"
                                 >
                                   <option value="">Chọn Rank</option>
                                   {boostingModalData.rankOptions && boostingModalData.rankOptions.map(tier => (
@@ -6655,18 +7282,19 @@ const App = () => {
                               </div>
                             </div>
                             {pointsError && (
-                              <p className="text-[11px] text-rose-400 font-bold flex items-center gap-1"><AlertCircle size={12} /> {pointsError}</p>
+                              <p className="text-xs text-[#C81B3A] font-medium flex items-center gap-1"><AlertCircle size={13} aria-hidden="true" /> {pointsError}</p>
                             )}
                           </div>
                         ) : (
                           <>
                             {hasOptions && (
                               <div className="mt-3">
-                                <label className="text-xs text-blue-400 font-bold block mb-1">Rank hiện tại của bạn:</label>
+                                <label htmlFor="boost-opt-rank" className="text-xs text-[#0D1117] font-semibold block mb-1.5">Rank hiện tại của bạn</label>
                                 <select
+                                  id="boost-opt-rank"
                                   value={selectedBoostRank}
                                   onChange={(e) => { const idx = parseInt(e.target.value); setSelectedBoostRank(idx); const opt = boostingModalData.rankOptions[idx]; setBoostSubTier(opt?.inputType === 'bac' && (opt?.tierCount || 1) > 1 ? toRoman(opt?.tierCount || 1) : ''); setBoostCurrentPoints(''); }}
-                                  className="w-full p-2.5 bg-[#0B1120] border border-blue-500/50 rounded-lg text-white outline-none font-bold text-sm cursor-pointer shadow-inner"
+                                  className="input-light w-full p-2.5 text-sm cursor-pointer"
                                 >
                                   {boostingModalData.rankOptions && boostingModalData.rankOptions.map((opt, idx) => (
                                     <option key={idx} value={idx}>{opt.rank}</option>
@@ -6681,37 +7309,38 @@ const App = () => {
                                 {optionInputType === 'bac' ? (
                                   optTierCount > 1 ? (
                                     <div>
-                                      <label className="text-xs text-slate-400 font-bold block mb-1">Đang ở bậc nào?</label>
+                                      <label className="text-xs text-[#0D1117] font-semibold block mb-1.5">Đang ở bậc nào?</label>
                                       <div className="flex gap-1.5 flex-wrap">
                                         {tierList.map(tier => (
                                           <button
                                             key={tier}
                                             type="button"
                                             onClick={() => setBoostSubTier(tier)}
-                                            className={`flex-1 min-w-[40px] py-2 rounded-lg text-xs font-black transition-all border ${boostSubTier === tier
-                                              ? (tier === toRoman(optTierCount) ? 'bg-emerald-600 text-white border-emerald-500 shadow-lg shadow-emerald-600/30' : 'bg-blue-600 text-white border-blue-500 shadow-lg shadow-blue-600/30')
-                                              : 'bg-[#0B1120] text-slate-400 border-slate-700 hover:border-slate-500'}`}
+                                            className={`flex-1 min-w-[40px] py-2 rounded-lg text-xs font-bold transition-colors duration-150 border ${boostSubTier === tier
+                                              ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                              : 'bg-white text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA]'}`}
                                           >
                                             {tier}
                                           </button>
                                         ))}
                                       </div>
                                       {boostSubTier === toRoman(optTierCount) && (
-                                        <p className="text-[10px] text-emerald-400 mt-1.5 flex items-center gap-1">
-                                          <Sparkles size={12} /> Bậc {toRoman(optTierCount)} → Áp dụng giá trọn gói (combo)
+                                        <p className="text-[11px] text-[#8A4B00] font-medium mt-1.5 flex items-center gap-1">
+                                          <Sparkles size={12} aria-hidden="true" /> Bậc {toRoman(optTierCount)} - Áp dụng giá trọn gói (combo)
                                         </p>
                                       )}
                                       {boostSubTier && boostSubTier !== toRoman(optTierCount) && (
-                                        <p className="text-[10px] text-blue-400 mt-1.5">
-                                          Bậc {boostSubTier} → Cần cày {({ 'I': 1, 'II': 2, 'III': 3, 'IV': 4, 'V': 5, 'VI': 6, 'VII': 7, 'VIII': 8, 'IX': 9, 'X': 10 })[boostSubTier] || '?'} bậc, tính giá bậc lẻ
+                                        <p className="text-[11px] text-[#0A58CA] font-medium mt-1.5">
+                                          Bậc {boostSubTier} - Cần cày {({ 'I': 1, 'II': 2, 'III': 3, 'IV': 4, 'V': 5, 'VI': 6, 'VII': 7, 'VIII': 8, 'IX': 9, 'X': 10 })[boostSubTier] || '?'} bậc, tính giá bậc lẻ
                                         </p>
                                       )}
                                     </div>
                                   ) : null
                                 ) : (
                                   <div>
-                                    <label className="text-xs text-emerald-400 font-bold block mb-1.5">Điểm hiện tại của bạn</label>
+                                    <label htmlFor="boost-curr-pts-single" className="text-xs text-[#0D1117] font-semibold block mb-1.5">Điểm hiện tại của bạn</label>
                                     <input
+                                      id="boost-curr-pts-single"
                                       type="number"
                                       min="0"
                                       value={boostCurrentPoints}
@@ -6719,22 +7348,22 @@ const App = () => {
                                         let val = parseInt(e.target.value) || 0;
                                         setBoostCurrentPoints(val > 0 ? val.toString() : '');
                                       }}
-                                      placeholder={basePoints > 0 ? `Từ ${new Intl.NumberFormat('vi-VN').format(basePoints)} đến ${new Intl.NumberFormat('vi-VN').format(absoluteMaxPoints)}` : 'Nhập số điểm bạn đang có...'}
-                                      className={`w-full p-2.5 bg-[#0B1120] border rounded-lg font-bold outline-none shadow-inner text-sm ${pointsError ? 'border-rose-500 text-rose-400' : 'border-emerald-500/50 text-emerald-400 focus:border-emerald-400'}`}
+                                      placeholder={basePoints > 0 ? `Từ ${new Intl.NumberFormat('vi-VN').format(basePoints)} đến ${new Intl.NumberFormat('vi-VN').format(absoluteMaxPoints)}…` : 'Nhập số điểm bạn đang có…'}
+                                      className={`input-light w-full p-2.5 tabular-nums font-bold text-sm ${pointsError ? 'border-[#C81B3A] text-[#C81B3A]' : ''}`}
                                     />
                                     {pointsError && (
-                                      <p className="text-[10px] text-rose-400 mt-1.5 flex items-center gap-1 font-bold">
-                                        <AlertCircle size={12} /> {pointsError}
+                                      <p className="text-[11px] text-[#C81B3A] mt-1.5 flex items-center gap-1 font-medium">
+                                        <AlertCircle size={12} aria-hidden="true" /> {pointsError}
                                       </p>
                                     )}
                                     {!pointsError && boostCurrentPoints && parseInt(boostCurrentPoints) > 0 && absoluteMaxPoints > 0 && (
-                                      <p className="text-[10px] text-emerald-400 mt-1.5 flex items-center gap-1">
-                                        <Target size={12} /> Còn <span className="font-bold text-white mx-0.5">{new Intl.NumberFormat('vi-VN').format(Math.max(0, absoluteMaxPoints - (parseInt(boostCurrentPoints) || 0)))}</span> điểm cần cày → Đích: <span className="font-bold text-yellow-400 ml-0.5">{new Intl.NumberFormat('vi-VN').format(absoluteMaxPoints)}</span>
+                                      <p className="text-[11px] text-[#065F46] mt-1.5 flex items-center gap-1">
+                                        <Target size={12} aria-hidden="true" /> Còn <span className="tabular-nums font-bold text-[#0D1117] mx-0.5">{new Intl.NumberFormat('vi-VN').format(Math.max(0, absoluteMaxPoints - (parseInt(boostCurrentPoints) || 0)))}</span> điểm cần cày, đích: <span className="tabular-nums font-bold text-[#0D1117] ml-0.5">{new Intl.NumberFormat('vi-VN').format(absoluteMaxPoints)}</span>
                                       </p>
                                     )}
                                     {!pointsError && (!boostCurrentPoints || parseInt(boostCurrentPoints) === 0) && (
-                                      <p className="text-[10px] text-yellow-400 mt-1.5 flex items-center gap-1">
-                                        <AlertCircle size={12} /> Vui lòng nhập điểm hiện tại để tính phí {absoluteMaxPoints > 0 && <span className="text-slate-500">(Đích tối đa: {new Intl.NumberFormat('vi-VN').format(absoluteMaxPoints)} điểm)</span>}
+                                      <p className="text-[11px] text-[#6B7280] mt-1.5 flex items-center gap-1">
+                                        <AlertCircle size={12} aria-hidden="true" /> Nhập điểm hiện tại để tính phí {absoluteMaxPoints > 0 && <span>(Đích tối đa: <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(absoluteMaxPoints)}</span> điểm)</span>}
                                       </p>
                                     )}
                                   </div>
@@ -6744,203 +7373,110 @@ const App = () => {
                           </>
                         )}
 
-                        <div className="mt-3 border-t border-blue-500/20 pt-3">
-                          {optionInputType === 'diem' && <p className="text-slate-300 flex items-center gap-2 text-base mb-2">Đơn giá: <strong className="text-emerald-400 text-2xl">{new Intl.NumberFormat('vi-VN').format(perUnitPrice)}đ/điểm</strong></p>}
-                          <p className="text-slate-300 flex items-center gap-2 text-base">Phí thanh toán: <strong className="text-rose-500 text-2xl">{new Intl.NumberFormat('vi-VN').format(activePrice)}đ</strong> {priceLabel && <span className="text-xs text-slate-500">{priceLabel}</span>}</p>
+                        <div className="mt-3.5 border-t border-[#E2E6ED] pt-3">
+                          {optionInputType === 'diem' && <p className="text-[#4B5563] flex items-center justify-between text-sm mb-1.5">Đơn giá: <strong className="tabular-nums text-[#065F46] text-base">{new Intl.NumberFormat('vi-VN').format(perUnitPrice)}đ/điểm</strong></p>}
+                          <p className="text-[#4B5563] flex items-center justify-between text-sm">
+                            <span className="font-medium">Phí thanh toán:</span>
+                            <span className="text-right">
+                              <strong className="tabular-nums text-[#C83717] text-lg font-bold">{new Intl.NumberFormat('vi-VN').format(activePrice)}đ</strong>
+                              {priceLabel && <span className="block text-[11px] text-[#6B7280]">{priceLabel}</span>}
+                            </span>
+                          </p>
                         </div>
                       </div>
 
-                      <form onSubmit={async (e) => {
-                        e.preventDefault();
-                        if (!currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
-                        if (isGlobalProcessing) return;
-                        if (activePrice <= 0) { showToast('Phí thanh toán không hợp lệ (0đ). Vui lòng kiểm tra lại thông tin điểm hoặc bậc.', 'error'); return; }
-                        setIsGlobalProcessing(true);
-                        try {
-                          const loginMethod = e.target.loginMethod ? e.target.loginMethod.value : 'Không Cần';
-                          const username = e.target.username ? e.target.username.value : (e.target.eventCode ? e.target.eventCode.value : '');
-                          const password = e.target.password ? e.target.password.value : 'Bảo Mật Bằng Mã';
-                          const note = e.target.note ? e.target.note.value : '';
-
-                          const targetModal = boostingModalData;
-                          setBoostingModalData(null);
-
-                          if (currentUser.balance < activePrice) {
-                            showToast("Số dư không đủ! Vui lòng nạp thêm tiền.", 'error');
-                            setCurrentView('naptien');
-                            return;
-                          }
-
-                          const reqId = `BST${Date.now()}`;
-                          const newBalance = currentUser.balance - activePrice;
-
-                          let packageTitle = targetModal.title;
-                          const targetPts = titleTargetPoints || maxPoints || 0;
-                          if (isRankCumulative) {
-                            const cPts = parseInt(boostCurrentPoints);
-                            const tPts = parseInt(boostTargetPoints);
-                            if (!isNaN(cPts) && !isNaN(tPts)) {
-                              const fromRank = getRankByPoints(cPts, boostingModalData.rankOptions);
-                              const toRank = getRankByPoints(tPts, boostingModalData.rankOptions);
-                              packageTitle = `${targetModal.title} [${fromRank} -> ${toRank}]`;
-                            }
-                          } else if (isPointBased) {
-                            const cPts = parseInt(boostCurrentPoints) || 0;
-                            const tPts = parseInt(boostTargetPoints) || 0;
-                            packageTitle = `${targetModal.title} [${cPts} điểm -> ${tPts} điểm]`;
-                          } else if (hasOptions && currentOption) {
-                            const rankDetail = optionInputType === 'bac'
-                              ? `Bậc ${boostSubTier}${boostSubTier === 'V' ? ' (Combo)' : ''}`
-                              : (boostCurrentPoints && parseInt(boostCurrentPoints) > 0
-                                ? `${boostCurrentPoints} điểm → ${new Intl.NumberFormat('vi-VN').format(targetPts)} điểm`
-                                : 'Combo');
-                            packageTitle = `${targetModal.title} [${rankDetail}]`;
-                          }
-
-                          if (targetModal.allow_quantity && boostQuantity > 1) {
-                            packageTitle += ` (x${boostQuantity})`;
-                          }
-
-                          const newTx = {
-                            id: `TX${Date.now()}`,
-                            user: currentUser.name,
-                            action: `Đặt cày thuê: ${packageTitle}`,
-                            amount: activePrice,
-                            date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                            status: 'Thành công',
-                            type: 'boost',
-                            accDetails: {
-                              balanceAfter: newBalance,
-                              fundAfter: currentUser.rentFund || 0
-                            }
-                          };
-
-                          // GỌI RPC TRỪ TIỀN VÀ GHI LỊCH SỬ AN TOÀN
-                          const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_client_spend', {
-                            p_amount: activePrice,
-                            p_fund_amount: 0,
-                            p_tx_data: newTx
-                          });
-
-                          if (rpcError || !rpcData?.success) {
-                            return showToast(rpcError?.message || rpcData?.message || 'Lỗi thanh toán cày thuê!', 'error');
-                          }
-
-                          const dbPayload = {
-                            id: reqId,
-                            user: currentUser.name,
-                            boostingId: targetModal.id,
-                            boostingTitle: packageTitle,
-                            date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                            status: 'Chờ xử lý',
-                            info: JSON.stringify({ loginMethod, username, password, note, amount: activePrice, quantity: targetModal.allow_quantity ? boostQuantity : 1 })
-                          };
-
-                          const { error: insertErr } = await supabase.from('boosting_requests').insert([dbPayload]);
-                          if (insertErr) {
-                            showToast("Lỗi Database: " + insertErr.message, "error");
-                            return;
-                          }
-
-                          const newBoostReq = {
-                            ...dbPayload,
-                            info: { loginMethod, username, password, note, amount: activePrice, quantity: targetModal.allow_quantity ? boostQuantity : 1 }
-                          };
-                          const updatedUser = { ...currentUser, balance: newBalance };
-                          setCurrentUser(updatedUser);
-                          localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser));
-                          setUsersDb(usersDb.map(u => u.id === currentUser?.id ? updatedUser : u));
-
-                          setTransactionsDb([newTx, ...transactionsDb]);
-                          setBoostingRequests([newBoostReq, ...boostingRequests]);
-
-                          showToast("Đặt đơn thành công! Admin sẽ sớm xử lý.");
-                          sendAdminAlert('ĐẶT CÀY THUÊ', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle}.`);
-                          setHistoryTab('boost');
-                          setCurrentView('lichsu');
-                        } finally { setIsGlobalProcessing(false); }
-                      }}>
-                        <div className="space-y-4">
-                          {boostingModalData.type === 'event' && boostingModalData.require_login === false ? (
-                            <div>
-                              <label className="text-xs font-bold text-emerald-400 block mb-1">Nhập Mã Sự Kiện / Link Liên Kết</label>
-                              <input name="eventCode" type="text" placeholder="Nhập mã sự kiện hoặc link liên kết..." className="w-full p-3 bg-[#0B1120] border border-emerald-500/50 rounded-lg text-emerald-400 font-mono outline-none focus:border-emerald-400 shadow-inner" required />
-                            </div>
-                          ) : (
-                            <>
-                              <div>
-                                <label className="text-xs font-bold text-slate-400 block mb-1">Hình thức đăng nhập</label>
-                                <select name="loginMethod" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500">
-                                  <option value="Garena">Garena</option>
-                                  <option value="Facebook">Facebook</option>
-                                  <option value="Zing">Zing</option>
-                                  <option value="Icloud">Icloud</option>
-                                  <option value="Google">Google (Cần hỗ trợ mã)</option>
-                                  <option value="Khác">Khác</option>
-                                </select>
-                              </div>
-                              <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                  <label className="text-xs font-bold text-slate-400 block mb-1">Tài khoản</label>
-                                  <input name="username" type="text" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white font-mono outline-none focus:border-blue-500" required />
-                                </div>
-                                <div>
-                                  <label className="text-xs font-bold text-slate-400 block mb-1">Mật khẩu</label>
-                                  <input name="password" type="text" className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white font-mono outline-none focus:border-blue-500" required />
-                                </div>
-                              </div>
-                            </>
-                          )}
-                          <div>
-                            <label className="text-xs font-bold text-slate-400 block mb-1">Ghi chú (Không bắt buộc)</label>
-                            <input name="note" type="text" placeholder="Ghi chú thêm cho Admin..." className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-lg text-white outline-none focus:border-blue-500" />
-                          </div>
+                      {/* BƯỚC 2: THÔNG TIN TÀI KHOẢN BÀN GIAO */}
+                      <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl space-y-3.5">
+                        <div className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-[#0A58CA] text-white text-[11px] font-bold flex items-center justify-center tabular-nums shrink-0">2</span>
+                          <span className="text-xs font-bold text-[#0D1117]">Thông tin tài khoản bàn giao</span>
                         </div>
-                        <button type="submit" disabled={isGlobalProcessing} className={`w-full mt-6 text-white font-bold py-4 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 text-lg ${isGlobalProcessing ? 'bg-slate-600 cursor-not-allowed opacity-70' : 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/20'}`}>
-                          {isGlobalProcessing ? (
-                            <><svg className="animate-spin h-5 w-5" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" /></svg> Đang xử lý...</>
-                          ) : (
-                            <>Thanh toán {new Intl.NumberFormat('vi-VN').format(activePrice)}đ</>
-                          )}
-                        </button>
-                      </form>
-                    </>
-                  );
-                })()}
-              </div>
+
+                        {boostingModalData.type === 'event' && boostingModalData.require_login === false ? (
+                          <div>
+                            <label htmlFor="boost-event-code" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Nhập Mã Sự Kiện / Link Liên Kết</label>
+                            <input id="boost-event-code" name="eventCode" type="text" placeholder="Nhập mã sự kiện hoặc link liên kết…" className="input-light w-full p-2.5 text-sm" required />
+                          </div>
+                        ) : (
+                          <>
+                            <div>
+                              <label htmlFor="boost-login-method" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Hình thức đăng nhập</label>
+                              <select id="boost-login-method" name="loginMethod" className="input-light w-full p-2.5 text-sm">
+                                <option value="Garena">Garena</option>
+                                <option value="Facebook">Facebook</option>
+                                <option value="Zing">Zing</option>
+                                <option value="Icloud">Icloud</option>
+                                <option value="Google">Google (Cần hỗ trợ mã)</option>
+                                <option value="Khác">Khác</option>
+                              </select>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <label htmlFor="boost-username" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Tài khoản</label>
+                                <input id="boost-username" name="username" type="text" spellCheck={false} className="input-light w-full p-2.5 text-sm" required />
+                              </div>
+                              <div>
+                                <label htmlFor="boost-password" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Mật khẩu</label>
+                                <input id="boost-password" name="password" type="text" className="input-light w-full p-2.5 text-sm" required />
+                              </div>
+                            </div>
+                          </>
+                        )}
+                        <div>
+                          <label htmlFor="boost-note" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Ghi chú (Không bắt buộc)</label>
+                          <input id="boost-note" name="note" type="text" placeholder="Ghi chú thêm cho Admin…" className="input-light w-full p-2.5 text-sm" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 border-t border-[#E2E6ED] bg-[#F6F7F9] px-5 py-3.5 flex gap-2.5">
+                      <button type="button" onClick={() => setBoostingModalData(null)} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
+                      <button type="submit" disabled={isGlobalProcessing} className="flex-[2] btn-royal-primary rounded-full text-sm">
+                        {isGlobalProcessing ? (
+                          <><RefreshCw className="animate-spin" size={16} aria-hidden="true" /> Đang xử lý…</>
+                        ) : (
+                          <>Thanh toán <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(activePrice)}đ</span></>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                );
+              })()}
             </div>
           </div>
         )}
         {/* Modal Hoá Đơn Mua Thành Công */}
         {successTxData && successTxData.type === 'buy' && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#151D2F] border border-emerald-500 w-full max-w-sm rounded-2xl overflow-hidden shadow-[0_0_50px_rgba(16,185,129,0.2)] transform transition-all scale-100">
-              <div className="bg-emerald-500/10 p-6 text-center border-b border-emerald-500/20 relative">
-                <button onClick={() => { setSuccessTxData(null); setCurrentView('lichsu') }} className="absolute top-4 right-4 text-emerald-500 hover:text-emerald-400"><X size={20} /></button>
-                <div className="w-20 h-20 bg-emerald-500 rounded-full flex items-center justify-center mx-auto mb-4 shadow-lg shadow-emerald-500/30"><Check size={40} className="text-white" /></div>
-                <h3 className="text-2xl font-black text-emerald-400 uppercase">Mua Thành Công!</h3>
-                <p className="text-sm text-slate-400 mt-1 font-bold">Nick mã #{successTxData.acc.code}</p>
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-sm bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 bg-[#F6F7F9] border-b border-[#E2E6ED] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 size={18} className="text-[#0D8A5E]" aria-hidden="true" />
+                  <h3 className="text-base font-bold text-[#0D1117]">Mua thành công</h3>
+                </div>
+                <button type="button" onClick={() => { setSuccessTxData(null); setCurrentView('lichsu') }} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
-              <div className="p-6">
-                <p className="text-sm text-slate-300 mb-4 text-center">Thông tin đăng nhập Game của bạn:</p>
-                <div className="space-y-4">
+              <div className="p-5 sm:p-6">
+                <p className="tabular-nums text-xs text-[#6B7280] font-medium mb-1">Nick mã #{successTxData.acc.code}</p>
+                <p className="text-sm text-[#4B5563] mb-4">Thông tin đăng nhập Game của bạn:</p>
+                <div className="space-y-3.5">
                   <div>
-                    <p className="text-xs font-bold text-slate-500 mb-1 flex justify-between">Tài khoản <span className="text-[10px] font-normal italic text-slate-600">(Chạm để copy)</span></p>
+                    <label htmlFor="bought-acc-user" className="text-xs font-semibold text-[#0D1117] mb-1 flex justify-between">Tài khoản <span className="text-[11px] text-[#6B7280]">(Chạm để copy)</span></label>
                     <div className="flex">
-                      <input readOnly value={successTxData.acc.accUsername} className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-l-lg text-white font-mono outline-none text-base" />
-                      <button onClick={() => copyToClipboard(successTxData.acc.accUsername)} className="bg-slate-700 px-5 rounded-r-lg hover:bg-slate-600 text-white transition-colors font-bold"><Copy size={18} /></button>
+                      <input id="bought-acc-user" readOnly value={successTxData.acc.accUsername} className="input-light w-full p-2.5 rounded-r-none font-mono text-sm" />
+                      <button type="button" onClick={() => copyToClipboard(successTxData.acc.accUsername)} aria-label="Sao chép tài khoản" className="bg-[#EEF1F5] border border-l-0 border-[#E2E6ED] px-3.5 rounded-r-lg hover:bg-[#E2E6ED] text-[#0D1117] transition-colors duration-150"><Copy size={15} aria-hidden="true" /></button>
                     </div>
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-slate-500 mb-1 flex justify-between">Mật khẩu <span className="text-[10px] font-normal italic text-slate-600">(Chạm để copy)</span></p>
+                    <label htmlFor="bought-acc-pass" className="text-xs font-semibold text-[#0D1117] mb-1 flex justify-between">Mật khẩu <span className="text-[11px] text-[#6B7280]">(Chạm để copy)</span></label>
                     <div className="flex">
-                      <input readOnly value={successTxData.acc.accPassword} className="w-full p-3 bg-[#0B1120] border border-slate-700 rounded-l-lg text-white font-mono outline-none text-base" />
-                      <button onClick={() => copyToClipboard(successTxData.acc.accPassword)} className="bg-slate-700 px-5 rounded-r-lg hover:bg-slate-600 text-white transition-colors font-bold"><Copy size={18} /></button>
+                      <input id="bought-acc-pass" readOnly value={successTxData.acc.accPassword} className="input-light w-full p-2.5 rounded-r-none font-mono text-sm" />
+                      <button type="button" onClick={() => copyToClipboard(successTxData.acc.accPassword)} aria-label="Sao chép mật khẩu" className="bg-[#EEF1F5] border border-l-0 border-[#E2E6ED] px-3.5 rounded-r-lg hover:bg-[#E2E6ED] text-[#0D1117] transition-colors duration-150"><Copy size={15} aria-hidden="true" /></button>
                     </div>
                   </div>
                 </div>
-                {copiedText && <p className="text-emerald-400 text-xs font-bold text-center mt-4 animate-pulse">Đã copy vào khay nhớ tạm!</p>}
-                <button onClick={() => { setSuccessTxData(null); setCurrentView('lichsu') }} className="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-4 rounded-xl mt-6 transition-colors shadow-lg">Xem chi tiết trong Lịch Sử</button>
+                {copiedText && <p className="text-[#065F46] text-xs font-semibold text-center mt-3">Đã copy vào khay nhớ tạm!</p>}
+                <button type="button" onClick={() => { setSuccessTxData(null); setCurrentView('lichsu') }} className="w-full btn-royal-primary rounded-full mt-5 text-sm">Xem chi tiết trong Lịch sử</button>
               </div>
             </div>
           </div>
@@ -6948,33 +7484,33 @@ const App = () => {
 
         {/* Modal Danh sách bình luận bị báo cáo */}
         {showReportedCommentsModal && currentUser?.role === 'admin' && (
-          <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#151D2F] border border-slate-700 w-full max-w-2xl rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[80vh] animate-fade-in">
-              <div className="p-4 bg-slate-800 border-b border-slate-700 flex justify-between items-center sticky top-0 z-10">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <AlertTriangle className="text-yellow-500" size={20} /> Bình luận bị báo cáo
+          <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-2xl bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden flex flex-col max-h-[82vh] shadow-2xl text-[#0D1117]">
+              <div className="px-5 py-3.5 bg-[#F6F7F9] border-b border-[#E2E6ED] flex justify-between items-center sticky top-0 z-10">
+                <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2">
+                  <AlertTriangle className="text-[#D9820B]" size={17} aria-hidden="true" /> Bình luận bị báo cáo
                 </h3>
-                <button onClick={() => setShowReportedCommentsModal(false)} className="text-slate-400 hover:text-white transition-colors">
-                  <X size={24} />
+                <button type="button" onClick={() => setShowReportedCommentsModal(false)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150">
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
-              <div className="p-4 overflow-y-auto space-y-4 custom-scrollbar">
+              <div className="p-4 overflow-y-auto space-y-3 custom-scrollbar">
                 {commentsDb.filter(c => c.reported_by?.length > 0).length === 0 ? (
-                  <p className="text-center text-slate-500 py-10 font-bold">Không có bình luận nào bị báo cáo.</p>
+                  <p className="text-center text-[#6B7280] py-10 text-sm">Không có bình luận nào bị báo cáo.</p>
                 ) : (
                   commentsDb.filter(c => c.reported_by?.length > 0).map(comment => (
-                    <div key={comment.id} className="bg-[#0B1120] border border-rose-500/30 rounded-xl p-4 shadow-lg shadow-rose-500/5">
-                      <div className="flex items-center gap-3 mb-3 pb-3 border-b border-slate-800">
-                        <img src={comment.users?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(comment.users?.name || 'K')}&background=151D2F&color=fff`} className="w-10 h-10 rounded-full border border-slate-700 object-cover" alt="avatar" />
+                    <div key={comment.id} className="bg-[#FEF2F2] border border-[#FECACA] rounded-xl p-4">
+                      <div className="flex items-center gap-3 mb-3 pb-3 border-b border-[#FECACA]">
+                        <img src={comment.users?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(comment.users?.name || 'K')}&background=EFF6FF&color=0A58CA`} className="w-9 h-9 rounded-full border border-[#E2E6ED] object-cover" alt="avatar" />
                         <div>
-                          <p className="text-sm font-bold text-white">{comment.users?.name || 'Khách'} <span className="text-slate-500 font-normal text-[10px] ml-2">{new Date(comment.created_at).toLocaleString('vi-VN')}</span></p>
-                          <p className="text-xs text-rose-400 mt-0.5 font-bold flex items-center gap-1"><AlertTriangle size={12} /> Bị báo cáo bởi {comment.reported_by.length} người</p>
+                          <p className="text-sm font-bold text-[#0D1117]">{comment.users?.name || 'Khách'} <span className="tabular-nums text-[#6B7280] font-normal text-[11px] ml-2">{new Date(comment.created_at).toLocaleString('vi-VN')}</span></p>
+                          <p className="text-xs text-[#C81B3A] mt-0.5 font-medium flex items-center gap-1"><AlertTriangle size={12} aria-hidden="true" /> Bị báo cáo bởi <span className="tabular-nums">{comment.reported_by.length}</span> người</p>
                         </div>
                       </div>
-                      <p className="text-slate-300 text-sm mb-4 leading-relaxed whitespace-pre-wrap">{comment.content}</p>
-                      <div className="flex items-center gap-3 justify-end">
-                        <button onClick={() => handleResolveReport(comment.id, 'keep')} className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-sm font-bold transition-colors">Bỏ qua báo cáo</button>
-                        <button onClick={() => handleResolveReport(comment.id, 'delete')} className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-sm font-bold shadow-lg shadow-rose-600/20 transition-colors flex items-center gap-2"><Trash2 size={16} /> Xóa bình luận</button>
+                      <p className="text-[#4B5563] text-sm mb-4 leading-relaxed whitespace-pre-wrap">{comment.content}</p>
+                      <div className="flex items-center gap-2.5 justify-end">
+                        <button type="button" onClick={() => handleResolveReport(comment.id, 'keep')} className="btn-surface-secondary rounded-full min-h-[38px] px-4 py-1.5 text-xs">Bỏ qua báo cáo</button>
+                        <button type="button" onClick={() => handleResolveReport(comment.id, 'delete')} className="btn-crimson-danger rounded-full min-h-[38px] px-4 py-1.5 text-xs"><Trash2 size={14} aria-hidden="true" /> Xóa bình luận</button>
                       </div>
                     </div>
                   ))
@@ -6986,18 +7522,15 @@ const App = () => {
 
         {/* --- GLOBAL PROCESSING OVERLAY (HIỆN TIẾN ĐỘ TẢI ẢNH) --- */}
         {isGlobalProcessing && globalProgressText && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-[#0B1120] border border-blue-500/30 p-8 rounded-2xl flex flex-col items-center gap-5 shadow-[0_0_50px_rgba(37,99,235,0.2)] max-w-sm w-full mx-4 text-center">
-              <div className="relative">
-                <div className="absolute inset-0 bg-blue-500 rounded-full blur-md opacity-30 animate-pulse"></div>
-                <RefreshCw size={48} className="text-blue-500 animate-spin relative z-10" />
-              </div>
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#0B0D11]/70">
+            <div className="max-w-sm w-full bg-white border border-[#E2E6ED] p-6 rounded-2xl modal-enter flex flex-col items-center gap-3.5 text-center shadow-2xl text-[#0D1117]">
+              <RefreshCw size={24} className="text-[#0A58CA] animate-spin" aria-hidden="true" />
               <div>
-                <p className="text-white font-bold text-lg mb-1">{globalProgressText}</p>
-                <p className="text-xs text-slate-400">Vui lòng không đóng cửa sổ trong lúc này</p>
+                <p className="text-[#0D1117] font-bold text-sm sm:text-base mb-1">{globalProgressText}</p>
+                <p className="text-xs text-[#6B7280]">Vui lòng không đóng cửa sổ trong lúc này</p>
               </div>
-              <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden mt-2 relative">
-                <div className="absolute top-0 left-0 h-full bg-gradient-to-r from-blue-600 to-emerald-400 animate-pulse w-full"></div>
+              <div className="w-full bg-[#EEF1F5] border border-[#E2E6ED] h-1.5 rounded-full overflow-hidden">
+                <div className="h-full bg-[#0A58CA] w-2/3 rounded-full"></div>
               </div>
             </div>
           </div>
@@ -7033,13 +7566,13 @@ const App = () => {
         __html: `
         .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
         .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); border-radius: 10px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(51, 65, 85, 0.8); border-radius: 10px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(71, 85, 105, 1); }
+        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(148, 163, 184, 0.14); border-radius: 9999px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); border-radius: 9999px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.55); }
         .scrollbar-hide::-webkit-scrollbar { display: none; }
         .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
         @keyframes fade-in-down {
-          0% { opacity: 0; transform: translate(-50%, -20px); }
+          0% { opacity: 0; transform: translate(-50%, -12px); }
           100% { opacity: 1; transform: translate(-50%, 0); }
         }
         @keyframes fade-in {
@@ -7047,7 +7580,7 @@ const App = () => {
           100% { opacity: 1; }
         }
         @keyframes zoom-in {
-          0% { transform: scale(0.5); opacity: 0; }
+          0% { transform: scale(0.96); opacity: 0; }
           100% { transform: scale(1); opacity: 1; }
         }
         @keyframes slide-in-left {
@@ -7066,18 +7599,16 @@ const App = () => {
           0%, 100% { opacity: 0.2; filter: brightness(0.5); }
           50% { opacity: 1; filter: brightness(1.5); }
         }
-        .animate-fade-in-down { animation: fade-in-down 0.3s ease-out forwards; }
-        .animate-fade-in { animation: fade-in 0.2s ease-out forwards; }
-        .animate-zoom-in { animation: zoom-in 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
-        .animate-slide-in-left { animation: slide-in-left 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+        .animate-fade-in-down { animation: fade-in-down 0.2s cubic-bezier(0.23, 1, 0.32, 1) forwards; }
+        .animate-fade-in { animation: fade-in 0.15s cubic-bezier(0.23, 1, 0.32, 1) forwards; }
+        .animate-zoom-in { animation: zoom-in 0.18s cubic-bezier(0.23, 1, 0.32, 1) forwards; }
+        .animate-slide-in-left { animation: slide-in-left 0.25s cubic-bezier(0.23, 1, 0.32, 1) forwards; }
         .animate-confetti { animation: confetti linear forwards; }
         .animate-blink-1 { animation: blink-1 0.5s infinite; }
         .animate-blink-2 { animation: blink-2 0.5s infinite; }
         @keyframes rotate360 { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-        @keyframes pulse-slow { 0%, 100% { opacity: 0.4; filter: blur(40px); } 50% { opacity: 0.8; filter: blur(60px); } }
         @keyframes float { 0%, 100% { transform: translateY(0) translateX(0); } 50% { transform: translateY(-20px) translateX(10px); } }
         @keyframes float-delayed { 0%, 100% { transform: translateY(0) translateX(0); } 50% { transform: translateY(15px) translateX(-15px); } }
-        .animate-pulse-slow { animation: pulse-slow 3s ease-in-out infinite; }
         .animate-float { animation: float 5s ease-in-out infinite; }
         .animate-float-delayed { animation: float-delayed 6s ease-in-out infinite 1s; }
         @keyframes marquee {

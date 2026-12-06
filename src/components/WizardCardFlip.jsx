@@ -118,7 +118,7 @@ const getRewardInfo = (actionStr, customReward = null, wizardItemsList = []) => 
       name: customReward.name || 'Phần thưởng',
       image: customReward.image,
       color: customReward.color || '#a855f7',
-      badge: customReward.is_special ? '👑 BẢO VẬT HUYỀN THOẠI' : (customReward.type || 'Vật phẩm'),
+      badge: customReward.is_special ? 'BẢO VẬT HUYỀN THOẠI' : (customReward.type || 'Vật phẩm'),
       isHat: !!(customReward.is_special || customReward.is_hat || customReward.type === 'game_hat_legendary' || (customReward.name && customReward.name.includes('Nón'))),
       subText: customReward.desc || 'Đã nhận vào túi đồ'
     };
@@ -133,7 +133,7 @@ const getRewardInfo = (actionStr, customReward = null, wizardItemsList = []) => 
       name: 'Nón Phù Thủy Huyền Thoại',
       image: LEGENDARY_HAT_IMG,
       color: '#ffd700',
-      badge: '👑 BẢO VẬT HUYỀN THOẠI',
+      badge: 'BẢO VẬT HUYỀN THOẠI',
       isHat: true,
       subText: act.includes('120') ? 'Nổ Bảo Hiểm 120/120' : 'Bảo Vật Độc Nhất (+450 Phép & +250 Kháng)'
     };
@@ -545,7 +545,7 @@ export default function WizardCardFlip(props) {
       const txId = createWizardTxId();
       const txAction = count === 1 
         ? `Lật Thẻ Phù Thủy: ${wonItems[0]?.name || 'Vật phẩm'}${wonItems[0]?.is_pity_trigger ? ' (Nổ Bảo Hiểm 120/120!)' : ''}`
-        : `Lật Thẻ Phù Thủy x10 (10 Thẻ)${hadHatWin ? ' - 🧙 Trúng Nón Huyền Thoại!' : ''}`;
+        : `Lật Thẻ Phù Thủy x10 (10 Thẻ)${hadHatWin ? ' - Trúng Nón Huyền Thoại!' : ''}`;
 
       const newTx = {
         id: txId,
@@ -722,7 +722,7 @@ export default function WizardCardFlip(props) {
           if (win.is_hat || win.is_pity_trigger) {
             playSound('celebrationSound');
             if (typeof showToast === 'function') {
-              showToast('🎉 XUẤT SẮC! BẠN ĐÃ LẬT TRÚNG NÓN PHÙ THỦY HUYỀN THOẠI!', 'success');
+              showToast('XUẤT SẮC! BẠN ĐÃ LẬT TRÚNG NÓN PHÙ THỦY HUYỀN THOẠI!', 'success');
             }
           } else {
             playSound('winSound');
@@ -748,12 +748,12 @@ export default function WizardCardFlip(props) {
           if (hadHatWin) {
             playSound('celebrationSound');
             if (typeof showToast === 'function') {
-              showToast('👑 TUYỆT VỜI! BẠN ĐÃ LẬT TRÚNG NÓN HUYỀN THOẠI TRÊN BÀN BÀI!', 'success');
+              showToast('TUYỆT VỜI! BẠN ĐÃ LẬT TRÚNG NÓN HUYỀN THOẠI TRÊN BÀN BÀI!', 'success');
             }
           } else {
             playSound('winSound');
             if (typeof showToast === 'function') {
-              showToast('✨ Đã mở toàn bộ 10 thẻ ma thuật trực tiếp trên bàn!', 'success');
+              showToast('Đã mở toàn bộ 10 thẻ ma thuật trực tiếp trên bàn!', 'success');
             }
           }
         }, 80 + 10 * 50 + 200);
@@ -769,153 +769,156 @@ export default function WizardCardFlip(props) {
   };
 
   return (
-    <div className="min-h-screen bg-[#0a0518] text-slate-100 font-sans pb-24 sm:pb-28 pt-2 sm:pt-4 px-2 sm:px-4 relative overflow-hidden">
-      {/* Background mystical cosmic gradients & arcane runes */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-gradient-to-b from-purple-600/15 via-indigo-600/10 to-transparent blur-[120px] pointer-events-none"></div>
-      <div className="absolute top-40 right-10 w-96 h-96 bg-fuchsia-600/10 blur-[100px] pointer-events-none"></div>
-      <div className="absolute bottom-20 left-10 w-96 h-96 bg-amber-500/10 blur-[100px] pointer-events-none"></div>
+    <div className="min-h-screen bg-[#0B0D11] text-[#F8FAFC] font-sans pb-24 sm:pb-28 pt-4 sm:pt-8 px-4 sm:px-6 overflow-x-clip">
+      <div className="w-full max-w-6xl mx-auto space-y-5 sm:space-y-6">
 
-      <div className="w-full max-w-6xl mx-auto space-y-3 sm:space-y-6 relative z-10">
-        
         {/* HEADER SỰ KIỆN PHÙ THỦY */}
-        <div className="text-center space-y-2 sm:space-y-3 pt-1 sm:pt-2">
-          <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1 sm:py-1.5 rounded-full bg-purple-900/40 border border-purple-500/30 text-purple-300 text-[11px] sm:text-xs md:text-sm font-bold shadow-[0_0_15px_rgba(168,85,247,0.3)] animate-pulse">
-            <Sparkles size={14} className="text-amber-300 sm:w-4 sm:h-4" />
-            <span>SỰ KIỆN GIỚI HẠN: LẬT THẺ PHÙ THỦY HUYỀN BÍ</span>
-            <span className="bg-amber-400 text-purple-950 text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.2 sm:py-0.5 rounded-full font-black">HOT</span>
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-white/[0.09] pb-4">
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.01em] text-[#F8FAFC]">
+              Lật Thẻ Bài Phù Thủy
+            </h1>
+            <p className="text-[#CBD5E1] text-xs sm:text-sm max-w-2xl leading-relaxed">
+              Chạm mốc bảo hiểm{' '}
+              <span className="tabular-nums text-[#F5A623] font-semibold">
+                {pityThreshold}/{pityThreshold} thẻ
+              </span>{' '}
+              chắc chắn 100% nổ Nón Phù Thủy Huyền Thoại.
+            </p>
           </div>
-          
-          <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-purple-300 via-pink-200 to-amber-300 tracking-tight drop-shadow-[0_0_25px_rgba(168,85,247,0.6)]">
-            LẬT THẺ BÀI PHÙ THỦY
-          </h1>
-          
-          <p className="text-slate-300 text-xs sm:text-sm md:text-base max-w-2xl mx-auto font-medium leading-relaxed px-1">
-            Hóa thân thành đại pháp sư mở ra kho tàng bảo vật ma thuật. Chạm mốc bảo hiểm <span className="text-amber-300 font-extrabold underline decoration-amber-400 decoration-2">120/120 Thẻ</span> chắc chắn <span className="text-amber-300 font-black">100% NỔ NÓN HUYỀN THOẠI</span>!
-          </p>
-        </div>
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#131720] border border-[#F5A623]/35 text-xs tabular-nums text-[#F5A623] font-semibold self-start sm:self-auto shrink-0">
+            <Crown size={13} aria-hidden="true" />
+            <span>Bảo hiểm {pityThreshold} lượt</span>
+          </span>
+        </header>
 
-        {/* STATS BAR: THẺ MAY MẮN & THANH BẢO HIỂM 120 LƯỢT */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-4 items-center bg-[#130b29]/90 border border-purple-500/30 p-2.5 sm:p-5 rounded-2xl sm:rounded-3xl shadow-[0_0_30px_rgba(147,51,234,0.15)] backdrop-blur-md">
-          
+        {/* STATS BAR: THẺ MAY MẮN & THANH BẢO HIỂM */}
+        <section className="bg-[#131720] border border-white/[0.09] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-white/[0.09]">
+
           {/* Số Thẻ May Mắn hiện có */}
-          <div className="md:col-span-4 flex items-center justify-between md:justify-start gap-2.5 sm:gap-4 p-2.5 sm:p-3 bg-purple-950/40 border border-purple-500/20 rounded-xl sm:rounded-2xl">
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-purple-600/40 shrink-0">
-                <Gift className="w-5 h-5 sm:w-6 sm:h-6 text-amber-300 animate-bounce" />
+          <div className="md:col-span-4 p-4 flex items-center justify-between gap-3 bg-[#0B0D11]/60">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-lg bg-[#131720] border border-[#F5A623]/30 flex items-center justify-center shrink-0">
+                <Gift className="w-5 h-5 text-[#F5A623]" aria-hidden="true" />
               </div>
-              <div>
-                <span className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Thẻ may mắn của bạn</span>
-                <div className="text-xl sm:text-2xl font-black text-amber-300 flex items-center gap-1.5 leading-tight">
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-[#CBD5E1] block truncate">
+                  Thẻ may mắn hiện có
+                </span>
+                <div className="tabular-nums text-xl font-bold text-[#F8FAFC] flex items-baseline gap-1.5 leading-tight">
                   <span>{currentSpins.toLocaleString('vi-VN')}</span>
-                  <span className="text-xs text-purple-300 font-normal">thẻ</span>
+                  <span className="text-xs font-sans text-[#94A3B8] font-medium">thẻ</span>
                 </div>
               </div>
             </div>
-            
+
             <button
+              type="button"
               onClick={() => {
                 if (typeof setCurrentView === 'function') setCurrentView('naptien');
               }}
-              className="px-2.5 sm:px-3 py-1.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-purple-950 font-black text-xs rounded-xl shadow-md transition-transform hover:scale-105 shrink-0"
+              className="btn-royal-primary rounded-full !min-h-[38px] !py-1.5 !px-3.5 text-xs shrink-0 cursor-pointer"
             >
-              + Nạp Thẻ
+              Nạp Thẻ
             </button>
           </div>
 
-          {/* Thanh Tiến Trình Bảo Hiểm 120/120 */}
-          <div className="md:col-span-8 flex flex-col justify-center space-y-1.5 sm:space-y-2 p-2.5 sm:p-3 bg-purple-950/40 border border-purple-500/20 rounded-xl sm:rounded-2xl">
-            <div className="flex items-center justify-between text-xs sm:text-sm font-bold">
-              <span className="flex items-center gap-1.5 text-purple-200">
-                <Shield size={15} className="text-amber-400" />
-                <span>Tiến độ nổ Nón Huyền Thoại (Bảo hiểm):</span>
+          {/* Thanh Tiến Trình Bảo Hiểm */}
+          <div className="md:col-span-8 p-4 flex flex-col justify-center space-y-2 bg-[#131720]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-medium">
+              <span className="flex items-center gap-1.5 text-[#F8FAFC]">
+                <Shield size={15} className="text-[#38BDF8] shrink-0" aria-hidden="true" />
+                <span>Tiến độ bảo hiểm Nón Huyền Thoại</span>
               </span>
-              <span className="text-amber-300 font-black tracking-wide text-xs sm:text-base">
+              <span className="tabular-nums text-[#F5A623] font-semibold text-sm">
                 {wizardPity} / {pityThreshold} thẻ
               </span>
             </div>
 
-            <div className="w-full h-3 sm:h-4 bg-slate-900/80 rounded-full border border-purple-500/30 overflow-hidden relative p-0.5">
-              <div 
-                className="h-full rounded-full bg-gradient-to-r from-purple-600 via-pink-500 to-amber-400 transition-all duration-700 relative shadow-[0_0_15px_rgba(245,158,11,0.8)]"
-                style={{ width: `${Math.min(100, Math.max(3, (wizardPity / pityThreshold) * 100))}%` }}
-              >
-                <div className="absolute inset-0 bg-white/20 animate-pulse"></div>
-              </div>
+            <div className="w-full h-3 bg-[#0B0D11] rounded-full border border-white/[0.09] overflow-hidden p-0.5">
+              <div
+                className="h-full rounded-full transition-[width] duration-500 bg-[#F5A623]"
+                style={{
+                  width: `${Math.min(100, Math.max(2, (wizardPity / pityThreshold) * 100))}%`
+                }}
+              />
             </div>
 
-            <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400">
-              <span>Lượt 1 - {pityThreshold - 1}: Rơi quà theo tỉ lệ %</span>
-              <span className="text-amber-300 font-bold flex items-center gap-1">
-                <Crown size={12} className="text-amber-400" />
-                Lượt {pityThreshold}: Chắc chắn 100% nổ Nón!
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8]">
+              <span className="tabular-nums">
+                Lượt 1 – {pityThreshold - 1}: Rơi quà theo tỉ lệ
+              </span>
+              <span className="text-[#CBD5E1] font-medium flex items-center gap-1">
+                <Crown size={12} className="text-[#F5A623] shrink-0" aria-hidden="true" />
+                <span className="tabular-nums">Lượt {pityThreshold}: 100% nổ Nón</span>
               </span>
             </div>
           </div>
+        </section>
 
-        </div>
-
-        {/* NAVIGATION TABS BÊN DƯỚI */}
-        <div className="flex items-center justify-start sm:justify-center gap-1.5 sm:gap-2 border-b border-purple-900/40 pb-2.5 sm:pb-3 overflow-x-auto no-scrollbar">
+        {/* NAVIGATION TABS — UNDERLINE TABS */}
+        <nav aria-label="Điều hướng Lật Thẻ Phù Thủy" className="border-b border-white/[0.09] flex items-center gap-5 sm:gap-7 overflow-x-auto no-scrollbar">
           {[
-            { id: 'arena', label: 'Bàn Bài Ma Thuật', icon: <Sparkles size={16} /> },
-            { id: 'rules', label: 'Thể Lệ & Tỉ Lệ', icon: <Info size={16} /> },
-            { id: 'history', label: 'Lịch Sử Của Bạn', icon: <History size={16} /> },
-            { id: 'winners', label: 'Vinh Danh Nổ Nón', icon: <Trophy size={16} /> }
+            { id: 'arena', label: 'Bàn Bài Ma Thuật', icon: <Sparkles size={15} aria-hidden="true" /> },
+            { id: 'rules', label: 'Thể Lệ & Tỉ Lệ', icon: <Info size={15} aria-hidden="true" /> },
+            { id: 'history', label: 'Lịch Sử Của Bạn', icon: <History size={15} aria-hidden="true" /> },
+            { id: 'winners', label: 'Vinh Danh Nổ Nón', icon: <Trophy size={15} aria-hidden="true" /> }
           ].map(tab => (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${
+              className={`min-h-[42px] flex items-center gap-2 py-2.5 text-xs sm:text-sm border-b-2 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab.id
-                  ? 'bg-purple-600 text-white shadow-[0_0_15px_rgba(147,51,234,0.5)] border border-purple-400/50'
-                  : 'text-purple-300 hover:text-white hover:bg-purple-950/50'
+                  ? 'border-[#0A58CA] text-[#F8FAFC] font-semibold'
+                  : 'border-transparent text-[#CBD5E1] hover:text-[#F8FAFC] font-medium'
               }`}
             >
               {tab.icon}
               <span>{tab.label}</span>
             </button>
           ))}
-        </div>
+        </nav>
 
         {/* TAB 1: BÀN BÀI MA THUẬT (THE ARENA) */}
         {activeTab === 'arena' && (
-          <div className="space-y-4 sm:space-y-8">
-            
+          <div className="space-y-6">
+
             {/* VÙNG BÀN BÀI TRUNG TÂM (MAGIC CARD TABLE: 10 THẺ SẴN SÀNG) */}
-            <div className="relative p-2.5 sm:p-8 rounded-2xl sm:rounded-3xl bg-gradient-to-b from-[#180f33] via-[#120827] to-[#0c051a] border-2 border-purple-500/40 shadow-[0_0_50px_rgba(147,51,234,0.2)] flex flex-col items-center justify-center">
-              
-              {/* Vòng tròn phép thuật hào quang ma trận */}
-              <div className="absolute w-[280px] h-[280px] sm:w-[650px] sm:h-[650px] rounded-full border border-purple-500/15 border-dashed animate-[spin_60s_linear_infinite] pointer-events-none"></div>
-              <div className="absolute w-[200px] h-[200px] sm:w-[500px] sm:h-[500px] rounded-full border border-fuchsia-500/15 animate-[spin_40s_linear_infinite_reverse] pointer-events-none"></div>
+            <div className="bg-[#131720] border border-white/[0.09] rounded-2xl p-3 sm:p-6 relative flex flex-col items-center justify-center overflow-hidden">
 
               {/* Thanh điều khiển Bàn Bài: Tiêu đề & Nút Xáo/Úp Bài */}
-              <div className="w-full flex items-center justify-between mb-2.5 sm:mb-5 z-10 px-0.5 sm:px-2">
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-amber-400 animate-ping"></span>
-                  <span className="text-[11px] sm:text-sm font-black text-purple-200 uppercase tracking-wider flex items-center gap-1 sm:gap-1.5">
-                    <Sparkles size={14} className="text-amber-400 sm:w-4 sm:h-4" /> 
-                    <span>Bàn Bài Ma Thuật (10 Lá Sẵn Sàng)</span>
-                  </span>
+              <div className="w-full flex items-center justify-between gap-2 mb-4 sm:mb-5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" />
+                  <h2 className="font-display text-sm sm:text-base font-semibold text-[#F8FAFC] truncate">
+                    Bàn Bài Ma Thuật (10 Lá Sẵn Sàng)
+                  </h2>
                 </div>
-                
+
                 <button
+                  type="button"
                   onClick={handleResetTable}
                   disabled={isFlipping}
-                  className="flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-purple-950/60 hover:bg-purple-900/80 border border-purple-500/30 text-purple-300 hover:text-white text-[11px] sm:text-xs font-bold transition-all shadow-sm active:scale-95 disabled:opacity-50"
+                  className="btn-cinema-secondary rounded-full !min-h-[36px] !py-1.5 !px-3 text-xs shrink-0 cursor-pointer"
                   title="Úp lại toàn bộ 10 thẻ bài"
                 >
-                  <RefreshCw size={12} className={isFlipping ? 'animate-spin sm:w-3.5 sm:h-3.5' : 'sm:w-3.5 sm:h-3.5'} />
+                  <RefreshCw size={13} className={isFlipping ? 'animate-spin' : ''} aria-hidden="true" />
                   <span className="hidden sm:inline">Xáo / Úp Lại Bài</span>
                   <span className="sm:hidden">Úp Lại</span>
                 </button>
               </div>
 
-              {/* BỐ CỤC 10 LÁ BÀI MA THUẬT (2 hàng x 5 cột) */}
-              <div className="grid grid-cols-5 gap-1.5 sm:gap-4 w-full max-w-5xl mb-3 sm:mb-7 z-10">
+              {/* BỐ CỤC 10 LÁ BÀI MA THUẬT (2 hàng x 5 cột — GIỮ NGUYÊN 100% LẬT 3D) */}
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-3.5 w-full max-w-5xl mb-5 sm:mb-6">
                 {tableCards.map((card, idx) => {
-                  const isCardHat = card.isHat || card.item?.is_hat || card.item?.type === 'game_hat_legendary' || (card.item?.name && card.item?.name.includes('Nón Huyền Thoại'));
+                  const isCardHat =
+                    card.isHat ||
+                    card.item?.is_hat ||
+                    card.item?.type === 'game_hat_legendary' ||
+                    (card.item?.name && card.item?.name.includes('Nón Huyền Thoại'));
                   return (
-                    <div 
+                    <div
                       key={card.id}
                       className="perspective-1000 aspect-[2/3] w-full"
                       onClick={() => {
@@ -924,92 +927,96 @@ export default function WizardCardFlip(props) {
                         }
                       }}
                     >
-                      <div 
-                        className={`w-full h-full relative rounded-xl sm:rounded-2xl transition-transform duration-700 transform-style-3d cursor-pointer select-none shadow-[0_4px_15px_rgba(0,0,0,0.7)] sm:shadow-[0_8px_25px_rgba(0,0,0,0.7)] ${
-                          card.isFlipped ? 'rotate-y-180' : 'hover:-translate-y-1 sm:hover:-translate-y-2 hover:shadow-[0_0_25px_rgba(168,85,247,0.6)]'
+                      <div
+                        className={`w-full h-full relative rounded-lg sm:rounded-xl transition-transform duration-700 transform-style-3d cursor-pointer select-none ${
+                          card.isFlipped ? 'rotate-y-180' : 'hover:-translate-y-1'
                         }`}
                       >
-                        {/* MẶT SAU: ẢNH HALLOWEEN PHÙ THỦY MA MỊ */}
-                        <div className="absolute inset-0 backface-hidden rounded-xl sm:rounded-2xl overflow-hidden border sm:border-2 border-amber-400/60 hover:border-amber-300 shadow-[inset_0_0_15px_rgba(0,0,0,0.8)] sm:shadow-[inset_0_0_20px_rgba(0,0,0,0.8)] bg-[#120826] group">
-                          <img 
-                            src={CARD_BACK_IMG} 
-                            alt="Mặt sau thẻ bài Halloween Phù Thủy"
+                        {/* MẶT SAU: ẢNH LÁ BÀI PHÙ THỦY (/wizard_card_back.jpg) */}
+                        <div className="absolute inset-0 backface-hidden rounded-lg sm:rounded-xl overflow-hidden border border-white/[0.14] hover:border-[#F5A623] bg-[#0B0D11] img-outline-dark group">
+                          <img
+                            src={CARD_BACK_IMG}
+                            alt="Mặt sau thẻ bài Phù Thủy"
                             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                             onError={(e) => { e.target.src = '/game-assets/wizard_card_back.jpg'; }}
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/45 pointer-events-none"></div>
-                          
+
                           {/* Số thứ tự thẻ */}
-                          <div className="absolute top-1 left-1 sm:top-2 sm:left-2 px-1 py-0.2 sm:px-1.5 sm:py-0.5 rounded sm:rounded-md bg-purple-950/85 border border-amber-400/50 text-[8px] sm:text-[10px] font-black text-amber-300 backdrop-blur-sm shadow-md">
+                          <div className="absolute top-1 left-1 sm:top-2 sm:left-2 px-1 sm:px-1.5 py-0.5 rounded bg-[#0B0D11]/90 border border-white/[0.14] text-[8px] sm:text-[10px] font-bold tabular-nums text-[#F8FAFC]">
                             #{idx + 1}
                           </div>
 
-                          {/* Ký hiệu ma thuật góc trên */}
-                          <div className="absolute top-1 right-1 sm:top-2 sm:right-2 text-amber-300/80 text-[8px] sm:text-xs font-serif">
-                            ✦
-                          </div>
-
                           {/* Nhãn hướng dẫn lật */}
-                          <div className="absolute bottom-1 inset-x-1 sm:bottom-2.5 sm:inset-x-2 text-center pointer-events-none">
-                            <span className="text-[7.5px] sm:text-[11px] font-black text-amber-300 tracking-wider drop-shadow-[0_2px_4px_rgba(0,0,0,1)] uppercase block bg-purple-950/85 py-0.5 rounded sm:rounded-lg border border-purple-500/30 truncate">
-                              LẬT THẺ
+                          <div className="absolute bottom-1 inset-x-1 sm:bottom-2 sm:inset-x-2 text-center pointer-events-none">
+                            <span className="text-[7.5px] sm:text-[10px] font-display font-semibold text-[#F8FAFC] tracking-wider uppercase block bg-[#0B0D11]/90 py-0.5 sm:py-1 rounded border border-white/[0.14] truncate">
+                              Lật Thẻ
                             </span>
                           </div>
                         </div>
 
                         {/* MẶT TRƯỚC: PHẦN THƯỞNG KHI ĐÃ LẬT */}
-                        <div className={`absolute inset-0 backface-hidden rotate-y-180 rounded-xl sm:rounded-2xl border sm:border-2 p-1 sm:p-3 flex flex-col items-center justify-between overflow-hidden ${
-                          isCardHat
-                            ? 'bg-gradient-to-b from-amber-950/95 via-purple-950/95 to-black border-amber-400 shadow-[0_0_30px_rgba(245,158,11,0.8)] ring-1 sm:ring-2 ring-amber-400/70'
-                            : 'bg-gradient-to-b from-[#1e113b] via-[#140b2a] to-[#0d071c] border-purple-500/50 shadow-[0_0_20px_rgba(168,85,247,0.4)]'
-                        }`}>
+                        <div
+                          className={`absolute inset-0 backface-hidden rotate-y-180 rounded-lg sm:rounded-xl border p-1 sm:p-2.5 flex flex-col items-center justify-between overflow-hidden ${
+                            isCardHat
+                              ? 'bg-[#1B202C] border-[#F5A623]'
+                              : 'bg-[#131720] border-white/[0.14]'
+                          }`}
+                        >
                           {/* Header bên trong thẻ đã lật */}
-                          <div className="w-full flex justify-between items-center text-[7.5px] sm:text-[10px] font-black text-amber-300 leading-none">
-                            <span className="flex items-center gap-0.5 sm:gap-1 truncate">
-                              {isCardHat && <Crown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-400 shrink-0" />}
+                          <div className="w-full flex justify-between items-center text-[7.5px] sm:text-[10px] font-semibold leading-none gap-1">
+                            <span className={`flex items-center gap-0.5 sm:gap-1 truncate tabular-nums ${isCardHat ? 'text-[#F5A623]' : 'text-[#CBD5E1]'}`}>
+                              {isCardHat && <Crown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#F5A623] shrink-0" aria-hidden="true" />}
                               <span>{isCardHat ? 'NÓN VÀNG' : `#${idx + 1}`}</span>
                             </span>
                             {card.isPityTrigger ? (
-                              <span className="bg-amber-400 text-purple-950 px-1 py-0.2 rounded font-black text-[7px] sm:text-[9px] shrink-0">
+                              <span className="bg-[#F5A623] text-[#0D1117] px-1 py-0.5 rounded font-bold tabular-nums text-[7px] sm:text-[9px] shrink-0">
                                 120/120
                               </span>
                             ) : (
-                              <span className="text-purple-300/80 text-[7px] sm:text-[9px] shrink-0">ĐÃ MỞ</span>
+                              <span className="text-[#10B981] text-[7px] sm:text-[9px] shrink-0 font-semibold">
+                                ĐÃ MỞ
+                              </span>
                             )}
                           </div>
 
                           {/* Hình ảnh & Tên phần thưởng */}
                           <div className="flex flex-col items-center justify-center my-auto w-full py-0.5">
-                            <div className={`w-7 h-7 sm:w-20 sm:h-20 rounded-lg sm:rounded-xl flex items-center justify-center p-0.5 sm:p-1.5 relative overflow-hidden ${
-                              isCardHat ? 'bg-amber-500/20 border border-amber-400/50' : 'bg-purple-950/60 border border-purple-500/30'
-                            }`}>
+                            <div
+                              className={`w-7 h-7 sm:w-14 sm:h-14 rounded-lg flex items-center justify-center p-1 relative overflow-hidden ${
+                                isCardHat
+                                  ? 'bg-[#0B0D11] border border-[#F5A623]/55'
+                                  : 'bg-[#0B0D11] border border-white/[0.09]'
+                              }`}
+                            >
                               {card.item?.image ? (
-                                <img 
-                                  src={card.item.image} 
+                                <img
+                                  src={card.item.image}
                                   alt={card.item.name}
-                                  className={`w-full h-full object-contain filter drop-shadow-[0_0_8px_rgba(0,0,0,0.8)] ${
-                                    isCardHat ? 'drop-shadow-[0_0_12px_rgba(245,158,11,0.9)] animate-pulse' : ''
-                                  }`}
+                                  className="w-full h-full object-contain"
                                   onError={(e) => { e.target.src = '/game-assets/hat_huyen_thoai.png'; }}
                                 />
                               ) : (
-                                <span className="text-base sm:text-3xl">✨</span>
+                                <Sparkles className="w-4 h-4 sm:w-6 sm:h-6 text-[#F5A623]" aria-hidden="true" />
                               )}
                             </div>
 
-                            <span className={`text-[7.5px] sm:text-xs font-black text-center line-clamp-1 sm:line-clamp-2 px-0.5 leading-none mt-1 ${
-                              isCardHat ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(245,158,11,0.8)]' : 'text-slate-100'
-                            }`}>
+                            <span
+                              className={`text-[7.5px] sm:text-xs font-semibold text-center line-clamp-2 px-0.5 leading-tight mt-1 ${
+                                isCardHat ? 'text-[#F5A623]' : 'text-[#F8FAFC]'
+                              }`}
+                            >
                               {card.item?.name || 'Phần thưởng'}
                             </span>
                           </div>
 
                           {/* Huy hiệu trạng thái dưới chân thẻ */}
-                          <div className={`w-full text-center py-0.5 sm:py-1 rounded text-[6.5px] sm:text-[10px] font-bold leading-none truncate ${
-                            isCardHat 
-                              ? 'bg-amber-500 text-purple-950 font-black shadow-md' 
-                              : 'bg-purple-950/70 border border-purple-500/30 text-purple-200'
-                          }`}>
+                          <div
+                            className={`w-full text-center py-0.5 sm:py-1 rounded text-[6.5px] sm:text-[10px] font-semibold leading-none truncate ${
+                              isCardHat
+                                ? 'bg-[#F5A623] text-[#0D1117]'
+                                : 'bg-[#0B0D11] border border-white/[0.09] text-[#10B981]'
+                            }`}
+                          >
                             {isCardHat ? (
                               <>
                                 <span className="sm:hidden">BẢO VẬT</span>
@@ -1023,96 +1030,134 @@ export default function WizardCardFlip(props) {
                             )}
                           </div>
                         </div>
-
                       </div>
                     </div>
                   );
                 })}
               </div>
 
-              {/* NÚT BẤM LẬT THẺ: 1 DÒNG GỌN ĐẸP & CHUẨN GAMING */}
-              <div className="flex flex-row items-center justify-center gap-2 sm:gap-5 w-full max-w-2xl px-1 sm:px-2 z-10">
-                {/* NÚT LẬT 1 THẺ */}
+              {/* NÚT BẤM LẬT THẺ: LẬT 1 THẺ & LẬT 10 THẺ */}
+              <div className="grid grid-cols-2 gap-3 w-full max-w-xl">
                 <button
+                  type="button"
                   disabled={isFlipping}
                   onClick={() => handleFlip(1)}
-                  className={`flex-1 w-auto py-2.5 sm:py-3.5 px-2 sm:px-6 rounded-xl sm:rounded-2xl font-black text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-3 transition-all duration-200 whitespace-nowrap select-none border ${
-                    isFlipping
-                      ? 'bg-slate-800/80 border-slate-700 text-slate-500 cursor-not-allowed'
-                      : 'bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 hover:from-purple-500 hover:to-indigo-500 text-white border-purple-400/40 shadow-[0_4px_20px_rgba(147,51,234,0.45)] hover:shadow-[0_6px_30px_rgba(147,51,234,0.7)] hover:-translate-y-0.5 active:translate-y-0 active:scale-95'
-                  }`}
+                  className="btn-cinema-secondary rounded-full !min-h-[48px] !py-2.5 !px-3 sm:!px-5 text-xs sm:text-sm whitespace-nowrap select-none cursor-pointer"
                   title="Lật ngẫu nhiên 1 lá bài đang úp hoặc bấm trực tiếp vào lá bài muốn mở"
                 >
-                  <Sparkles className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] text-amber-300 shrink-0" />
-                  <span className="tracking-wide">LẬT 1 THẺ</span>
-                  <span className="text-[10px] sm:text-xs text-amber-300 font-black bg-black/40 px-1.5 sm:px-2.5 py-0.5 rounded-md sm:rounded-lg border border-purple-400/30 shadow-inner shrink-0">
+                  <Sparkles className="w-4 h-4 text-[#F5A623] shrink-0" aria-hidden="true" />
+                  <span>Lật 1 Thẻ</span>
+                  <span className="tabular-nums text-[11px] sm:text-xs text-[#F5A623] font-semibold bg-[#0B0D11] px-2 py-0.5 rounded border border-white/[0.09] shrink-0">
                     -1 Thẻ
                   </span>
                 </button>
 
-                {/* NÚT LẬT 10 THẺ */}
                 <button
+                  type="button"
                   disabled={isFlipping}
                   onClick={() => handleFlip(10)}
-                  className={`flex-1 w-auto py-2.5 sm:py-3.5 px-2 sm:px-6 rounded-xl sm:rounded-2xl font-black text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-3 transition-all duration-200 whitespace-nowrap select-none border ${
-                    isFlipping
-                      ? 'bg-slate-800/80 border-slate-700 text-slate-500 cursor-not-allowed'
-                      : 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:from-amber-400 hover:to-rose-500 text-white border-amber-300/50 shadow-[0_4px_25px_rgba(245,158,11,0.5)] hover:shadow-[0_6px_35px_rgba(245,158,11,0.8)] hover:-translate-y-0.5 active:translate-y-0 active:scale-95'
-                  }`}
+                  className="btn-amber-gold rounded-full !min-h-[48px] !py-2.5 !px-3 sm:!px-5 text-xs sm:text-sm whitespace-nowrap select-none cursor-pointer"
                   title="Mở toàn bộ 10 thẻ bài trực tiếp trên bàn"
                 >
-                  <Flame className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] text-amber-200 shrink-0 animate-pulse" />
-                  <span className="tracking-wide">LẬT 10 THẺ</span>
-                  <span className="text-[10px] sm:text-xs text-amber-200 font-black bg-black/45 px-1.5 sm:px-2.5 py-0.5 rounded-md sm:rounded-lg border border-amber-400/40 shadow-inner shrink-0">
+                  <Flame className="w-4 h-4 text-[#0D1117] shrink-0" aria-hidden="true" />
+                  <span>Lật 10 Thẻ</span>
+                  <span className="tabular-nums text-[11px] sm:text-xs text-[#0D1117] font-bold bg-[#0D1117]/15 px-2 py-0.5 rounded shrink-0">
                     -10 Thẻ
                   </span>
                 </button>
               </div>
 
+              {/* TÓM TẮT KẾT QUẢ VỪA LẬT TRÊN BÀN */}
+              {tableCards.some(c => c.isFlipped && c.item) && (
+                <div className="w-full max-w-5xl mt-5 pt-4 border-t border-white/[0.09]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <span className="text-xs font-semibold text-[#F8FAFC] flex items-center gap-1.5">
+                      <Check size={14} className="text-[#10B981]" aria-hidden="true" />
+                      <span className="tabular-nums">
+                        Kết quả đã mở trên bàn ({tableCards.filter(c => c.isFlipped).length}/10 lá)
+                      </span>
+                    </span>
+                    <span className="text-xs text-[#94A3B8]">
+                      Quà đã được gửi thẳng vào hòm đồ game
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {tableCards
+                      .filter(c => c.isFlipped && c.item)
+                      .map((c) => {
+                        const isHatCard = c.isHat || c.item?.is_hat || c.item?.type === 'game_hat_legendary';
+                        return (
+                          <div
+                            key={`flipped-summary-${c.id}`}
+                            className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
+                              isHatCard
+                                ? 'bg-[#1B202C] border-[#F5A623] text-[#F5A623] font-semibold'
+                                : 'bg-[#0B0D11] border-white/[0.09] text-[#F8FAFC]'
+                            }`}
+                          >
+                            <span className="tabular-nums text-[11px] text-[#94A3B8]">#{c.id + 1}</span>
+                            {c.item?.image && (
+                              <img src={c.item.image} alt={c.item.name} className="w-4 h-4 object-contain" />
+                            )}
+                            <span className="truncate max-w-[160px]">{c.item?.name}</span>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* DANH SÁCH CÁC PHẦN THƯỞNG NỔI BẬT TRONG SỰ KIỆN */}
-            <div className="space-y-3 sm:space-y-4">
-              <h3 className="text-base sm:text-xl font-bold text-white flex items-center gap-2">
-                <Crown size={18} className="text-amber-400 sm:w-5 sm:h-5" />
-                Kho Phần Thưởng Ma Thuật Có Thể Lật Trúng
-              </h3>
+            {/* PANEL TỈ LỆ RƠI & KHO PHẦN THƯỞNG GỌN */}
+            <div className="bg-[#131720] border border-white/[0.09] rounded-2xl overflow-hidden divide-y divide-white/[0.09]">
+              <div className="px-4 py-3 bg-[#0B0D11]/60 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-sm sm:text-base font-semibold text-[#F8FAFC] flex items-center gap-2">
+                  <Crown size={16} className="text-[#F5A623]" aria-hidden="true" />
+                  <span>Kho Phần Thưởng &amp; Tỉ Lệ Rơi</span>
+                </h3>
+                <span className="tabular-nums text-xs text-[#CBD5E1]">
+                  {wizardItems.length} vật phẩm
+                </span>
+              </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:gap-px bg-white/[0.09]">
                 {wizardItems.map((item, idx) => {
-                  const isHat = item.is_special || item.type === 'game_hat_legendary' || (item.name && item.name.includes('Nón Huyền Thoại'));
+                  const isHat =
+                    item.is_special ||
+                    item.type === 'game_hat_legendary' ||
+                    (item.name && item.name.includes('Nón Huyền Thoại'));
                   return (
-                    <div 
+                    <div
                       key={item.id || idx}
-                      className={`p-2 sm:p-3 rounded-xl sm:rounded-2xl flex flex-col items-center text-center justify-between border transition-all duration-300 hover:-translate-y-1 ${
-                        isHat 
-                          ? 'bg-gradient-to-b from-amber-950/60 to-purple-950/80 border-amber-400/70 shadow-[0_0_20px_rgba(245,158,11,0.3)] ring-1 ring-amber-400/40' 
-                          : 'bg-[#130b29]/80 border-purple-500/20 hover:border-purple-500/40'
+                      className={`p-3.5 flex items-center gap-3 hover:bg-[#1B202C] transition-colors duration-150 ${
+                        isHat ? 'bg-[#1B202C]' : 'bg-[#131720]'
                       }`}
                     >
-                      <div className="w-11 h-11 sm:w-20 sm:h-20 rounded-lg sm:rounded-xl bg-purple-950/40 flex items-center justify-center p-1 sm:p-2 mb-1 sm:mb-2 relative">
+                      <div className={`w-11 h-11 rounded-lg bg-[#0B0D11] border flex items-center justify-center p-1 shrink-0 ${isHat ? 'border-[#F5A623]/60' : 'border-white/[0.09]'}`}>
                         {item.image ? (
-                          <img 
-                            src={item.image} 
-                            alt={item.name} 
-                            className={`w-full h-full object-contain ${isHat ? 'filter drop-shadow-[0_0_8px_rgba(245,158,11,0.8)]' : ''}`}
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="w-full h-full object-contain"
                             onError={(e) => { e.target.src = '/game-assets/mystery_box_closed.png'; }}
                           />
                         ) : (
-                          <span className="text-lg sm:text-2xl">💨</span>
-                        )}
-                        {isHat && (
-                          <span className="absolute -top-1 -right-1 bg-amber-400 text-purple-950 text-[8px] sm:text-[9px] font-black px-1 sm:px-1.5 py-0.2 sm:py-0.5 rounded-full">
-                            TOP 1
-                          </span>
+                          <Gift size={18} className="text-[#94A3B8]" aria-hidden="true" />
                         )}
                       </div>
 
-                      <div className="space-y-0.5 w-full">
-                        <span className={`text-[10px] sm:text-xs font-bold block truncate ${isHat ? 'text-amber-300' : 'text-slate-200'}`}>
-                          {item.name}
-                        </span>
-                        <span className="text-[8.5px] sm:text-[10px] text-purple-300/80 font-medium block truncate">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`text-xs font-semibold truncate ${isHat ? 'text-[#F5A623]' : 'text-[#F8FAFC]'}`}>
+                            {item.name}
+                          </span>
+                          {isHat && (
+                            <span className="bg-[#F5A623] text-[#0D1117] text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0">
+                              TOP 1
+                            </span>
+                          )}
+                        </div>
+                        <span className="tabular-nums text-xs text-[#CBD5E1] block mt-0.5">
                           Tỉ lệ: {item.rate || '10%'}
                         </span>
                       </div>
@@ -1121,81 +1166,98 @@ export default function WizardCardFlip(props) {
                 })}
               </div>
             </div>
-
           </div>
         )}
 
         {/* TAB 2: THỂ LỆ & TỈ LỆ (%) */}
         {activeTab === 'rules' && (
-          <div className="bg-[#130b29]/90 border border-purple-500/30 p-6 rounded-3xl space-y-6">
-            <h3 className="text-xl font-bold text-amber-300 flex items-center gap-2">
-              <Info size={22} /> Thể Lệ Sự Kiện & Cơ Chế Bảo Hiểm 120 Thẻ
-            </h3>
+          <div className="bg-[#131720] border border-white/[0.09] rounded-2xl overflow-hidden divide-y divide-white/[0.09]">
+            <div className="px-4 py-3.5 bg-[#0B0D11]/60 flex items-center gap-2">
+              <Info size={18} className="text-[#F5A623]" aria-hidden="true" />
+              <h3 className="font-display text-base sm:text-lg font-semibold text-[#F8FAFC]">
+                Thể Lệ Sự Kiện &amp; Cơ Chế Bảo Hiểm 120 Thẻ
+              </h3>
+            </div>
 
-            <div className="space-y-4 text-sm text-slate-300 leading-relaxed">
-              <div className="p-4 rounded-2xl bg-purple-950/40 border border-purple-500/20 space-y-2">
-                <h4 className="font-bold text-white text-base flex items-center gap-2">
-                  <Crown size={18} className="text-amber-400" /> 1. Cơ Chế Bảo Hiểm 120 Thẻ (100% Chắc Chắn Ra Nón)
+            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/[0.09] text-sm text-[#CBD5E1] leading-relaxed">
+              <div className="p-4 sm:p-5 space-y-2">
+                <h4 className="font-display font-semibold text-[#F8FAFC] text-sm flex items-center gap-2">
+                  <Crown size={16} className="text-[#F5A623] shrink-0" aria-hidden="true" />
+                  <span>1. Bảo Hiểm 120 Thẻ</span>
                 </h4>
                 <p>
-                  Mỗi lần lật thẻ không trúng <strong className="text-amber-300">Nón Huyền Thoại</strong>, bộ đếm bảo hiểm cá nhân của bạn sẽ tăng thêm 1 điểm (<strong className="text-purple-300">X / 120</strong>).
+                  Mỗi lần lật không trúng <strong className="text-[#F8FAFC]">Nón Huyền Thoại</strong>, bộ đếm bảo hiểm tăng 1 điểm (<span className="tabular-nums text-[#F8FAFC]">X / 120</span>).
                 </p>
                 <p>
-                  Khi đạt mốc <strong className="text-amber-300 font-extrabold">120/120 Thẻ</strong>, hệ thống tự động bỏ qua tính toán ngẫu nhiên và <strong className="text-amber-300 font-extrabold underline">CHẮC CHẮN 100% LẬT RA BẢO VẬT NÓN HUYỀN THOẠI</strong>!
-                </p>
-                <p>
-                  Sau khi nổ Nón Huyền Thoại (dù nổ tự nhiên ở lượt bất kỳ hay nổ qua bảo hiểm), bộ đếm bảo hiểm sẽ tự động reset về <strong className="text-white">0</strong> để bắt đầu chu kỳ bảo hiểm mới.
+                  Đạt mốc <strong className="tabular-nums text-[#F5A623]">120/120 Thẻ</strong> sẽ chắc chắn 100% nổ Nón Huyền Thoại và reset bộ đếm về <strong className="text-[#F8FAFC]">0</strong>.
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-purple-950/40 border border-purple-500/20 space-y-2">
-                <h4 className="font-bold text-white text-base flex items-center gap-2">
-                  <Flame size={18} className="text-rose-400" /> 2. Cơ Chế Lật 10 Thẻ Liên Hoàn
+              <div className="p-4 sm:p-5 space-y-2">
+                <h4 className="font-display font-semibold text-[#F8FAFC] text-sm flex items-center gap-2">
+                  <Flame size={16} className="text-[#F5A623] shrink-0" aria-hidden="true" />
+                  <span>2. Lật 10 Thẻ Liên Hoàn</span>
                 </h4>
                 <p>
-                  Khi bấm "Lật 10 Thẻ", hệ thống máy chủ sẽ chạy tuần tự từng thẻ từ 1 đến 10. Nếu mốc 120/120 rơi vào bất kỳ thẻ nào trong 10 thẻ đó, thẻ đó sẽ nổ ngay Nón Huyền Thoại, reset bảo hiểm về 0, và các thẻ tiếp theo sẽ tiếp tục tích lũy từ 1.
+                  Khi chọn <strong className="text-[#F8FAFC]">Lật 10 Thẻ</strong>, máy chủ xử lý tuần tự từ thẻ 1 đến 10. Nếu chạm mốc 120 ở bất kỳ thẻ nào, thẻ đó nổ ngay Nón Huyền Thoại và các thẻ sau tiếp tục tích lũy từ 1.
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-purple-950/40 border border-purple-500/20 space-y-2">
-                <h4 className="font-bold text-white text-base flex items-center gap-2">
-                  <Gift size={18} className="text-blue-400" /> 3. Đồng Bộ Túi Đồ Discord Bot
+              <div className="p-4 sm:p-5 space-y-2">
+                <h4 className="font-display font-semibold text-[#F8FAFC] text-sm flex items-center gap-2">
+                  <Gift size={16} className="text-[#10B981] shrink-0" aria-hidden="true" />
+                  <span>3. Đồng Bộ Túi Đồ Game</span>
                 </h4>
                 <p>
-                  Toàn bộ vật phẩm, lượt đánh, rương và Nón Huyền Thoại trúng từ sự kiện sẽ được tự động cộng thẳng vào túi đồ của người chơi trong hệ thống Game Mộng Thiên Huyễn và Discord Bot ngay lập tức.
+                  Toàn bộ vật phẩm, lượt đánh, rương và Nón Huyền Thoại trúng từ sự kiện được chuyển tự động vào túi đồ nhân vật trong Game và hệ thống đồng bộ ngay lập tức.
                 </p>
               </div>
             </div>
 
             {/* BẢNG TỈ LỆ RƠI CHI TIẾT */}
-            <div className="space-y-3">
-              <h4 className="font-bold text-white text-base">Bảng Tỉ Lệ Rơi Chi Tiết Của Các Phần Thưởng:</h4>
+            <div>
+              <div className="px-4 py-3 bg-[#0B0D11]/60 border-b border-white/[0.09]">
+                <h4 className="font-display font-semibold text-[#F8FAFC] text-sm">
+                  Bảng Tỉ Lệ Rơi Chi Tiết
+                </h4>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm border-collapse">
                   <thead>
-                    <tr className="bg-purple-950/80 border-b border-purple-500/30 text-purple-300">
-                      <th className="p-3">Phần Thưởng</th>
-                      <th className="p-3">Loại Quà</th>
-                      <th className="p-3">Tỉ Lệ Rơi (%)</th>
-                      <th className="p-3">Bảo Hiểm</th>
+                    <tr className="bg-[#1B202C] border-b border-white/[0.09] text-[#CBD5E1] text-xs font-semibold">
+                      <th className="p-3.5">Phần Thưởng</th>
+                      <th className="p-3.5">Loại Quà</th>
+                      <th className="p-3.5">Tỉ Lệ Rơi (%)</th>
+                      <th className="p-3.5">Bảo Hiểm</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-purple-900/30">
+                  <tbody className="divide-y divide-white/[0.09]">
                     {wizardItems.map((it, idx) => {
-                      const isHat = it.is_special || it.type === 'game_hat_legendary' || (it.name && it.name.includes('Nón Huyền Thoại'));
+                      const isHat =
+                        it.is_special ||
+                        it.type === 'game_hat_legendary' ||
+                        (it.name && it.name.includes('Nón Huyền Thoại'));
                       return (
-                        <tr key={it.id || idx} className={isHat ? 'bg-amber-950/30 font-bold' : ''}>
-                          <td className="p-3 flex items-center gap-2">
-                            {it.image ? <img src={it.image} alt={it.name} className="w-6 h-6 object-contain" /> : <span>💨</span>}
-                            <span className={isHat ? 'text-amber-300' : 'text-slate-200'}>{it.name}</span>
-                          </td>
-                          <td className="p-3 text-slate-400">{it.type || 'Vật phẩm'}</td>
-                          <td className="p-3 text-purple-300 font-bold">{it.rate || '10%'}</td>
-                          <td className="p-3">
-                            {isHat ? (
-                              <span className="text-amber-400 font-bold">100% tại lượt 120</span>
+                        <tr key={it.id || idx} className="hover:bg-[#1B202C] transition-colors duration-150">
+                          <td className="p-3.5 flex items-center gap-2.5">
+                            {it.image ? (
+                              <img src={it.image} alt={it.name} className="w-6 h-6 object-contain shrink-0" />
                             ) : (
-                              <span className="text-slate-500">-</span>
+                              <Gift size={16} className="text-[#94A3B8] shrink-0" aria-hidden="true" />
+                            )}
+                            <span className={isHat ? 'text-[#F5A623] font-semibold' : 'text-[#F8FAFC]'}>{it.name}</span>
+                          </td>
+                          <td className="p-3.5 text-[#CBD5E1]">{it.category || it.type || 'Vật phẩm'}</td>
+                          <td className="p-3.5 tabular-nums text-[#F8FAFC] font-semibold">
+                            {it.rate || '10%'}
+                          </td>
+                          <td className="p-3.5">
+                            {isHat ? (
+                              <span className="tabular-nums text-[#F5A623] font-semibold">
+                                100% tại lượt {pityThreshold}
+                              </span>
+                            ) : (
+                              <span className="text-[#94A3B8]">—</span>
                             )}
                           </td>
                         </tr>
@@ -1210,120 +1272,104 @@ export default function WizardCardFlip(props) {
 
         {/* TAB 3: LỊCH SỬ CỦA BẠN */}
         {activeTab === 'history' && (
-          <div className="bg-[#130b29]/95 border border-purple-500/40 p-5 sm:p-7 rounded-3xl space-y-5 shadow-[0_0_30px_rgba(147,51,234,0.15)]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-purple-500/20 pb-4">
-              <h3 className="text-xl font-black text-purple-200 flex items-center gap-2.5">
-                <History size={24} className="text-purple-400" /> 
+          <div className="bg-[#131720] border border-white/[0.09] rounded-2xl overflow-hidden divide-y divide-white/[0.09]">
+            <div className="px-4 py-3.5 bg-[#0B0D11]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="font-display text-base sm:text-lg font-semibold text-[#F8FAFC] flex items-center gap-2">
+                <History size={18} className="text-[#38BDF8]" aria-hidden="true" />
                 <span>Lịch Sử Lật Thẻ Cá Nhân</span>
               </h3>
-              <span className="text-xs text-purple-300 bg-purple-950/70 border border-purple-500/30 px-3 py-1.5 rounded-full font-bold self-start sm:self-auto">
-                {personalHistory.length} Lượt lật gần nhất
+              <span className="tabular-nums text-xs text-[#CBD5E1] bg-[#131720] border border-white/[0.09] px-2.5 py-1 rounded-lg self-start sm:self-auto">
+                {personalHistory.length} lượt gần nhất
               </span>
             </div>
 
             {personalHistory.length === 0 ? (
-              <div className="text-center py-16 px-4 space-y-3">
-                <div className="w-16 h-16 rounded-3xl bg-purple-900/30 border border-purple-500/30 flex items-center justify-center mx-auto text-3xl shadow-inner">
-                  🃏
+              <div className="text-center py-14 px-4 space-y-3">
+                <div className="w-12 h-12 rounded-xl bg-[#0B0D11] border border-white/[0.09] flex items-center justify-center mx-auto text-[#F5A623]">
+                  <Sparkles size={22} aria-hidden="true" />
                 </div>
-                <h4 className="text-lg font-bold text-slate-200">Chưa có lịch sử lật thẻ</h4>
-                <p className="text-slate-400 text-sm max-w-md mx-auto">
-                  Bạn chưa có lượt lật thẻ nào trong sự kiện. Hãy bấm chọn thẻ trên bàn hoặc bấm "Lật Thẻ Ngẫu Nhiên" để bắt đầu thử vận may nhận Nón Huyền Thoại!
+                <h4 className="font-display text-base font-semibold text-[#F8FAFC]">Chưa có lịch sử lật thẻ</h4>
+                <p className="text-[#CBD5E1] text-sm max-w-md mx-auto">
+                  Bạn chưa có lượt lật thẻ nào trong sự kiện. Hãy chọn lá bài trên Bàn Bài Ma Thuật để bắt đầu săn Nón Huyền Thoại.
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-purple-900/40 bg-black/20">
+              <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm border-collapse">
                   <thead>
-                    <tr className="bg-purple-950/90 border-b border-purple-500/30 text-purple-300 font-black uppercase text-[11px] sm:text-xs tracking-wider">
+                    <tr className="bg-[#1B202C] border-b border-white/[0.09] text-[#CBD5E1] text-xs font-semibold">
                       <th className="p-3.5 whitespace-nowrap">
-                        <span className="flex items-center gap-1.5"><Clock size={13} className="text-purple-400" /> Thời Gian</span>
+                        <span className="flex items-center gap-1.5"><Clock size={13} aria-hidden="true" /> Thời Gian</span>
                       </th>
                       <th className="p-3.5 min-w-[260px]">
-                        <span className="flex items-center gap-1.5"><Gift size={13} className="text-amber-400" /> Phần Thưởng Nhận Được</span>
+                        <span className="flex items-center gap-1.5"><Gift size={13} aria-hidden="true" /> Phần Thưởng Nhận Được</span>
                       </th>
                       <th className="p-3.5 whitespace-nowrap">
-                        <span className="flex items-center gap-1.5"><Zap size={13} className="text-rose-400" /> Chi Phí</span>
+                        <span className="flex items-center gap-1.5"><Zap size={13} aria-hidden="true" /> Chi Phí</span>
                       </th>
                       <th className="p-3.5 whitespace-nowrap text-right">
-                        <span className="inline-flex items-center gap-1.5"><Shield size={13} className="text-emerald-400" /> Trạng Thái</span>
+                        <span className="inline-flex items-center gap-1.5"><Shield size={13} aria-hidden="true" /> Trạng Thái</span>
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-purple-900/30">
+                  <tbody className="divide-y divide-white/[0.09]">
                     {personalHistory.map((t, idx) => {
                       const info = getRewardInfo(t.action, t, wizardItems);
                       return (
-                        <tr 
-                          key={t.id || idx} 
-                          className={`transition-colors duration-150 hover:bg-purple-900/20 ${
-                            info.isHat ? 'bg-amber-950/30' : (idx % 2 === 0 ? 'bg-purple-950/15' : 'bg-transparent')
-                          }`}
+                        <tr
+                          key={t.id || idx}
+                          className="transition-colors duration-150 hover:bg-[#1B202C]"
                         >
-                          {/* Thời gian */}
-                          <td className="p-3.5 text-slate-400 whitespace-nowrap font-medium text-xs">
+                          <td className="p-3.5 text-[#CBD5E1] whitespace-nowrap tabular-nums text-xs">
                             {t.date}
                           </td>
 
-                          {/* Phần thưởng với ảnh trực quan */}
                           <td className="p-3.5">
                             <div className="flex items-center gap-3">
-                              {/* Khung ảnh vật phẩm */}
-                              <div className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-2xl p-1.5 shrink-0 flex items-center justify-center transition-all duration-200 ${
-                                info.isHat 
-                                  ? 'bg-gradient-to-br from-amber-500/30 to-purple-900/60 border-2 border-amber-400 shadow-[0_0_18px_rgba(245,158,11,0.55)] animate-pulse'
-                                  : 'bg-gradient-to-b from-purple-900/40 to-slate-900/60 border border-purple-500/40 shadow-inner'
-                              }`}>
-                                <img 
-                                  src={info.image} 
-                                  alt={info.name} 
-                                  className="w-full h-full object-contain drop-shadow"
+                              <div
+                                className={`relative w-10 h-10 rounded-lg p-1 shrink-0 flex items-center justify-center bg-[#0B0D11] border ${
+                                  info.isHat ? 'border-[#F5A623]' : 'border-white/[0.09]'
+                                }`}
+                              >
+                                <img
+                                  src={info.image}
+                                  alt={info.name}
+                                  className="w-full h-full object-contain"
                                   onError={(e) => { e.currentTarget.src = '/game-assets/wizard_card_back.png'; }}
                                 />
-                                {info.isHat && (
-                                  <span className="absolute -top-1.5 -right-1.5 bg-gradient-to-r from-amber-400 to-yellow-300 text-purple-950 text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center shadow-md">
-                                    👑
-                                  </span>
-                                )}
                               </div>
 
-                              {/* Tên vật phẩm & thông số chi tiết */}
                               <div className="space-y-0.5 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className={`font-black text-sm sm:text-base ${
-                                    info.isHat 
-                                      ? 'text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.6)]' 
-                                      : 'text-slate-100'
-                                  }`}>
+                                  <span className={`font-semibold text-sm ${info.isHat ? 'text-[#F5A623]' : 'text-[#F8FAFC]'}`}>
                                     {info.name}
                                   </span>
-                                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-black uppercase tracking-wider border ${
-                                    info.isHat 
-                                      ? 'bg-amber-400/25 text-amber-300 border-amber-400/50 shadow-sm' 
-                                      : 'bg-purple-900/50 text-purple-300 border-purple-500/40'
-                                  }`}>
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded font-semibold border ${
+                                      info.isHat
+                                        ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35'
+                                        : 'bg-[#0B0D11] text-[#CBD5E1] border-white/[0.09]'
+                                    }`}
+                                  >
                                     {info.badge}
                                   </span>
                                 </div>
-                                <p className="text-[11px] sm:text-xs text-slate-400 font-medium">
+                                <p className="text-xs text-[#94A3B8]">
                                   {info.subText}
                                 </p>
                               </div>
                             </div>
                           </td>
 
-                          {/* Chi phí */}
                           <td className="p-3.5 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-950/60 text-rose-300 border border-rose-500/40 font-black text-xs sm:text-sm">
-                              <span>🎫</span>
-                              <span>{t.amount} Thẻ</span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0B0D11] text-[#CBD5E1] border border-white/[0.09] tabular-nums font-semibold text-xs">
+                              {t.amount} Thẻ
                             </span>
                           </td>
 
-                          {/* Trạng thái */}
                           <td className="p-3.5 whitespace-nowrap text-right">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 text-xs font-black shadow-sm">
-                              <Check size={12} className="stroke-[3]" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#10B981]/15 text-[#10B981] border border-[#10B981]/30 text-xs font-semibold">
+                              <Check size={12} className="stroke-[3]" aria-hidden="true" />
                               <span>{t.status || 'Thành công'}</span>
                             </span>
                           </td>
@@ -1339,104 +1385,92 @@ export default function WizardCardFlip(props) {
 
         {/* TAB 4: BẢNG VINH DANH NỔ NÓN */}
         {activeTab === 'winners' && (
-          <div className="bg-[#130b29]/95 border border-purple-500/40 p-5 sm:p-7 rounded-3xl space-y-6 shadow-[0_0_30px_rgba(245,158,11,0.15)]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-purple-500/20 pb-4">
-              <div className="space-y-1">
-                <h3 className="text-xl sm:text-2xl font-black text-amber-300 flex items-center gap-2.5">
-                  <Trophy size={26} className="text-amber-400 drop-shadow-[0_0_10px_rgba(251,191,36,0.7)]" /> 
+          <div className="bg-[#131720] border border-white/[0.09] rounded-2xl overflow-hidden divide-y divide-white/[0.09]">
+            <div className="px-4 py-4 bg-[#0B0D11]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h3 className="font-display text-base sm:text-lg font-semibold text-[#F8FAFC] flex items-center gap-2">
+                  <Trophy size={18} className="text-[#F5A623]" aria-hidden="true" />
                   <span>Bảng Vinh Danh Người Trúng Nón Huyền Thoại</span>
                 </h3>
-                <p className="text-xs text-slate-400">
-                  Ghi danh những đại pháp sư may mắn nhất server đã lật trúng Bảo Vật Nón Huyền Thoại
+                <p className="text-xs text-[#CBD5E1]">
+                  Ghi danh những người chơi may mắn đã lật trúng Bảo Vật Nón Huyền Thoại
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 text-xs text-purple-300 bg-purple-950/80 px-3.5 py-1.5 rounded-full border border-purple-500/40 font-bold self-start sm:self-auto shadow-sm">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                <span>Cập nhật Realtime</span>
+              <span className="inline-flex items-center gap-2 text-xs text-[#10B981] bg-[#10B981]/15 px-2.5 py-1 rounded-lg border border-[#10B981]/30 font-medium self-start sm:self-auto">
+                <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+                <span>Cập nhật trực tiếp</span>
               </span>
             </div>
 
             {specialWinners.length === 0 ? (
-              <div className="text-center py-16 px-4 space-y-5 rounded-2xl bg-amber-950/20 border border-amber-500/20">
-                <div className="relative w-24 h-24 sm:w-28 sm:h-28 mx-auto flex items-center justify-center">
-                  <div className="absolute inset-0 bg-amber-400/15 rounded-full blur-xl animate-pulse"></div>
-                  <img 
-                    src={LEGENDARY_HAT_IMG} 
-                    alt="Nón Huyền Thoại" 
-                    className="w-full h-full object-contain drop-shadow-[0_0_15px_rgba(255,215,0,0.6)]"
+              <div className="text-center py-14 px-4 space-y-4">
+                <div className="w-24 h-24 mx-auto rounded-xl bg-[#0B0D11] border border-white/[0.1] p-3 flex items-center justify-center">
+                  <img
+                    src={LEGENDARY_HAT_IMG}
+                    alt="Nón Huyền Thoại"
+                    className="w-full h-full object-contain"
                   />
                 </div>
-                <div className="space-y-2 max-w-lg mx-auto">
-                  <h4 className="text-lg sm:text-xl font-black text-amber-200">
-                    Chưa có ai nổ Nón Huyền Thoại!
+                <div className="space-y-1.5 max-w-lg mx-auto">
+                  <h4 className="font-display text-lg font-semibold text-[#F8FAFC]">
+                    Chưa có ai nổ Nón Huyền Thoại
                   </h4>
-                  <p className="text-slate-300 text-xs sm:text-sm">
-                    Hãy tham gia lật thẻ bài phù thủy ngay hôm nay. Tiến độ bảo hiểm <strong className="text-amber-300 font-extrabold">120/120 Thẻ</strong> chắc chắn <strong className="text-amber-300 font-black underline">100% nổ Nón Huyền Thoại</strong> và khắc tên bạn vĩnh viễn trên Bảng Vinh Danh này!
+                  <p className="text-[#CBD5E1] text-xs sm:text-sm leading-relaxed">
+                    Tham gia lật thẻ bài phù thủy ngay hôm nay. Tiến độ bảo hiểm{' '}
+                    <strong className="tabular-nums text-[#F5A623]">120/120 thẻ</strong>{' '}
+                    chắc chắn 100% nổ Nón Huyền Thoại và lưu danh trên bảng vàng này.
                   </p>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="divide-y divide-white/[0.09]">
                 {specialWinners.map((win, idx) => (
-                  <div 
-                    key={win.id || idx} 
-                    className="relative rounded-3xl bg-gradient-to-r from-[#1c0c38]/95 via-[#230f45]/90 to-amber-950/50 border-2 border-amber-500/50 hover:border-amber-400 p-4 sm:p-5 shadow-[0_0_25px_rgba(245,158,11,0.2)] transition-all duration-300 hover:shadow-[0_0_35px_rgba(245,158,11,0.35)] overflow-hidden group flex flex-col sm:flex-row items-center justify-between gap-4"
+                  <div
+                    key={win.id || idx}
+                    className="p-4 sm:p-5 hover:bg-[#1B202C] transition-colors duration-150 flex flex-col sm:flex-row items-center justify-between gap-4"
                   >
-                    {/* Hào quang nền */}
-                    <div className="absolute -top-12 -right-12 w-36 h-36 bg-amber-500/15 rounded-full blur-3xl pointer-events-none group-hover:bg-amber-400/25 transition-colors"></div>
-
-                    {/* Bên trái: Thông tin người chơi & avatar có vương miện */}
-                    <div className="flex items-center gap-3.5 z-10 w-full sm:w-auto">
-                      <div className="relative shrink-0">
-                        <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 p-[2px] shadow-lg shadow-amber-500/30">
-                          <div className="w-full h-full rounded-2xl bg-[#140b28] flex items-center justify-center overflow-hidden">
-                            {win.avatar_url ? (
-                              <img src={win.avatar_url} alt={win.user} className="w-full h-full object-cover" />
-                            ) : (
-                              <span className="text-2xl font-black text-amber-300">
-                                {win.user ? win.user.charAt(0).toUpperCase() : '🧙'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <span className="absolute -top-2 -right-1.5 bg-gradient-to-r from-amber-400 to-yellow-300 text-purple-950 text-[10px] font-black p-1 rounded-full shadow-[0_0_8px_rgba(251,191,36,0.8)]">
-                          <Crown size={12} className="fill-purple-950" />
-                        </span>
+                    <div className="flex items-center gap-3.5 w-full sm:w-auto min-w-0">
+                      <div className="w-11 h-11 rounded-full bg-[#0B0D11] border border-[#F5A623] flex items-center justify-center overflow-hidden shrink-0">
+                        {win.avatar_url ? (
+                          <img src={win.avatar_url} alt={win.user} className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="font-display text-base font-bold text-[#F5A623]">
+                            {win.user ? win.user.charAt(0).toUpperCase() : 'W'}
+                          </span>
+                        )}
                       </div>
 
-                      <div className="space-y-1 min-w-0">
+                      <div className="space-y-0.5 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-base sm:text-lg font-black text-amber-200 tracking-wide drop-shadow-[0_0_8px_rgba(251,191,36,0.4)] truncate">
+                          <span className="font-display text-sm sm:text-base font-semibold text-[#F8FAFC] truncate">
                             {win.user || 'Đại Pháp Sư'}
                           </span>
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 uppercase tracking-wider">
-                            May Mắn Tối Thượng
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/35">
+                            Nổ Bảo Vật
                           </span>
                         </div>
-                        <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                          <Clock size={12} className="text-purple-400" />
+                        <div className="flex items-center gap-1.5 text-xs text-[#94A3B8] tabular-nums">
+                          <Clock size={12} aria-hidden="true" />
                           <span>{win.date || 'Vừa xong'}</span>
                         </div>
                       </div>
                     </div>
 
-                    {/* Bên phải: Hộp trưng bày Nón Huyền Thoại cực kỳ hoành tráng */}
-                    <div className="flex items-center gap-3.5 bg-amber-950/40 border border-amber-400/40 rounded-2xl p-2.5 px-3.5 shadow-[0_0_15px_rgba(245,158,11,0.25)] group-hover:scale-105 transition-transform z-10 w-full sm:w-auto justify-end">
-                      <div className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0 flex items-center justify-center">
-                        <div className="absolute inset-0 bg-amber-400/20 rounded-full blur-md animate-pulse"></div>
-                        <img 
-                          src={LEGENDARY_HAT_IMG} 
-                          alt="Nón Huyền Thoại" 
-                          className="w-full h-full object-contain drop-shadow-[0_0_12px_rgba(255,215,0,0.85)] animate-pulse"
+                    <div className="flex items-center gap-3 bg-[#0B0D11] border border-white/[0.09] rounded-lg p-2.5 px-3.5 w-full sm:w-auto justify-between sm:justify-end shrink-0">
+                      <div className="w-10 h-10 shrink-0 flex items-center justify-center bg-[#131720] rounded-md p-1 border border-white/[0.09]">
+                        <img
+                          src={LEGENDARY_HAT_IMG}
+                          alt="Nón Huyền Thoại"
+                          className="w-full h-full object-contain"
                         />
                       </div>
                       <div className="text-right">
-                        <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 text-purple-950 text-xs font-black shadow-md uppercase tracking-wider">
-                          <Sparkles size={11} className="fill-purple-950" />
-                          <span>NÓN HUYỀN THOẠI</span>
+                        <div className="inline-flex items-center gap-1 text-xs font-display font-semibold text-[#F5A623]">
+                          <Crown size={12} aria-hidden="true" />
+                          <span>Nón Huyền Thoại</span>
                         </div>
-                        <p className="text-[11px] text-amber-300/90 font-black mt-1">
-                          +450 Phép • +250 Kháng
+                        <p className="text-[11px] tabular-nums text-[#CBD5E1] mt-0.5">
+                          +450 Phép / +250 Kháng
                         </p>
                       </div>
                     </div>
@@ -1448,8 +1482,6 @@ export default function WizardCardFlip(props) {
         )}
 
       </div>
-
-
     </div>
   );
 }

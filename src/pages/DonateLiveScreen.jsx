@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  QrCode, CheckCircle2, AlertCircle, Copy, Crown,
-  ShieldCheck, Clock, Link as LinkIcon, RefreshCw, X, Heart, Sparkles, Volume2, Square, Lock, Unlock, MessageCircle, Check, ChevronDown
+  QrCode, CheckCircle2, AlertCircle, Copy,
+  ShieldCheck, Clock, Link as LinkIcon, RefreshCw, X, Sparkles, Volume2, Square, Lock, Unlock, Check, ChevronDown, Award
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import {
@@ -23,7 +23,7 @@ const VOICE_CATEGORIES = [
   { id: 'intl', label: 'Quốc Tế (23)' }
 ];
 const DONATE_VOICES = [
-  // 1. Việt Chuẩn (8)
+  // 1. Việt Chuẩn (10)
   { id: 'tt_nu_vn', label: 'Chị Review Phim', badge: 'Mặc định', category: 'vn', desc: 'Nữ Web TikTok (Mặc định)', previewUrl: '/tts-previews/tt_nu_vn.mp3' },
   { id: 'hoaimy', label: 'Hoài Mỹ x1.2', badge: 'Nữ x1.2', category: 'vn', desc: 'Nữ miền Nam x1.2 dịu dàng', previewUrl: '/tts-previews/hoaimy.mp3' },
   { id: 'namminh', label: 'Nam Minh', badge: 'Nam', category: 'vn', desc: 'Nam trầm ấm rõ chữ', previewUrl: '/tts-previews/namminh.mp3' },
@@ -42,7 +42,7 @@ const DONATE_VOICES = [
   { id: 'gpt_onyx', label: 'ChatGPT Onyx', badge: 'OpenAI', category: 'gpt', desc: 'Nam siêu trầm sang trọng', previewUrl: '/tts-previews/gpt_onyx.mp3' },
   { id: 'gpt_fable', label: 'ChatGPT Fable', badge: 'OpenAI', category: 'gpt', desc: 'Kể chuyện biểu cảm AI', previewUrl: '/tts-previews/gpt_fable.mp3' },
   { id: 'gpt_ash', label: 'ChatGPT Ash', badge: 'OpenAI', category: 'gpt', desc: 'Nam cá tính kiểu podcast', previewUrl: '/tts-previews/gpt_ash.mp3' },
-  // 3. TikTok Meme & Hát (10)
+  // 3. TikTok Meme & Hát (14)
   { id: 'tt_jessie', label: 'Chị TikTok Mỹ (Jessie)', badge: 'Viral', category: 'tiktok', desc: 'Giọng viral Web TikTok TTS', previewUrl: '/tts-previews/tt_jessie.mp3' },
   { id: 'tt_ghostface', label: 'Ma Mặt Nạ Ghostface', badge: 'Kinh dị', category: 'tiktok', desc: 'Giọng Scream ma mị troll live', previewUrl: '/tts-previews/tt_ghostface.mp3' },
   { id: 'tt_stitch', label: 'Quái Thú Stitch', badge: 'Hoạt hình', category: 'tiktok', desc: 'Stitch hoạt hình nhí nhố', previewUrl: '/tts-previews/tt_stitch.mp3' },
@@ -78,7 +78,7 @@ const DONATE_VOICES = [
   { id: 'xiaoyou_loli', label: 'Bé Anime', badge: 'Anime', category: 'fun', desc: 'Em bé anime siêu cưng', previewUrl: '/tts-previews/xiaoyou_loli.mp3' },
   { id: 'rap_nhanh', label: 'Đọc Rap Cấp Tốc', badge: 'Tốc độ', category: 'fun', desc: 'Bắn chữ siêu nhanh (+38%)', previewUrl: '/tts-previews/rap_nhanh.mp3' },
   { id: 'ba_lao', label: 'Kể Chuyện Ma', badge: 'Kinh dị', category: 'fun', desc: 'Siêu chậm (-20%) & trầm (-35Hz)', previewUrl: '/tts-previews/ba_lao.mp3' },
-  // 5. Quốc Tế Nói Tiếng Việt (18)
+  // 5. Quốc Tế Nói Tiếng Việt (23)
   { id: 'ava_tay', label: 'Chị Tây Mỹ (Ava)', badge: 'Mỹ 🇺🇸', category: 'intl', desc: 'Ava nói Việt đáng yêu', previewUrl: '/tts-previews/ava_tay.mp3' },
   { id: 'andrew_us', label: 'Anh Tây Mỹ (Andrew)', badge: 'Mỹ 🇺🇸', category: 'intl', desc: 'Andrew ấm áp duyên dáng', previewUrl: '/tts-previews/andrew_us.mp3' },
   { id: 'ada_uk', label: 'Quý Cô Anh (Ada)', badge: 'Anh 🇬🇧', category: 'intl', desc: 'Nữ Anh quý tộc sang trọng', previewUrl: '/tts-previews/ada_uk.mp3' },
@@ -148,7 +148,6 @@ const DonateLiveScreen = ({
     return '';
   }, [bossPlayerSummary?.user_id, currentUser?.linked_game_id, isTikTokLinked]);
 
-  // Single-input TikTok identity state
   const [tiktokInput, setTiktokInput] = useState('');
   const [customNick, setCustomNick] = useState('');
   const [showCustomNick, setShowCustomNick] = useState(false);
@@ -156,7 +155,6 @@ const DonateLiveScreen = ({
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [selectedDonor, setSelectedDonor] = useState(null);
 
-  // Donate form & PayOS QR state
   const [amountInput, setAmountInput] = useState('50000');
   const [messageInput, setMessageInput] = useState('');
   const [selectedVoice, setSelectedVoice] = useState('tt_nu_vn');
@@ -170,17 +168,14 @@ const DonateLiveScreen = ({
   const [payosTimeLeft, setPayosTimeLeft] = useState(600);
   const [donateSuccessData, setDonateSuccessData] = useState(null);
 
-  // Leaderboard & recent feed state
   const [boardState, setBoardState] = useState({
     season_label: 'Top 5 Ủng Hộ',
     top_donators: [],
     recent_donations: []
   });
 
-  // Cache tìm kiếm @ID để tránh hỏi lặp lại Supabase
   const lookupCacheRef = useRef(new Map());
 
-  // Ref holding latest values for the payment confirmation effect (avoids stale closures & exhaustive-deps warnings)
   const latestConfirmCtxRef = useRef({
     amount: 0,
     nickname: '',
@@ -194,7 +189,6 @@ const DonateLiveScreen = ({
     showToast
   };
 
-  // Stop any voice sample playing when leaving the donate page
   useEffect(() => {
     return () => {
       if (previewAudioRef.current) {
@@ -232,7 +226,6 @@ const DonateLiveScreen = ({
     });
   };
 
-  // Auto-fill verified identity if user already linked TikTok
   useEffect(() => {
     if (!linkedUid) return;
     setSelectedDonor({
@@ -243,7 +236,6 @@ const DonateLiveScreen = ({
     });
   }, [linkedUid, bossPlayerSummary?.nickname, bossPlayerSummary?.avatar_url]);
 
-  // Debounced auto-lookup in game_players as donor types their @ID TikTok (tối ưu 1 query + cache RAM)
   useEffect(() => {
     if (linkedUid || selectedDonor) return undefined;
     const raw = tiktokInput.trim().replace(/^@/, '').replace(/[(),]/g, '').toLowerCase();
@@ -297,7 +289,6 @@ const DonateLiveScreen = ({
     };
   }, [tiktokInput, linkedUid, selectedDonor]);
 
-  // Load & subscribe to live_bank_donate_state
   useEffect(() => {
     let active = true;
     const applyState = (val) => {
@@ -336,7 +327,6 @@ const DonateLiveScreen = ({
     };
   }, []);
 
-  // Countdown + Realtime payment confirmation listener when QR is active
   useEffect(() => {
     if (!payosData?.orderCode) return undefined;
     const orderId = `PAYOS_${payosData.orderCode}`;
@@ -491,53 +481,42 @@ const DonateLiveScreen = ({
   };
 
   return (
-    <div className="min-h-screen bg-obsidian-canvas text-[#F3F4F6] font-sans pb-24 md:pb-12">
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-24 md:pb-12">
       {renderNavbar()}
 
-      <div
-        className="max-w-[1200px] mx-auto px-4 md:px-6 lg:pr-24 pt-6 md:pt-8"
-        style={{ fontFamily: "'Be Vietnam Pro', sans-serif" }}
-      >
-        {/* Compact Donor Header */}
-        <div className="flex items-center gap-4 mb-6 pb-5 border-b border-white/[0.07]">
-          <img
-            src="/Tiengaming.png"
-            alt="Tiến Gaming"
-            className="w-12 h-12 md:w-14 md:h-14 rounded-2xl object-contain bg-[#171A21] border border-jade/35 p-1.5 shrink-0"
-          />
-          <div className="min-w-0">
-            <h1 className="font-display text-xl md:text-2xl font-bold text-[#F3F4F6] flex items-center gap-2">
-              <span>Ủng Hộ Tiến Gaming</span>
-              <Heart size={18} className="text-crimson fill-crimson/80 shrink-0" />
-            </h1>
-            <p className="text-xs md:text-sm text-[#9CA3AF] mt-0.5">
-              Quét mã QR bằng App Ngân hàng hoặc Ví MoMo — tên &amp; lời nhắn của bạn sẽ hiển thị trực tiếp trên sóng Live.
-            </p>
-          </div>
-        </div>
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+        <header className="border-b border-[#E2E6ED] pb-4 mb-6">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.01em] text-[#0D1117] text-balance">
+            Ủng hộ Tiến Gaming
+          </h1>
+          <p className="text-sm text-[#4B5563] mt-1">
+            Quét mã QR bằng App Ngân hàng hoặc Ví MoMo — tên và lời nhắn hiển thị trực tiếp trên sóng Live.
+          </p>
+        </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT (7 cols): SINGLE CLEAN DONATE CARD */}
-          <div className="lg:col-span-7 obsidian-surface rounded-2xl p-5 md:p-6">
+          {/* LEFT (7 cols): CREATOR DONATE STUDIO */}
+          <section className="lg:col-span-7 bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] p-5 sm:p-6">
             {donateSuccessData && (
-              <div className="mb-5 p-4 rounded-xl bg-jade/15 border border-jade/45 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 size={24} className="text-jade shrink-0" />
-                  <div>
-                    <div className="font-bold text-[#F3F4F6] text-sm md:text-base">
-                      Cảm ơn {donateSuccessData.nickname} đã ủng hộ <span className="tabular-nums text-jade">{formatVND(donateSuccessData.amount)}</span>!
+              <div role="status" aria-live="polite" className="mb-5 p-4 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <CheckCircle2 size={20} className="text-[#0D8A5E] shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#0D1117] text-sm">
+                      Cảm ơn {donateSuccessData.nickname} đã ủng hộ <span className="tabular-nums text-[#0D8A5E]">{formatVND(donateSuccessData.amount)}</span>!
                     </div>
-                    <div className="text-xs text-[#D1D5DB] mt-0.5">
-                      Tên và lời nhắn của bạn đang lên sóng Live.
+                    <div className="text-xs text-[#4B5563] mt-0.5">
+                      Tên và lời nhắn của bạn đang hiển thị trên Live.
                     </div>
                   </div>
                 </div>
                 <button
                   type="button"
+                  aria-label="Đóng thông báo"
                   onClick={() => setDonateSuccessData(null)}
-                  className="p-1.5 rounded-lg text-[#9CA3AF] hover:text-[#F3F4F6] hover:bg-white/5"
+                  className="w-8 h-8 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 shrink-0"
                 >
-                  <X size={18} />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -545,52 +524,67 @@ const DonateLiveScreen = ({
             {payosData ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center py-2">
                 <div className="flex flex-col items-center">
-                  <div className="bg-white p-2.5 rounded-2xl border-2 border-jade shadow-obsidian-sm w-[216px] h-[216px] flex items-center justify-center">
+                  <div className="qr-preserve-light bg-[#FFFFFF] p-3 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[212px] h-[212px] flex items-center justify-center">
                     <img
                       src={`https://img.vietqr.io/image/${payosData.bin}-${payosData.accountNumber}-qr_only.png?amount=${payosData.amount}&addInfo=${encodeURIComponent(payosData.description)}&accountName=${encodeURIComponent(payosData.accountName)}`}
-                      alt="Mã QR Chuyển Khoản"
-                      className="w-full h-full object-contain"
+                      alt="Mã QR chuyển khoản ủng hộ"
+                      width={192}
+                      height={192}
+                      className="w-full h-full object-contain rounded-lg"
                     />
                   </div>
-                  <div className="mt-3 px-4 py-1.5 rounded-xl bg-[#0A0B0E] border border-crimson/40 text-crimson font-bold tabular-nums text-base flex items-center gap-2">
-                    <Clock size={15} />
+                  <div className="mt-3 px-3.5 py-1.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-base inline-flex items-center gap-2">
+                    <Clock size={14} className="text-[#D9820B]" aria-hidden="true" />
                     <span>{formatTimer(payosTimeLeft)}</span>
                   </div>
                 </div>
 
                 <div className="space-y-3 text-sm">
-                  <h2 className="font-display text-lg font-bold text-jade flex items-center gap-2">
-                    <QrCode size={20} /> Quét Mã QR Để Hoàn Tất
+                  <h2 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                    <QrCode size={18} className="text-[#0A58CA]" aria-hidden="true" />
+                    <span>Quét mã QR để hoàn tất</span>
                   </h2>
-                  <div className="space-y-2.5 bg-[#171A21] p-4 rounded-xl border border-white/[0.07]">
-                    <div className="flex justify-between gap-2">
-                      <span className="text-[#9CA3AF]">Ngân hàng</span>
-                      <span className="font-semibold text-[#F3F4F6] text-right">{BANK_NAMES[payosData.bin] || payosData.bin}</span>
+                  <div className="bg-[#EEF1F5]/70 border border-[#E2E6ED] rounded-xl divide-y divide-[#E2E6ED]">
+                    <div className="px-3.5 py-2.5 flex justify-between gap-2">
+                      <span className="text-[#6B7280] text-xs">Ngân hàng</span>
+                      <span className="font-medium text-[#0D1117] text-right">{BANK_NAMES[payosData.bin] || payosData.bin}</span>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-[#9CA3AF]">Số TK</span>
-                      <button type="button" onClick={() => copyToClipboard(payosData.accountNumber)} className="tabular-nums font-bold text-jade flex items-center gap-1.5 hover:underline">
-                        {payosData.accountNumber} <Copy size={13} />
+                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                      <span className="text-[#6B7280] text-xs">Số TK</span>
+                      <button
+                        type="button"
+                        aria-label="Sao chép số tài khoản"
+                        onClick={() => copyToClipboard(payosData.accountNumber)}
+                        className="tabular-nums font-semibold text-[#0D8A5E] inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                      >
+                        <span>{payosData.accountNumber}</span>
+                        <Copy size={13} aria-hidden="true" />
                       </button>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-[#9CA3AF]">Nội dung</span>
-                      <button type="button" onClick={() => copyToClipboard(payosData.description)} className="tabular-nums font-bold text-gold flex items-center gap-1.5 hover:underline">
-                        {payosData.description} <Copy size={13} />
+                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                      <span className="text-[#6B7280] text-xs">Nội dung</span>
+                      <button
+                        type="button"
+                        aria-label="Sao chép nội dung chuyển khoản"
+                        onClick={() => copyToClipboard(payosData.description)}
+                        className="tabular-nums font-semibold text-[#0D1117] inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                      >
+                        <span>{payosData.description}</span>
+                        <Copy size={13} aria-hidden="true" />
                       </button>
                     </div>
-                    <div className="flex justify-between items-center gap-2 pt-2 border-t border-white/[0.07]">
-                      <span className="text-[#9CA3AF]">Số tiền</span>
-                      <span className="tabular-nums font-bold text-gold text-base">{formatVND(payosData.amount)}</span>
+                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                      <span className="text-[#4B5563] text-xs font-medium">Số tiền</span>
+                      <span className="tabular-nums font-bold text-[#0D8A5E] text-base">{formatVND(payosData.amount)}</span>
                     </div>
                   </div>
-                  <p className="text-xs text-[#9CA3AF] leading-relaxed">
+                  <p className="text-xs text-[#4B5563] leading-relaxed">
                     Mở App Ngân hàng hoặc Ví MoMo quét mã để chuyển khoản, giữ nguyên màn hình 1–2 giây để xác nhận tự động.
                   </p>
                   <button
                     type="button"
                     onClick={() => setPayosData(null)}
-                    className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#1E222C] hover:bg-white/10 border border-white/10 text-[#F3F4F6] font-semibold text-xs transition-colors"
+                    className="btn-ps-secondary-light !bg-[#FFFFFF] hover:!bg-[#EEF1F5] !text-[#0D1117] !border-[#E2E6ED] rounded-full w-full text-xs"
                   >
                     Quay lại chỉnh sửa
                   </button>
@@ -600,21 +594,24 @@ const DonateLiveScreen = ({
               <form onSubmit={handleCreateLiveDonateQr} className="space-y-5">
                 {/* 1. Tài khoản TikTok của bạn */}
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-sm font-bold text-[#F3F4F6]">Tài khoản TikTok của bạn</label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="donate-tiktok-id" className="text-xs font-medium text-[#4B5563]">
+                      Tài khoản TikTok của bạn
+                    </label>
                     {!linkedUid && currentUser && (
                       <button
                         type="button"
                         onClick={() => setCurrentView('bossgame')}
-                        className="text-xs text-jade hover:underline font-semibold flex items-center gap-1"
+                        className="text-xs text-[#0A58CA] hover:text-[#0847A6] font-medium inline-flex items-center gap-1 transition-colors duration-150"
                       >
-                        <LinkIcon size={12} /> Liên kết tài khoản
+                        <LinkIcon size={12} aria-hidden="true" />
+                        <span>Liên kết tài khoản</span>
                       </button>
                     )}
                   </div>
 
                   {selectedDonor ? (
-                    <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-jade/10 border border-jade/35">
+                    <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#EEF1F5]/70 border border-[#BFDBFE]">
                       <div className="flex items-center gap-3 min-w-0">
                         <img
                           src={sanitizePublicAvatarUrl(selectedDonor.avatar_url) || fallbackAvatarSvg(selectedDonor.user_id)}
@@ -624,14 +621,16 @@ const DonateLiveScreen = ({
                             if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
                           }}
                           alt={selectedDonor.nickname}
-                          className="w-10 h-10 rounded-full object-cover border border-jade/50 shrink-0"
+                          width={36}
+                          height={36}
+                          className="w-9 h-9 rounded-full object-cover img-outline-light shrink-0"
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-[#F3F4F6] text-sm truncate">{selectedDonor.nickname}</span>
-                            {selectedDonor.verified && <ShieldCheck size={14} className="text-jade shrink-0" />}
+                            <span className="font-semibold text-[#0D1117] text-sm truncate">{selectedDonor.nickname}</span>
+                            {selectedDonor.verified && <ShieldCheck size={14} className="text-[#0D8A5E] shrink-0" aria-hidden="true" />}
                           </div>
-                          <div className="text-xs text-[#9CA3AF] truncate">@{selectedDonor.user_id}</div>
+                          <div className="text-xs text-[#6B7280] truncate" translate="no">@{selectedDonor.user_id}</div>
                         </div>
                       </div>
                       {!linkedUid && (
@@ -641,7 +640,7 @@ const DonateLiveScreen = ({
                             setSelectedDonor(null);
                             setSuggestions([]);
                           }}
-                          className="text-xs text-[#D1D5DB] hover:text-[#F3F4F6] px-3 min-h-[34px] rounded-lg bg-[#0A0B0E] border border-white/10 shrink-0 transition-colors"
+                          className="btn-ps-secondary-light !bg-[#FFFFFF] hover:!bg-[#EEF1F5] !text-[#0D1117] !border-[#E2E6ED] rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
                         >
                           Đổi
                         </button>
@@ -651,21 +650,24 @@ const DonateLiveScreen = ({
                     <div className="space-y-2">
                       <div className="relative">
                         <input
+                          id="donate-tiktok-id"
                           type="text"
+                          autoComplete="off"
+                          spellCheck={false}
                           value={tiktokInput}
                           onChange={(e) => setTiktokInput(e.target.value)}
-                          placeholder="Nhập @ID TikTok (VD: nguyenvana)"
-                          className="w-full px-4 py-3 min-h-[44px] bg-[#0A0B0E] border border-white/10 focus:border-jade focus:ring-2 focus:ring-jade/20 rounded-xl text-sm text-[#F3F4F6] placeholder-[#6B7280] outline-none pr-10 transition-colors"
+                          placeholder="Nhập @ID TikTok (VD: nguyenvana)…"
+                          className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm pr-10"
                         />
                         {isLookingUp && (
-                          <RefreshCw size={15} className="animate-spin text-jade absolute right-3.5 top-1/2 -translate-y-1/2" />
+                          <RefreshCw size={14} className="animate-spin text-[#0A58CA] absolute right-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                         )}
                       </div>
 
                       {suggestions.length > 0 && (
-                        <div className="bg-[#171A21] border border-white/10 rounded-xl p-1.5 space-y-1">
-                          <div className="px-2.5 py-1 text-[11px] text-[#9CA3AF] font-semibold">
-                            Bấm để chọn tài khoản của bạn:
+                        <div className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-xl shadow-[0_4px_16px_rgba(13,17,23,0.08)] divide-y divide-[#EEF1F5] overflow-hidden">
+                          <div className="px-3 py-1.5 text-[11px] text-[#6B7280] font-medium bg-[#F6F7F9]">
+                            Chọn tài khoản của bạn
                           </div>
                           {suggestions.map((p) => (
                             <button
@@ -675,7 +677,7 @@ const DonateLiveScreen = ({
                                 setSelectedDonor(p);
                                 setSuggestions([]);
                               }}
-                              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-jade/15 text-left transition-colors"
+                              className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-[#F6F7F9] text-left transition-colors duration-150"
                             >
                               <img
                                 src={sanitizePublicAvatarUrl(p.avatar_url) || fallbackAvatarSvg(p.user_id)}
@@ -685,22 +687,24 @@ const DonateLiveScreen = ({
                                   if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
                                 }}
                                 alt={p.nickname}
-                                className="w-8 h-8 rounded-full object-cover border border-jade/40 shrink-0"
+                                width={32}
+                                height={32}
+                                className="w-8 h-8 rounded-full object-cover img-outline-light shrink-0"
                               />
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-bold text-[#F3F4F6] truncate">{p.nickname}</div>
-                                <div className="text-[11px] text-[#9CA3AF] truncate">@{p.user_id}</div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-[#0D1117] truncate">{p.nickname}</div>
+                                <div className="text-[11px] text-[#6B7280] truncate" translate="no">@{p.user_id}</div>
                               </div>
                             </button>
                           ))}
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between">
+                      <div>
                         <button
                           type="button"
                           onClick={() => setShowCustomNick((v) => !v)}
-                          className="text-xs text-[#9CA3AF] hover:text-jade transition-colors py-1"
+                          className="text-xs text-[#4B5563] hover:text-[#0A58CA] transition-colors duration-150 py-1 font-medium"
                         >
                           {showCustomNick ? '− Ẩn tên hiển thị tùy chỉnh' : '+ Tùy chỉnh tên hiển thị (nếu muốn)'}
                         </button>
@@ -709,10 +713,12 @@ const DonateLiveScreen = ({
                       {showCustomNick && (
                         <input
                           type="text"
+                          aria-label="Tên hiển thị tùy chỉnh"
+                          autoComplete="off"
                           value={customNick}
                           onChange={(e) => setCustomNick(e.target.value)}
-                          placeholder="Tên hiển thị trên bảng (bỏ trống sẽ tự lấy tên TikTok)"
-                          className="w-full px-4 py-2.5 min-h-[44px] bg-[#0A0B0E] border border-white/10 focus:border-jade focus:ring-2 focus:ring-jade/20 rounded-xl text-sm text-[#F3F4F6] placeholder-[#6B7280] outline-none transition-colors"
+                          placeholder="Tên hiển thị trên bảng (bỏ trống sẽ lấy tên TikTok)…"
+                          className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm"
                         />
                       )}
                     </div>
@@ -721,42 +727,49 @@ const DonateLiveScreen = ({
 
                 {/* 2. Số tiền ủng hộ */}
                 <div>
-                  <label className="block text-sm font-bold text-[#F3F4F6] mb-2">Số tiền ủng hộ</label>
+                  <label htmlFor="donate-amount" className="block text-xs font-medium text-[#4B5563] mb-2">
+                    Số tiền ủng hộ
+                  </label>
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-2.5">
-                    {QUICK_AMOUNTS.map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setAmountInput(String(amt))}
-                        className={`min-h-[44px] py-2 rounded-xl tabular-nums text-xs font-bold border transition-colors ${
-                          Number(amountInput) === amt
-                            ? 'bg-jade text-[#0A0B0E] border-jade'
-                            : 'bg-[#0A0B0E] text-[#D1D5DB] border-white/10 hover:border-jade/50 hover:text-[#F3F4F6]'
-                        }`}
-                      >
-                        {amt >= 1000 ? `${amt / 1000}K` : amt}
-                      </button>
-                    ))}
+                    {QUICK_AMOUNTS.map((amt) => {
+                      const isSel = Number(amountInput) === amt;
+                      return (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setAmountInput(String(amt))}
+                          className={`min-h-[40px] py-2 rounded-xl tabular-nums text-xs font-semibold border active:scale-[0.96] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ${
+                            isSel
+                              ? 'bg-[#0A58CA] text-white border-[#0A58CA] shadow-[0_2px_8px_rgba(10,88,202,0.28)]'
+                              : 'bg-[#EEF1F5] text-[#0D1117] border-[#E2E6ED] hover:bg-[#E2E6ED] hover:border-[#CBD5E1]'
+                          }`}
+                        >
+                          {amt >= 1000 ? `${amt / 1000}K` : amt}
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className="relative">
                     <input
+                      id="donate-amount"
                       type="number"
+                      inputMode="numeric"
                       min="5000"
                       step="1000"
                       value={amountInput}
                       onChange={(e) => setAmountInput(e.target.value)}
-                      placeholder="Nhập số tiền (tối thiểu 5.000đ)"
-                      className="w-full px-4 py-3 min-h-[48px] pr-14 bg-[#0A0B0E] border border-jade/40 focus:border-gold focus:ring-2 focus:ring-gold/20 rounded-xl tabular-nums text-lg font-bold text-gold outline-none transition-colors"
+                      placeholder="Nhập số tiền (tối thiểu 5.000đ)…"
+                      className="input-light w-full px-3.5 py-2.5 min-h-[44px] pr-14 tabular-nums text-base font-semibold text-[#0D1117]"
                     />
-                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-[#9CA3AF]">
+                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-[#6B7280]">
                       VNĐ
                     </span>
                   </div>
                   {!parsedAmtInfo.ok ? (
-                    <p className="text-xs text-crimson font-semibold mt-1.5">{parsedAmtInfo.error}</p>
+                    <p className="text-xs text-[#C81B3A] font-medium mt-1.5">{parsedAmtInfo.error}</p>
                   ) : isVipTier ? (
-                    <p className="text-xs text-gold font-semibold mt-1.5 flex items-center gap-1.5">
-                      <Sparkles size={13} className="shrink-0" />
+                    <p className="text-xs text-[#8A4B00] font-medium mt-1.5 flex items-center gap-1.5">
+                      <Sparkles size={13} className="shrink-0 text-[#D9820B]" aria-hidden="true" />
                       <span>Mức VIP — Hiện hiệu ứng pháo hoa nổi bật trên sóng Live</span>
                     </p>
                   ) : null}
@@ -765,53 +778,47 @@ const DonateLiveScreen = ({
                 {/* 3. Lời nhắn */}
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="text-sm font-bold text-[#F3F4F6]">
-                      Lời nhắn gửi lên Live <span className="text-xs font-normal text-[#9CA3AF]">(tùy chọn)</span>
+                    <label htmlFor="donate-message" className="text-xs font-medium text-[#4B5563]">
+                      Lời nhắn gửi lên Live <span className="text-[#6B7280]">(tùy chọn)</span>
                     </label>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       {bonusMessageChars > 0 && (
-                        <span className="px-2 py-0.5 rounded-md bg-jade/15 border border-jade/35 text-jade tabular-nums text-[11px] font-bold">
+                        <span className="tabular-nums text-xs font-semibold text-[#0D8A5E]">
                           +{bonusMessageChars} ký tự
                         </span>
                       )}
-                      <span className={`tabular-nums text-xs font-semibold ${messageInput.length > maxMessageLen ? 'text-crimson' : 'text-[#9CA3AF]'}`}>
+                      <span className={`tabular-nums text-xs ${messageInput.length > maxMessageLen ? 'text-[#C81B3A]' : 'text-[#6B7280]'}`}>
                         {messageInput.length} / {maxMessageLen}
                       </span>
                     </div>
                   </div>
-                  <p className="text-xs text-[#9CA3AF] mb-2">
-                    Mặc định <span className="text-[#F3F4F6] tabular-nums font-semibold">150</span> ký tự • Cứ mỗi <span className="text-gold tabular-nums font-bold">10.000đ</span> cộng thêm <span className="text-jade tabular-nums font-bold">+50</span> ký tự
+                  <p className="text-xs text-[#6B7280] mb-2">
+                    Mặc định <span className="text-[#0D1117] font-medium tabular-nums">150</span> ký tự — mỗi <span className="text-[#0D1117] font-medium tabular-nums">10.000đ</span> cộng thêm <span className="text-[#0D8A5E] font-semibold tabular-nums">+50</span> ký tự
                     {bonusMessageChars > 0 && (
-                      <span> • Hiện mở tối đa <span className="text-jade tabular-nums font-bold">{maxMessageLen}</span> ký tự</span>
+                      <span> (tối đa <span className="text-[#0D8A5E] font-semibold tabular-nums">{maxMessageLen}</span> ký tự)</span>
                     )}
                   </p>
                   <textarea
+                    id="donate-message"
                     rows={maxMessageLen > 250 ? 3 : 2}
                     maxLength={maxMessageLen}
                     value={messageInput}
                     onChange={(e) => setMessageInput(e.target.value)}
-                    placeholder="Gửi lời nhắn tới Tiến Gaming..."
-                    className="w-full px-4 py-3 bg-[#0A0B0E] border border-white/10 focus:border-jade focus:ring-2 focus:ring-jade/20 rounded-xl text-sm text-[#F3F4F6] placeholder-[#6B7280] outline-none resize-none transition-colors"
+                    placeholder="Gửi lời nhắn tới Tiến Gaming…"
+                    className="input-light w-full px-3.5 py-2.5 text-sm resize-none"
                   />
                   {!parsedMsgInfo.ok && (
-                    <p className="text-xs text-crimson font-semibold mt-1.5 flex items-center gap-1">
-                      <AlertCircle size={13} /> {parsedMsgInfo.error}
+                    <p className="text-xs text-[#C81B3A] font-medium mt-1.5 flex items-center gap-1">
+                      <AlertCircle size={13} aria-hidden="true" />
+                      <span>{parsedMsgInfo.error}</span>
                     </p>
                   )}
                 </div>
 
-                {/* 4. Chọn giọng đọc lời nhắn */}
-                <div
-                  className={`rounded-xl border transition-colors ${
-                    !isVoiceUnlocked
-                      ? 'bg-[#0A0B0E]/60 border-white/[0.06] opacity-55'
-                      : isCustomVoiceExpanded
-                        ? 'bg-[#111318] border-jade/55'
-                        : 'bg-[#111318] border-jade/35 hover:border-jade/60 hover:bg-[#171A21]'
-                  }`}
-                >
+                {/* 4. Kho 74 giọng đọc lời nhắn */}
+                <div className="rounded-xl border border-[#E2E6ED] bg-[#EEF1F5]/60 overflow-hidden">
                   <label
-                    className={`flex items-center justify-between gap-3 px-3.5 py-3 min-h-[54px] select-none ${
+                    className={`flex items-center justify-between gap-3 px-4 py-3 min-h-[52px] select-none ${
                       isVoiceUnlocked ? 'cursor-pointer' : 'cursor-not-allowed'
                     }`}
                   >
@@ -828,54 +835,39 @@ const DonateLiveScreen = ({
                       />
                       <span
                         aria-hidden="true"
-                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-jade/50 ${
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-[#0A58CA]/40 ${
                           !isVoiceUnlocked
-                            ? 'bg-[#111318] border-white/15 text-transparent'
+                            ? 'bg-[#EEF1F5] border-[#E2E6ED] text-transparent'
                             : isCustomVoiceExpanded
-                              ? 'bg-jade border-jade text-[#0A0B0E]'
-                              : 'bg-[#0A0B0E] border-jade/70 text-transparent'
+                              ? 'bg-[#0A58CA] border-[#0A58CA] text-white'
+                              : 'bg-[#FFFFFF] border-[#CBD5E1] text-transparent'
                         }`}
                       >
-                        {isCustomVoiceExpanded && <Check size={14} strokeWidth={3} />}
+                        {isCustomVoiceExpanded && <Check size={13} strokeWidth={3} />}
                       </span>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className={`text-sm font-bold leading-snug ${
-                              isVoiceUnlocked ? 'text-[#F3F4F6]' : 'text-[#9CA3AF]'
-                            }`}
-                          >
+                          <span className={`text-sm font-medium ${isVoiceUnlocked ? 'text-[#0D1117]' : 'text-[#4B5563]'}`}>
                             Đổi giọng đọc lời nhắn
                           </span>
                           {!isCustomVoiceExpanded && (
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
-                                isVoiceUnlocked
-                                  ? 'bg-jade/10 border-jade/30 text-jade'
-                                  : 'bg-[#171A21] border-white/[0.08] text-[#6B7280]'
-                              }`}
-                            >
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#BFDBFE] bg-[#EFF6FF] text-[#0A58CA]">
                               74 giọng
                             </span>
                           )}
                         </div>
-                        <p
-                          className={`text-xs mt-0.5 leading-snug ${
-                            isVoiceUnlocked ? 'text-[#9CA3AF]' : 'text-[#6B7280]'
-                          }`}
-                        >
+                        <p className="text-xs mt-0.5 text-[#6B7280]">
                           {!isVoiceUnlocked ? (
                             <>
-                              Mặc định: Chị Review Phim • Donate từ{' '}
-                              <span className="tabular-nums font-semibold">10.000đ</span> để mở khóa
+                              Mặc định: Chị Review Phim — ủng hộ từ{' '}
+                              <span className="tabular-nums font-medium text-[#8A4B00]">10.000đ</span> để mở khóa
                             </>
                           ) : isCustomVoiceExpanded ? (
                             <>
-                              Mở khóa chọn 74 giọng từ{' '}
-                              <span className="text-gold tabular-nums font-bold">10.000đ</span> • Bỏ tích để dùng giọng mặc định Chị Review Phim
+                              Đã mở khóa kho 74 giọng — bỏ tích để dùng giọng mặc định
                             </>
                           ) : (
-                            'Mặc định: Chị Review Phim • Tích để chọn giọng khác'
+                            'Mặc định: Chị Review Phim — tích để chọn trong kho 74 giọng'
                           )}
                         </p>
                       </div>
@@ -883,53 +875,76 @@ const DonateLiveScreen = ({
 
                     <div className="shrink-0 flex items-center gap-1.5">
                       {!isVoiceUnlocked ? (
-                        <span className="px-2 py-1 rounded-lg bg-[#171A21] border border-white/[0.08] text-[#6B7280] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap">
-                          <Lock size={11} />
+                        <span className="px-2.5 py-1 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap">
+                          <Lock size={11} className="text-[#D9820B]" aria-hidden="true" />
                           <span className="tabular-nums">Từ 10K</span>
                         </span>
                       ) : (
                         <ChevronDown
                           size={16}
-                          className={`text-jade transition-transform ${isCustomVoiceExpanded ? 'rotate-180' : ''}`}
+                          aria-hidden="true"
+                          className={`text-[#4B5563] transition-transform duration-150 ${isCustomVoiceExpanded ? 'rotate-180' : ''}`}
                         />
                       )}
                     </div>
                   </label>
 
-                  {isCustomVoiceExpanded && (
-                    <div className="px-3.5 pb-3.5 pt-3 border-t border-white/[0.07]">
-                      <div className="mb-2.5 flex items-center">
-                        <span className="px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1.5 bg-jade/15 border-jade/35 text-jade text-xs">
-                          <Unlock size={12} />
-                          <span>Đang chọn: {selectedVoiceObj.label}</span>
-                        </span>
+                  {!isVoiceUnlocked && (
+                    <div className="bg-[#FFFFFF] border-t border-[#E2E6ED] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 text-xs text-[#4B5563]">
+                        <Lock size={13} className="text-[#D9820B] shrink-0" aria-hidden="true" />
+                        <span>Kho 74 giọng đọc AI &amp; Meme mở khóa từ mức <strong className="text-[#0D1117] tabular-nums">10.000đ</strong>.</span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5 mb-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAmountInput('10000');
+                          setIsCustomVoiceEnabled(true);
+                        }}
+                        className="btn-ps-secondary-light !bg-[#FFFFFF] hover:!bg-[#FEF6E6] !text-[#0D1117] hover:!text-[#8A4B00] !border-[#E2E6ED] hover:!border-[#F5A623] rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
+                      >
+                        Mở khóa với 10K
+                      </button>
+                    </div>
+                  )}
+
+                  {isCustomVoiceExpanded && (
+                    <div className="px-4 pb-4 pt-3 border-t border-[#E2E6ED] bg-[#FFFFFF] space-y-3">
+                      <div className="flex items-center text-xs text-[#065F46] font-semibold gap-1.5">
+                        <Unlock size={13} className="text-[#0D8A5E]" aria-hidden="true" />
+                        <span>Đang chọn: {selectedVoiceObj.label}</span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
                         {VOICE_CATEGORIES.map((cat) => (
                           <button
                             key={cat.id}
                             type="button"
                             onClick={() => setVoiceCategory(cat.id)}
-                            className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                            className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium border transition-colors duration-150 ${
                               voiceCategory === cat.id
-                                ? 'bg-jade/15 text-jade border-jade/50 font-bold'
-                                : 'bg-[#0A0B0E] text-[#9CA3AF] border-white/10 hover:text-[#F3F4F6] hover:border-white/20'
+                                ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
+                                : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:border-[#CBD5E1] hover:bg-[#EEF1F5]'
                             }`}
                           >
                             {cat.label}
                           </button>
                         ))}
                       </div>
+
                       <input
                         type="text"
+                        aria-label="Tìm giọng đọc"
+                        autoComplete="off"
                         value={voiceSearch}
                         onChange={(e) => setVoiceSearch(e.target.value)}
-                        placeholder="Tìm nhanh giọng đọc (VD: Review Phim, ChatGPT, Ghostface, Nhật, Hàn...)"
-                        className="w-full px-3.5 py-2.5 min-h-[42px] mb-2.5 bg-[#0A0B0E] border border-white/10 focus:border-jade focus:ring-2 focus:ring-jade/20 rounded-xl text-xs text-[#F3F4F6] placeholder-[#6B7280] outline-none transition-colors"
+                        placeholder="Tìm giọng đọc (VD: Review Phim, ChatGPT, Ghostface, Nhật…)…"
+                        className="input-light w-full px-3.5 py-2 min-h-[40px] text-xs"
                       />
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[272px] overflow-y-auto pr-1 custom-scrollbar">
                         {filteredVoices.length === 0 ? (
-                          <div className="sm:col-span-2 text-center py-6 text-xs text-[#9CA3AF] bg-[#0A0B0E] rounded-xl border border-white/[0.07]">
+                          <div className="sm:col-span-2 text-center py-6 text-xs text-[#6B7280] bg-[#F6F7F9] rounded-xl border border-[#E2E6ED]">
                             Không tìm thấy giọng đọc phù hợp với từ khóa “{voiceSearch}”.
                           </div>
                         ) : (
@@ -948,33 +963,34 @@ const DonateLiveScreen = ({
                                     setSelectedVoice(v.id);
                                   }
                                 }}
-                                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors ${
+                                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border cursor-pointer transition-colors duration-150 ${
                                   isSel
-                                    ? 'bg-jade/15 border-jade/60'
-                                    : 'bg-[#0A0B0E] border-white/[0.08] hover:border-jade/40'
+                                    ? 'bg-[#EFF6FF] border-[#0A58CA]'
+                                    : 'bg-[#FFFFFF] border-[#E2E6ED] hover:border-[#CBD5E1] hover:bg-[#F6F7F9]'
                                 }`}
                               >
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5">
-                                    <span className={`text-xs font-bold truncate ${isSel ? 'text-gold' : 'text-[#F3F4F6]'}`}>
+                                    <span className={`text-xs font-semibold truncate ${isSel ? 'text-[#0A58CA]' : 'text-[#0D1117]'}`}>
                                       {v.label}
                                     </span>
-                                    <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#171A21] border border-white/10 text-[10px] font-semibold text-[#D1D5DB]">
+                                    <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#EEF1F5] border border-[#E2E6ED] text-[10px] text-[#4B5563] font-medium">
                                       {v.badge}
                                     </span>
                                   </div>
-                                  <div className="text-[11px] text-[#9CA3AF] truncate mt-0.5">{v.desc}</div>
+                                  <div className="text-[11px] text-[#6B7280] truncate mt-0.5">{v.desc}</div>
                                 </div>
                                 <button
                                   type="button"
+                                  aria-label={isPlay ? `Dừng nghe thử ${v.label}` : `Nghe thử ${v.label}`}
                                   onClick={(e) => handlePreviewVoice(e, v)}
-                                  className={`shrink-0 min-h-[34px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 border transition-colors ${
+                                  className={`shrink-0 min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-medium inline-flex items-center gap-1 border active:scale-[0.96] transition-[background-color,border-color,color,transform] duration-150 ${
                                     isPlay
-                                      ? 'bg-gold/15 text-gold border-gold/50'
-                                      : 'bg-[#171A21] hover:bg-[#1E222C] text-jade border-white/10'
+                                      ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                      : 'bg-[#FFFFFF] hover:bg-[#EEF1F5] text-[#0D1117] border-[#E2E6ED]'
                                   }`}
                                 >
-                                  {isPlay ? <Square size={11} className="fill-current" /> : <Volume2 size={12} />}
+                                  {isPlay ? <Square size={11} className="fill-current" aria-hidden="true" /> : <Volume2 size={12} aria-hidden="true" />}
                                   <span>{isPlay ? 'Dừng' : 'Nghe thử'}</span>
                                 </button>
                               </div>
@@ -989,106 +1005,121 @@ const DonateLiveScreen = ({
                 <button
                   type="submit"
                   disabled={isCreatingQr || !parsedAmtInfo.ok || !parsedMsgInfo.ok}
-                  className="w-full min-h-[48px] py-3.5 rounded-xl bg-jade hover:bg-jade-hover text-[#0A0B0E] font-extrabold text-base shadow-obsidian-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="btn-ps-primary !bg-[#0A58CA] hover:!bg-[#0847A6] rounded-full w-full min-h-[44px]"
                 >
-                  {isCreatingQr ? <RefreshCw size={18} className="animate-spin" /> : <QrCode size={18} />}
+                  {isCreatingQr ? <RefreshCw size={16} className="animate-spin" aria-hidden="true" /> : <QrCode size={16} aria-hidden="true" />}
                   <span className="tabular-nums">
-                    {parsedAmtInfo.ok ? `Ủng Hộ ${formatVND(parsedAmtInfo.amount)} • Lấy Mã QR` : 'Lấy Mã QR Ủng Hộ'}
+                    {parsedAmtInfo.ok ? `Ủng hộ ${formatVND(parsedAmtInfo.amount)} — Lấy mã QR` : 'Lấy mã QR ủng hộ'}
                   </span>
                 </button>
               </form>
             )}
-          </div>
+          </section>
 
-          {/* RIGHT (5 cols): TOP 5 & RECENT DONATIONS */}
-          <div className="lg:col-span-5 space-y-5">
-            <div className="obsidian-surface border-gold/25 rounded-2xl p-5">
-              <h2 className="font-display text-base font-bold text-gold tracking-wide flex items-center gap-2 mb-3.5">
-                <Crown size={18} className="text-gold shrink-0" />
-                <span>{boardState.season_label}</span>
-              </h2>
+          {/* RIGHT (5 cols): BẢNG XẾP HẠNG TOP 5 VINH DANH */}
+          <div className="lg:col-span-5 space-y-6">
+            <section className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-[#E2E6ED] bg-[#F6F7F9] flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
+                  <Award size={16} className="text-[#D9820B]" aria-hidden="true" />
+                  <span>{boardState.season_label}</span>
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[11px] font-semibold text-[#8A4B00]">
+                  Top 5
+                </span>
+              </div>
 
               {boardState.top_donators.length === 0 ? (
-                <div className="text-center py-6 text-[#9CA3AF] text-xs bg-[#0A0B0E] rounded-xl border border-white/[0.07]">
-                  Chưa có lượt ủng hộ nào — hãy mở bát Top 1 nhé!
+                <div className="px-4 py-8 text-center text-[#6B7280] text-xs">
+                  Chưa có lượt ủng hộ nào trong kỳ này.
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  {boardState.top_donators.map((d, idx) => (
-                    <div
-                      key={d.user_key || idx}
-                      className={`flex items-center justify-between gap-3 p-3 rounded-xl border ${
-                        idx === 0
-                          ? 'bg-[#171A21] border-gold/50'
-                          : idx === 1
-                            ? 'bg-[#171A21] border-white/20'
-                            : idx === 2
-                              ? 'bg-[#171A21] border-[#CD7F32]/40'
-                              : 'bg-[#0A0B0E] border-white/[0.07]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className={`w-7 h-7 rounded-lg flex items-center justify-center tabular-nums font-bold text-xs shrink-0 ${
-                          idx === 0
-                            ? 'bg-gold text-[#0A0B0E]'
-                            : idx === 1
-                              ? 'bg-[#D1D5DB] text-[#0A0B0E]'
-                              : idx === 2
-                                ? 'bg-[#CD7F32] text-[#0A0B0E]'
-                                : 'bg-[#1E222C] text-[#D1D5DB]'
-                        }`}>
-                          #{idx + 1}
-                        </span>
-                        <img
-                          src={sanitizePublicAvatarUrl(d.avatar_url) || fallbackAvatarSvg(d.user_key)}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const fb = fallbackAvatarSvg(d.user_key);
-                            if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
-                          }}
-                          alt={d.nickname}
-                          className="w-9 h-9 rounded-full object-cover border border-white/15 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <div className="font-bold text-[#F3F4F6] text-sm truncate">{d.nickname}</div>
-                          <div className="text-[11px] text-[#9CA3AF] truncate">@{d.user_key}</div>
+                <div className="divide-y divide-[#EEF1F5] bg-[#FFFFFF]">
+                  {boardState.top_donators.map((d, idx) => {
+                    const rankBadgeClass =
+                      idx === 0
+                        ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#F5A623]'
+                        : idx === 1
+                          ? 'bg-[#EEF1F5] text-[#334155] border-[#94A3B8]'
+                          : idx === 2
+                            ? 'bg-[#FEF2F0] text-[#9A3412] border-[#FDBA74]'
+                            : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED]';
+                    const avatarBorderClass =
+                      idx === 0
+                        ? 'border-2 border-[#F5A623]'
+                        : idx === 1
+                          ? 'border-2 border-[#94A3B8]'
+                          : idx === 2
+                            ? 'border-2 border-[#D9820B]'
+                            : 'border border-[#E2E6ED]';
+                    return (
+                      <div
+                        key={d.user_key || idx}
+                        className={`px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150 ${
+                          idx === 0 ? 'bg-[#FEF6E6]/60' : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-lg border flex items-center justify-center tabular-nums text-xs font-bold shrink-0 ${rankBadgeClass}`}
+                          >
+                            {idx < 3 ? <Award size={14} aria-hidden="true" /> : `#${idx + 1}`}
+                          </span>
+                          <img
+                            src={sanitizePublicAvatarUrl(d.avatar_url) || fallbackAvatarSvg(d.user_key)}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const fb = fallbackAvatarSvg(d.user_key);
+                              if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+                            }}
+                            alt={d.nickname}
+                            width={34}
+                            height={34}
+                            className={`w-[34px] h-[34px] rounded-full object-cover shrink-0 ${avatarBorderClass}`}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#0D1117] text-sm truncate">{d.nickname}</div>
+                            <div className="text-[11px] text-[#6B7280] truncate" translate="no">@{d.user_key}</div>
+                          </div>
                         </div>
+                        <span className={`tabular-nums font-bold text-sm shrink-0 ${idx < 3 ? 'text-[#C83717]' : 'text-[#0D8A5E]'}`}>
+                          {formatVND(d.amount)}
+                        </span>
                       </div>
-                      <span className={`tabular-nums font-bold text-sm shrink-0 ${idx === 0 ? 'text-gold' : 'text-jade'}`}>
-                        {formatVND(d.amount)}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
-            </div>
+            </section>
 
-            <div className="obsidian-surface rounded-2xl p-5">
-              <h3 className="font-display text-sm font-bold text-[#F3F4F6] mb-3 flex items-center gap-2">
-                <MessageCircle size={16} className="text-jade shrink-0" />
-                <span>Ủng Hộ Gần Đây</span>
-              </h3>
+            <section className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-[#E2E6ED] bg-[#F6F7F9] flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[#0D1117]">Ủng hộ gần đây</h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#0A58CA] text-xs tabular-nums font-semibold">
+                  {boardState.recent_donations.length}
+                </span>
+              </div>
               {boardState.recent_donations.length === 0 ? (
-                <div className="text-center py-5 text-[#9CA3AF] text-xs">Chưa có lượt ủng hộ gần đây.</div>
+                <div className="px-4 py-6 text-center text-[#6B7280] text-xs bg-[#FFFFFF]">Chưa có lượt ủng hộ gần đây.</div>
               ) : (
-                <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1 custom-scrollbar">
+                <div className="divide-y divide-[#EEF1F5] max-h-[300px] overflow-y-auto custom-scrollbar bg-[#FFFFFF]">
                   {boardState.recent_donations.map((tx, idx) => (
-                    <div key={tx.tx_id || idx} className="p-3 rounded-xl bg-[#171A21] border border-white/[0.07] space-y-1">
+                    <div key={tx.tx_id || idx} className="px-4 py-3 space-y-1 hover:bg-[#F6F7F9] transition-colors duration-150">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-[#F3F4F6] truncate">{tx.nickname}</span>
-                        <span className="tabular-nums font-bold text-jade shrink-0">+{formatVND(tx.delta)}</span>
+                        <span className="font-semibold text-[#0D1117] truncate">{tx.nickname}</span>
+                        <span className="tabular-nums font-semibold text-[#0D8A5E] shrink-0">+{formatVND(tx.delta)}</span>
                       </div>
                       {tx.message && (
-                        <div className="text-xs text-[#D1D5DB] italic leading-relaxed">“{tx.message}”</div>
+                        <div className="text-xs text-[#4B5563] leading-relaxed">“{tx.message}”</div>
                       )}
                     </div>
                   ))}
                 </div>
               )}
-            </div>
+            </section>
           </div>
         </div>
-      </div>
+      </main>
 
       {renderFooter()}
     </div>

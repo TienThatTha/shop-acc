@@ -1,8 +1,8 @@
 // -*- coding: utf-8 -*-
 import React, { useState, useMemo } from 'react';
-import { 
-  Sparkles, Crown, PlusCircle, Trash2, Edit3, Save, Clock, 
-  Search, Filter, Image as ImageIcon, Check, X, Shield, RefreshCw 
+import {
+  Sparkles, Crown, PlusCircle, Trash2, Edit3, Save, Clock,
+  Search, Image as ImageIcon, X, RefreshCw
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import allGameItems from '../all_game_items.json';
@@ -199,7 +199,7 @@ export default function WizardAdminPanel(props) {
   // Item editing modal state
   const [showItemModal, setShowItemModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
-  
+
   // Item form fields
   const [formId, setFormId] = useState('');
   const [formName, setFormName] = useState('');
@@ -220,13 +220,16 @@ export default function WizardAdminPanel(props) {
   // Quick image gallery modal state
   const [showImageGallery, setShowImageGallery] = useState(false);
 
+  // Confirm modal state
+  const [confirmModal, setConfirmModal] = useState(null);
+
   // Filtered items in Visual Item Picker
   const filteredCatalog = useMemo(() => {
     return allGameItems.filter(item => {
-      const matchSearch = pickerSearch.trim() === '' || 
-        item.name.toLowerCase().includes(pickerSearch.toLowerCase()) || 
+      const matchSearch = pickerSearch.trim() === '' ||
+        item.name.toLowerCase().includes(pickerSearch.toLowerCase()) ||
         item.id.toLowerCase().includes(pickerSearch.toLowerCase());
-      
+
       if (!matchSearch) return false;
 
       if (pickerCategory === 'all') return true;
@@ -354,20 +357,27 @@ export default function WizardAdminPanel(props) {
   };
 
   // Delete item
-  const handleDeleteItem = async (itemId) => {
-    if (!window.confirm("Bạn có chắc chắn muốn xóa phần thưởng này khỏi sự kiện?")) return;
-    const updatedList = (wizardItems || []).filter(it => it.id !== itemId);
-    setWizardItems(updatedList);
-    localStorage.setItem('shop_wizard_card_items', JSON.stringify(updatedList));
-    localStorage.setItem('shop_wizard_items', JSON.stringify(updatedList));
+  const handleDeleteItem = (itemId) => {
+    setConfirmModal({
+      title: 'Xóa phần thưởng',
+      message: 'Bạn có chắc chắn muốn xóa phần thưởng này khỏi sự kiện?',
+      tone: 'danger',
+      confirmLabel: 'Xóa phần thưởng',
+      onConfirm: async () => {
+        const updatedList = (wizardItems || []).filter(it => it.id !== itemId);
+        setWizardItems(updatedList);
+        localStorage.setItem('shop_wizard_card_items', JSON.stringify(updatedList));
+        localStorage.setItem('shop_wizard_items', JSON.stringify(updatedList));
 
-    try {
-      await supabase.from('site_config').upsert({ id: 'wizard_card_items', value: updatedList });
-    } catch (err) {
-      console.warn("Lỗi lưu wizard_card_items:", err);
-    }
+        try {
+          await supabase.from('site_config').upsert({ id: 'wizard_card_items', value: updatedList });
+        } catch (err) {
+          console.warn("Lỗi lưu wizard_card_items:", err);
+        }
 
-    if (typeof showToast === 'function') showToast("Đã xóa phần thưởng thành công!", "success");
+        if (typeof showToast === 'function') showToast("Đã xóa phần thưởng thành công!", "success");
+      }
+    });
   };
 
   // Save event settings
@@ -399,194 +409,216 @@ export default function WizardAdminPanel(props) {
   };
 
   // 1-Click Sample Setup
-  const handleInstallSampleRewards = async () => {
-    if (!window.confirm("Bạn có muốn tự động cài đặt 8 phần thưởng mẫu chuẩn cho Sự Kiện Phù Thủy (bao gồm Nón Huyền Thoại 0.5% - Bảo hiểm 120 lượt)?")) return;
-    
-    const sample = [
-      { id: 'WIZARD_HAT_LEGENDARY', name: 'Nón Huyền Thoại', type: 'game_hat_legendary', value: 1, rate: '0.5%', quantity: 999, color: '#ffd700', image: LEGENDARY_HAT_IMG, is_special: true, notify_on_win: true },
-      { id: 'WIZARD_CRYSTAL', name: '+10 Viên Tinh Thể', type: 'game_ring_crystal', value: 10, rate: '10%', quantity: 999, color: '#ec4899', image: '/game-assets/ring_crystal.png', notify_on_win: false },
-      { id: 'WIZARD_STONE', name: '+5 Đá Tinh Hoa', type: 'game_essence_stone', value: 5, rate: '10%', quantity: 999, color: '#a855f7', image: '/game-assets/da_tinh_hoa.png', notify_on_win: false },
-      { id: 'WIZARD_ATK', name: '+50.000 Lượt Đánh Boss', type: 'game_attacks', value: 50000, rate: '15%', quantity: 999, color: '#3b82f6', image: '/game-assets/item_attack_turn.png', notify_on_win: false },
-      { id: 'WIZARD_CHEST_B', name: '+3 Hòm Boss', type: 'game_boss_chests', value: 3, rate: '20%', quantity: 999, color: '#10b981', image: '/game-assets/mystery_box_closed.png', notify_on_win: false },
-      { id: 'WIZARD_CHEST_R', name: '+1 Hòm Hoàng Kim', type: 'game_royal_chests', value: 1, rate: '5%', quantity: 999, color: '#8b5cf6', image: '/game-assets/royal_chest.png', notify_on_win: false },
-      { id: 'WIZARD_COINS', name: '+50 Xu Nâng Cấp', type: 'game_coins', value: 50, rate: '10%', quantity: 999, color: '#eab308', image: '/game-assets/gold_coin.png', notify_on_win: false },
-      { id: 'WIZARD_NONE', name: 'Chúc may mắn lần sau', type: 'none', value: 0, rate: '29.5%', quantity: 999, color: '#64748b', image: null, notify_on_win: false }
-    ];
+  const handleInstallSampleRewards = () => {
+    setConfirmModal({
+      title: 'Cài đặt 8 phần thưởng mẫu',
+      message: 'Bạn có muốn tự động cài đặt 8 phần thưởng mẫu chuẩn cho Sự Kiện Phù Thủy (bao gồm Nón Huyền Thoại 0.5% - Bảo hiểm 120 lượt)?',
+      tone: 'primary',
+      confirmLabel: 'Cài đặt ngay',
+      onConfirm: async () => {
+        const sample = [
+          { id: 'WIZARD_HAT_LEGENDARY', name: 'Nón Huyền Thoại', type: 'game_hat_legendary', value: 1, rate: '0.5%', quantity: 999, color: '#ffd700', image: LEGENDARY_HAT_IMG, is_special: true, notify_on_win: true },
+          { id: 'WIZARD_CRYSTAL', name: '+10 Viên Tinh Thể', type: 'game_ring_crystal', value: 10, rate: '10%', quantity: 999, color: '#ec4899', image: '/game-assets/ring_crystal.png', notify_on_win: false },
+          { id: 'WIZARD_STONE', name: '+5 Đá Tinh Hoa', type: 'game_essence_stone', value: 5, rate: '10%', quantity: 999, color: '#a855f7', image: '/game-assets/da_tinh_hoa.png', notify_on_win: false },
+          { id: 'WIZARD_ATK', name: '+50.000 Lượt Đánh Boss', type: 'game_attacks', value: 50000, rate: '15%', quantity: 999, color: '#3b82f6', image: '/game-assets/item_attack_turn.png', notify_on_win: false },
+          { id: 'WIZARD_CHEST_B', name: '+3 Hòm Boss', type: 'game_boss_chests', value: 3, rate: '20%', quantity: 999, color: '#10b981', image: '/game-assets/mystery_box_closed.png', notify_on_win: false },
+          { id: 'WIZARD_CHEST_R', name: '+1 Hòm Hoàng Kim', type: 'game_royal_chests', value: 1, rate: '5%', quantity: 999, color: '#8b5cf6', image: '/game-assets/royal_chest.png', notify_on_win: false },
+          { id: 'WIZARD_COINS', name: '+50 Xu Nâng Cấp', type: 'game_coins', value: 50, rate: '10%', quantity: 999, color: '#eab308', image: '/game-assets/gold_coin.png', notify_on_win: false },
+          { id: 'WIZARD_NONE', name: 'Chúc may mắn lần sau', type: 'none', value: 0, rate: '29.5%', quantity: 999, color: '#64748b', image: null, notify_on_win: false }
+        ];
 
-    setWizardItems(sample);
-    localStorage.setItem('shop_wizard_items', JSON.stringify(sample));
+        setWizardItems(sample);
+        localStorage.setItem('shop_wizard_items', JSON.stringify(sample));
 
-    try {
-      await supabase.from('site_config').upsert({ id: 'wizard_card_items', value: sample });
-    } catch { /* ignore */ }
+        try {
+          await supabase.from('site_config').upsert({ id: 'wizard_card_items', value: sample });
+        } catch { /* ignore */ }
 
-    if (typeof showToast === 'function') {
-      showToast("Đã cài đặt 8 phần thưởng mẫu chuẩn Sự Kiện Phù Thủy thành công!", "success");
-    }
+        if (typeof showToast === 'function') {
+          showToast("Đã cài đặt 8 phần thưởng mẫu chuẩn Sự Kiện Phù Thủy thành công!", "success");
+        }
+      }
+    });
   };
 
+  const panelCls = 'bg-white border border-[#E2E6ED] rounded-xl overflow-hidden shadow-sm';
+  const inputCls = 'w-full h-9 px-3 input-light text-sm';
+  const emeraldBtnCls = 'btn-mint-success rounded-lg !min-h-[36px] text-xs cursor-pointer';
+
   return (
-    <div className="p-4 sm:p-6 space-y-8 text-slate-200">
-      
+    <div className="space-y-6 text-[#0D1117]">
+
       {/* 1. KHỐI CÀI ĐẶT TRẠNG THÁI & HẸN GIỜ SỰ KIỆN */}
-      <div className="bg-[#0B1120] border border-purple-500/30 p-5 rounded-2xl shadow-xl space-y-4">
-        <div className="flex items-center justify-between border-b border-purple-900/40 pb-3">
-          <h3 className="text-purple-300 font-bold flex items-center gap-2 text-base sm:text-lg">
-            <Clock size={20} className="text-amber-400" />
-            Cấu Hình Trạng Thái & Hẹn Giờ Mở Sự Kiện Phù Thủy
+      <div className={panelCls}>
+        <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[#0D1117] font-semibold flex items-center gap-2 text-sm sm:text-base">
+            <Clock size={16} className="text-[#0A58CA]" aria-hidden="true" />
+            Cấu hình trạng thái &amp; hẹn giờ mở sự kiện Phù Thủy
           </h3>
-          <span className="text-xs text-purple-400 bg-purple-950/60 px-3 py-1 rounded-full border border-purple-500/30 font-bold">
+          <span className="text-xs tabular-nums text-[#4B5563] bg-white border border-[#E2E6ED] px-2.5 py-1 rounded-lg font-medium">
             Mặc định: 05:00 sáng ngày mai
           </span>
         </div>
 
-        <form onSubmit={handleSaveEventSettings} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+        <form onSubmit={handleSaveEventSettings} className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
           <div>
-            <label className="text-xs text-slate-400 font-bold block mb-1.5">Trạng thái sự kiện</label>
+            <label htmlFor="wizard-event-status" className="text-xs text-[#4B5563] font-medium block mb-1.5">Trạng thái sự kiện</label>
             <select
+              id="wizard-event-status"
               value={eventStatus}
               onChange={(e) => setEventStatus(e.target.value)}
-              className="w-full p-3 bg-[#151D2F] border border-purple-500/40 rounded-xl text-sm font-bold text-amber-300 outline-none focus:border-purple-400"
+              className={`${inputCls} font-medium`}
             >
-              <option value="auto">⏰ Tự động theo giờ (Mở vào 05:00 sáng mai)</option>
-              <option value="public">🟢 Luôn bật (Công khai toàn bộ người chơi)</option>
-              <option value="hidden">🔴 Đang ẩn (Chỉ Admin thấy để test)</option>
-              <option value="closed">⛔ Đã kết thúc (Tắt hẳn toàn web)</option>
+              <option value="auto">Tự động theo giờ (Mở vào 05:00 sáng mai)</option>
+              <option value="public">Luôn bật (Công khai toàn bộ người chơi)</option>
+              <option value="hidden">Đang ẩn (Chỉ Admin thấy để test)</option>
+              <option value="closed">Đã kết thúc (Tắt hẳn toàn web)</option>
             </select>
           </div>
 
           <div>
-            <label className="text-xs text-slate-400 font-bold block mb-1.5">Hẹn giờ mở tự động (UTC+7)</label>
+            <label htmlFor="wizard-start-time" className="text-xs text-[#4B5563] font-medium block mb-1.5">Hẹn giờ mở tự động (UTC+7)</label>
             <input
+              id="wizard-start-time"
               type="datetime-local"
               value={startTime}
               onChange={(e) => setStartTime(e.target.value)}
-              className="w-full p-3 bg-[#151D2F] border border-purple-500/40 rounded-xl text-sm font-bold text-white outline-none focus:border-purple-400"
+              className={`${inputCls} tabular-nums`}
               required
             />
           </div>
 
           <div>
-            <label className="text-xs text-slate-400 font-bold block mb-1.5">Mốc nổ Bảo Hiểm (Nón Huyền Thoại)</label>
+            <label htmlFor="wizard-pity-threshold" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mốc nổ Bảo Hiểm (Nón Huyền Thoại)</label>
             <input
+              id="wizard-pity-threshold"
               type="number"
               min="1"
               max="500"
               value={pityThreshold}
               onChange={(e) => setPityThreshold(e.target.value)}
-              className="w-full p-3 bg-[#151D2F] border border-purple-500/40 rounded-xl text-sm font-bold text-amber-300 outline-none focus:border-purple-400"
+              className={`${inputCls} tabular-nums font-semibold text-[#D9820B]`}
               required
             />
           </div>
 
-          <div className="sm:col-span-3 flex justify-end pt-2">
+          <div className="sm:col-span-3 flex justify-end pt-1">
             <button
               type="submit"
-              className="px-6 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-sm rounded-xl shadow-lg shadow-purple-600/30 flex items-center gap-2 transition-transform hover:scale-105"
+              className="btn-royal-primary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer"
             >
-              <Save size={16} /> Lưu Cài Đặt Sự Kiện
+              <Save size={15} aria-hidden="true" /> Lưu cài đặt sự kiện
             </button>
           </div>
         </form>
       </div>
 
       {/* 2. QUẢN LÝ DANH SÁCH PHẦN THƯỞNG */}
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-xl font-bold text-white flex items-center gap-2">
-              <Sparkles size={20} className="text-amber-400" />
-              Danh Sách Phần Thưởng Sự Kiện Lật Thẻ ({(wizardItems || []).length} món)
+            <h3 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2">
+              <Sparkles size={16} className="text-[#D9820B]" aria-hidden="true" />
+              Danh sách phần thưởng sự kiện Lật Thẻ
+              <span className="text-xs tabular-nums px-2 py-0.5 rounded-md bg-white border border-[#E2E6ED] text-[#4B5563] font-medium">
+                {(wizardItems || []).length} món
+              </span>
             </h3>
-            <p className="text-xs text-slate-400">
-              Admin có thể chọn từ 100% kho item game sẵn có hoặc tùy chỉnh tỉ lệ rơi và bảo hiểm.
+            <p className="text-xs text-[#6B7280] mt-0.5">
+              Chọn từ kho vật phẩm game hoặc tùy chỉnh tỉ lệ rơi và mốc bảo hiểm.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={handleInstallSampleRewards}
-              className="px-4 py-2.5 bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 text-white font-black text-xs rounded-xl shadow-lg transition-transform hover:scale-105 flex items-center gap-1.5"
+              className="btn-surface-secondary rounded-lg !min-h-[36px] text-xs cursor-pointer"
             >
-              <RefreshCw size={15} /> Cài Đặt 8 Quà Mẫu Chuẩn
+              <RefreshCw size={14} aria-hidden="true" /> Cài đặt 8 quà mẫu chuẩn
             </button>
 
             <button
+              type="button"
               onClick={handleOpenCreateModal}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-lg transition-transform hover:scale-105 flex items-center gap-1.5"
+              className="btn-royal-primary rounded-lg !min-h-[36px] text-xs cursor-pointer"
             >
-              <PlusCircle size={16} /> Thêm Phần Thưởng Mới
+              <PlusCircle size={14} aria-hidden="true" /> Thêm phần thưởng mới
             </button>
           </div>
         </div>
 
         {/* BẢNG PHẦN THƯỞNG */}
-        <div className="bg-[#0B1120] border border-purple-500/30 rounded-2xl overflow-hidden shadow-xl">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm border-collapse">
-              <thead>
-                <tr className="bg-purple-950/80 border-b border-purple-500/30 text-purple-300">
-                  <th className="p-3">Hình Ảnh</th>
-                  <th className="p-3">Tên Phần Thưởng</th>
-                  <th className="p-3">Mã ID</th>
-                  <th className="p-3">Tỉ Lệ (%)</th>
-                  <th className="p-3">Số Lượng</th>
-                  <th className="p-3">Giải Đặc Biệt</th>
-                  <th className="p-3 text-right">Thao Tác</th>
+        <div className={panelCls}>
+          <div className="overflow-x-auto max-h-[540px] custom-scrollbar">
+            <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[680px]">
+              <thead className="sticky top-0 z-10 bg-[#F6F7F9] border-b border-[#E2E6ED] text-[#4B5563] text-xs font-semibold">
+                <tr>
+                  <th className="p-3.5 font-semibold">Hình ảnh</th>
+                  <th className="p-3.5 font-semibold">Tên phần thưởng</th>
+                  <th className="p-3.5 font-semibold">Mã ID</th>
+                  <th className="p-3.5 font-semibold">Tỉ lệ (%)</th>
+                  <th className="p-3.5 font-semibold">Số lượng</th>
+                  <th className="p-3.5 font-semibold">Giải đặc biệt</th>
+                  <th className="p-3.5 font-semibold text-right">Thao tác</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-purple-900/30">
+              <tbody className="divide-y divide-[#EEF1F5]">
                 {(wizardItems || []).map((item, idx) => {
                   const isHat = item.is_special || item.type === 'game_hat_legendary' || (item.name && item.name.includes('Nón Huyền Thoại'));
                   return (
-                    <tr key={item.id || idx} className={`hover:bg-purple-950/30 transition-colors ${isHat ? 'bg-amber-950/30' : ''}`}>
-                      <td className="p-3">
-                        <div className="w-12 h-12 rounded-lg bg-purple-950/50 border border-purple-500/30 flex items-center justify-center p-1 overflow-hidden">
+                    <tr key={item.id || idx} className={`hover:bg-[#F6F7F9] transition-colors duration-150 ${isHat ? 'bg-[#FEF6E6]' : 'bg-white'}`}>
+                      <td className="p-3.5">
+                        <div className="w-10 h-10 rounded-lg bg-[#F6F7F9] border border-[#E2E6ED] flex items-center justify-center p-1 overflow-hidden">
                           {item.image ? (
-                            <img 
-                              src={item.image} 
-                              alt={item.name} 
+                            <img
+                              src={item.image}
+                              alt={item.name}
                               className="w-full h-full object-contain"
                               onError={(e) => { e.target.src = '/game-assets/hat_huyen_thoai.png'; }}
                             />
                           ) : (
-                            <span className="text-xl">💨</span>
+                            <ImageIcon size={16} className="text-[#6B7280]" aria-hidden="true" />
                           )}
                         </div>
                       </td>
-                      <td className="p-3">
-                        <span className={`font-black block ${isHat ? 'text-amber-300' : 'text-white'}`}>
+                      <td className="p-3.5">
+                        <span className={`font-semibold block ${isHat ? 'text-[#8A4B00]' : 'text-[#0D1117]'}`}>
                           {item.name}
                         </span>
-                        <span className="text-[11px] text-slate-400 block">{item.type || 'item'}</span>
+                        <span className="text-[11px] text-[#6B7280] block mt-0.5">{item.type || 'item'}</span>
                       </td>
-                      <td className="p-3 font-mono text-[11px] text-purple-300">{item.id}</td>
-                      <td className="p-3 font-black text-amber-300">{item.rate || '10%'}</td>
-                      <td className="p-3 text-slate-300">{item.quantity !== undefined ? item.quantity : 999}</td>
-                      <td className="p-3">
+                      <td className="p-3.5 text-xs text-[#4B5563] tabular-nums">{item.id}</td>
+                      <td className="p-3.5 tabular-nums font-semibold text-[#D9820B]">{item.rate || '10%'}</td>
+                      <td className="p-3.5 tabular-nums text-[#0D1117] font-medium">{item.quantity !== undefined ? item.quantity : 999}</td>
+                      <td className="p-3.5">
                         {isHat ? (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[10px] font-black">
-                            👑 NÓN HUYỀN THOẠI (BẢO HIỂM 120)
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF6E6] text-[#8A4B00] border border-[#FDE68A] text-[11px] font-semibold">
+                            <Crown size={11} aria-hidden="true" /> Nón Huyền Thoại (BH 120)
                           </span>
                         ) : (
-                          <span className="text-slate-500 text-xs">Quà thường</span>
+                          <span className="text-[#6B7280] text-xs">Quà thường</span>
                         )}
                       </td>
-                      <td className="p-3 text-right">
+                      <td className="p-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
+                            type="button"
                             onClick={() => handleOpenEditModal(item)}
-                            className="p-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/40 text-blue-400 transition-colors"
+                            aria-label={`Chỉnh sửa ${item.name}`}
+                            className="p-2 rounded-lg bg-white hover:bg-[#EEF1F5] text-[#4B5563] hover:text-[#0D1117] border border-[#E2E6ED] transition-colors duration-150 cursor-pointer"
                             title="Chỉnh sửa"
                           >
-                            <Edit3 size={15} />
+                            <Edit3 size={14} />
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleDeleteItem(item.id)}
-                            className="p-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 text-rose-400 transition-colors"
+                            aria-label={`Xóa ${item.name}`}
+                            className="p-2 rounded-lg bg-[#FEF2F2] hover:bg-[#C81B3A] text-[#C81B3A] hover:text-white border border-[#FECACA] transition-colors duration-150 cursor-pointer"
                             title="Xóa"
                           >
-                            <Trash2 size={15} />
+                            <Trash2 size={14} />
                           </button>
                         </div>
                       </td>
@@ -601,344 +633,411 @@ export default function WizardAdminPanel(props) {
 
       {/* MODAL 1: THÊM / CHỈNH SỬA PHẦN THƯỞNG */}
       {showItemModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6 animate-fade-in">
-          <div className="bg-[#130b29] border border-purple-500/50 rounded-3xl w-full max-w-xl p-6 shadow-2xl relative space-y-5 max-h-[90vh] overflow-y-auto">
-            
-            <button
-              onClick={() => setShowItemModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white p-2 rounded-xl bg-purple-950/60"
-            >
-              <X size={20} />
-            </button>
-
-            <div className="border-b border-purple-900/40 pb-3">
-              <h3 className="text-xl font-black text-amber-300 flex items-center gap-2">
-                {editingItem ? <Edit3 size={20} /> : <PlusCircle size={20} />}
-                {editingItem ? 'Chỉnh Sửa Phần Thưởng' : 'Thêm Phần Thưởng Mới'}
-              </h3>
-              <p className="text-xs text-slate-400">
-                Sử dụng nút "Chọn từ kho Item game" để tự động điền ID, Tên và Hình ảnh chuẩn xác nhất.
-              </p>
-            </div>
-
-            {/* NÚT MỞ BỘ CHỌN ITEM THÔNG MINH */}
-            <div className="p-3 bg-purple-950/60 border border-purple-500/40 rounded-2xl flex items-center justify-between">
+        <div className="fixed inset-0 bg-[#0D1117]/60 z-50 flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
               <div>
-                <span className="text-xs font-bold text-white block">Bộ Chọn Vật Phẩm Game (Visual Item Picker)</span>
-                <span className="text-[11px] text-purple-300">Quét 100% kho vật phẩm & hình ảnh trong game</span>
+                <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                  {editingItem ? <Edit3 size={16} className="text-[#0A58CA]" aria-hidden="true" /> : <PlusCircle size={16} className="text-[#0A58CA]" aria-hidden="true" />}
+                  {editingItem ? 'Chỉnh sửa phần thưởng' : 'Thêm phần thưởng mới'}
+                </h3>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  Dùng &quot;Chọn từ kho item&quot; để tự động điền ID, tên và hình ảnh chuẩn.
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowPickerModal(true)}
-                className="px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-1.5"
+                aria-label="Đóng"
+                onClick={() => setShowItemModal(false)}
+                className="text-[#6B7280] hover:text-[#0D1117] p-1.5 rounded-lg hover:bg-[#EEF1F5] transition-colors duration-150 cursor-pointer"
               >
-                <Search size={14} /> Chọn Từ Kho Item
+                <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveItem} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="p-5 space-y-4 overflow-y-auto custom-scrollbar flex-1">
+              {/* NÚT MỞ BỘ CHỌN ITEM THÔNG MINH */}
+              <div className="p-3.5 bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <label className="text-xs text-slate-400 font-bold block mb-1">Mã ID Phần Thưởng</label>
-                  <input
-                    type="text"
-                    value={formId}
-                    onChange={(e) => setFormId(e.target.value)}
-                    className="w-full p-2.5 bg-[#1c1238] border border-purple-500/30 rounded-xl text-xs font-mono text-white outline-none focus:border-purple-400"
-                    placeholder="WIZARD_HAT_LEGENDARY"
-                    required
-                  />
+                  <span className="text-xs font-semibold text-[#0D1117] block">Bộ chọn vật phẩm game</span>
+                  <span className="text-[11px] text-[#6B7280]">Quét toàn bộ kho vật phẩm &amp; hình ảnh trong game</span>
                 </div>
-
-                <div>
-                  <label className="text-xs text-slate-400 font-bold block mb-1">Tên Phần Thưởng Hiển Thị</label>
-                  <input
-                    type="text"
-                    value={formName}
-                    onChange={(e) => setFormName(e.target.value)}
-                    className="w-full p-2.5 bg-[#1c1238] border border-purple-500/30 rounded-xl text-xs font-bold text-amber-300 outline-none focus:border-purple-400"
-                    placeholder="Nón Huyền Thoại"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="text-xs text-slate-400 font-bold block mb-1">Tỉ Lệ Rơi (%)</label>
-                  <input
-                    type="text"
-                    value={formRate}
-                    onChange={(e) => setFormRate(e.target.value)}
-                    className="w-full p-2.5 bg-[#1c1238] border border-purple-500/30 rounded-xl text-xs font-black text-rose-400 outline-none focus:border-purple-400"
-                    placeholder="0.5%"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs text-slate-400 font-bold block mb-1">Số Lượng Kho</label>
-                  <input
-                    type="number"
-                    value={formQuantity}
-                    onChange={(e) => setFormQuantity(e.target.value)}
-                    className="w-full p-2.5 bg-[#1c1238] border border-purple-500/30 rounded-xl text-xs font-bold text-white outline-none focus:border-purple-400"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs text-slate-400 font-bold block mb-1">Giá Trị Cộng (Value)</label>
-                  <input
-                    type="number"
-                    value={formValue}
-                    onChange={(e) => setFormValue(e.target.value)}
-                    className="w-full p-2.5 bg-[#1c1238] border border-purple-500/30 rounded-xl text-xs font-bold text-white outline-none focus:border-purple-400"
-                  />
-                </div>
-              </div>
-
-              {/* HÌNH ẢNH & PREVIEW */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs text-slate-400 font-bold">Hình Ảnh Phần Thưởng</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowImageGallery(true)}
-                    className="text-xs text-purple-300 hover:text-white font-bold flex items-center gap-1 underline"
-                  >
-                    <ImageIcon size={14} /> Đổi ảnh từ kho ảnh có sẵn
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <div className="w-16 h-16 rounded-xl bg-purple-950/60 border border-purple-500/40 p-1 flex items-center justify-center shrink-0 overflow-hidden">
-                    {formImage ? (
-                      <img 
-                        src={formImage} 
-                        alt="Preview" 
-                        className="w-full h-full object-contain"
-                        onError={(e) => { e.target.src = '/game-assets/hat_huyen_thoai.png'; }}
-                      />
-                    ) : (
-                      <span className="text-xl">💨</span>
-                    )}
-                  </div>
-
-                  <input
-                    type="text"
-                    value={formImage || ''}
-                    onChange={(e) => setFormImage(e.target.value)}
-                    className="flex-1 p-2.5 bg-[#1c1238] border border-purple-500/30 rounded-xl text-xs font-mono text-slate-300 outline-none focus:border-purple-400"
-                    placeholder="/game-assets/hat_huyen_thoai.png hoặc URL ảnh..."
-                  />
-                </div>
-              </div>
-
-              {/* CHECKBOXES: BẢO HIỂM & THÔNG BÁO */}
-              <div className="p-3 bg-purple-950/40 border border-purple-500/20 rounded-2xl space-y-2">
-                <label className="flex items-center gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formIsSpecial}
-                    onChange={(e) => setFormIsSpecial(e.target.checked)}
-                    className="w-4 h-4 accent-amber-400 rounded"
-                  />
-                  <span className="text-xs font-black text-amber-300 flex items-center gap-1">
-                    <Crown size={15} /> Đặt làm Giải Đặc Biệt / Bảo Hiểm (Nón Huyền Thoại)
-                  </span>
-                </label>
-
-                <label className="flex items-center gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formNotify}
-                    onChange={(e) => setFormNotify(e.target.checked)}
-                    className="w-4 h-4 accent-purple-400 rounded"
-                  />
-                  <span className="text-xs font-bold text-slate-300">
-                    Phát thông báo chúc mừng trên Discord Bot & Website khi trúng
-                  </span>
-                </label>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3">
                 <button
                   type="button"
-                  onClick={() => setShowItemModal(false)}
-                  className="px-5 py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold text-xs hover:bg-slate-700"
+                  onClick={() => setShowPickerModal(true)}
+                  className="btn-royal-primary rounded-lg !min-h-[34px] !py-1.5 !px-3 text-xs cursor-pointer"
                 >
-                  Hủy Bỏ
-                </button>
-                <button
-                  type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs shadow-lg shadow-purple-600/30 flex items-center gap-1.5"
-                >
-                  <Save size={15} /> Lưu Phần Thưởng
+                  <Search size={14} aria-hidden="true" /> Chọn từ kho item
                 </button>
               </div>
-            </form>
+
+              <form onSubmit={handleSaveItem} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="wiz-item-id" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mã ID phần thưởng</label>
+                    <input
+                      id="wiz-item-id"
+                      type="text"
+                      value={formId}
+                      onChange={(e) => setFormId(e.target.value)}
+                      className={`${inputCls} text-xs`}
+                      placeholder="WIZARD_HAT_LEGENDARY…"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="wiz-item-name" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tên phần thưởng hiển thị</label>
+                    <input
+                      id="wiz-item-name"
+                      type="text"
+                      value={formName}
+                      onChange={(e) => setFormName(e.target.value)}
+                      className={`${inputCls} text-xs font-medium`}
+                      placeholder="Nón Huyền Thoại…"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label htmlFor="wiz-item-rate" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tỉ lệ rơi (%)</label>
+                    <input
+                      id="wiz-item-rate"
+                      type="text"
+                      value={formRate}
+                      onChange={(e) => setFormRate(e.target.value)}
+                      className={`${inputCls} text-xs tabular-nums font-semibold text-[#D9820B]`}
+                      placeholder="0.5%"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="wiz-item-qty" className="text-xs text-[#4B5563] font-medium block mb-1.5">Số lượng kho</label>
+                    <input
+                      id="wiz-item-qty"
+                      type="number"
+                      value={formQuantity}
+                      onChange={(e) => setFormQuantity(e.target.value)}
+                      className={`${inputCls} text-xs tabular-nums font-semibold`}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="wiz-item-val" className="text-xs text-[#4B5563] font-medium block mb-1.5">Giá trị cộng (Value)</label>
+                    <input
+                      id="wiz-item-val"
+                      type="number"
+                      value={formValue}
+                      onChange={(e) => setFormValue(e.target.value)}
+                      className={`${inputCls} text-xs tabular-nums font-semibold`}
+                    />
+                  </div>
+                </div>
+
+                {/* HÌNH ẢNH & PREVIEW */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="wiz-item-img" className="text-xs text-[#4B5563] font-medium">Hình ảnh phần thưởng</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowImageGallery(true)}
+                      className="text-xs text-[#0A58CA] hover:underline font-medium flex items-center gap-1 cursor-pointer"
+                    >
+                      <ImageIcon size={13} aria-hidden="true" /> Đổi ảnh từ kho ảnh có sẵn
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-lg bg-[#F6F7F9] border border-[#E2E6ED] p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                      {formImage ? (
+                        <img
+                          src={formImage}
+                          alt="Preview"
+                          className="w-full h-full object-contain"
+                          onError={(e) => { e.target.src = '/game-assets/hat_huyen_thoai.png'; }}
+                        />
+                      ) : (
+                        <ImageIcon size={18} className="text-[#6B7280]" aria-hidden="true" />
+                      )}
+                    </div>
+
+                    <input
+                      id="wiz-item-img"
+                      type="text"
+                      value={formImage || ''}
+                      onChange={(e) => setFormImage(e.target.value)}
+                      className={`${inputCls} flex-1 text-xs`}
+                      placeholder="/game-assets/hat_huyen_thoai.png hoặc URL ảnh…"
+                    />
+                  </div>
+                </div>
+
+                {/* CHECKBOXES: BẢO HIỂM & THÔNG BÁO */}
+                <div className="p-3.5 bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl space-y-2.5">
+                  <label className="flex items-center gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formIsSpecial}
+                      onChange={(e) => setFormIsSpecial(e.target.checked)}
+                      className="w-4 h-4 accent-[#D9820B] rounded cursor-pointer"
+                    />
+                    <span className="text-xs font-semibold text-[#8A4B00] flex items-center gap-1.5">
+                      <Crown size={14} aria-hidden="true" /> Đặt làm Giải Đặc Biệt / Bảo Hiểm (Nón Huyền Thoại)
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formNotify}
+                      onChange={(e) => setFormNotify(e.target.checked)}
+                      className="w-4 h-4 accent-[#0D8A5E] rounded cursor-pointer"
+                    />
+                    <span className="text-xs font-medium text-[#0D1117]">
+                      Phát thông báo chúc mừng trên Discord Bot &amp; Website khi trúng
+                    </span>
+                  </label>
+                </div>
+
+                <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E2E6ED]">
+                  <button
+                    type="button"
+                    onClick={() => setShowItemModal(false)}
+                    className="btn-surface-secondary rounded-lg !min-h-[38px] text-xs cursor-pointer"
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="submit"
+                    className={`${emeraldBtnCls} !min-h-[38px] text-xs cursor-pointer`}
+                  >
+                    <Save size={14} aria-hidden="true" /> Lưu phần thưởng
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}
 
       {/* MODAL 2: VISUAL ITEM PICKER (CHỌN 100% KHO ITEM GAME SẴN CÓ) */}
       {showPickerModal && (
-        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-6 animate-fade-in">
-          <div className="bg-[#120a26] border-2 border-purple-500/60 rounded-3xl w-full max-w-4xl p-6 shadow-2xl relative space-y-5 max-h-[90vh] flex flex-col">
-            
-            <button
-              onClick={() => setShowPickerModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white p-2 rounded-xl bg-purple-950/60"
-            >
-              <X size={20} />
-            </button>
-
-            <div>
-              <h3 className="text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-purple-300 via-pink-200 to-amber-300 flex items-center gap-2">
-                <Sparkles size={22} className="text-amber-300" />
-                Kho Vật Phẩm & Hình Ảnh Game (Visual Item Picker)
-              </h3>
-              <p className="text-xs text-slate-400 mt-1">
-                Nhấp chuột vào bất kỳ vật phẩm nào để hệ thống tự động điền Mã ID, Tên, Loại và Hình ảnh.
-              </p>
+        <div className="fixed inset-0 bg-[#0D1117]/60 z-50 flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                  <Sparkles size={16} className="text-[#D9820B]" aria-hidden="true" />
+                  Kho vật phẩm &amp; hình ảnh game
+                </h3>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  Chọn vật phẩm bất kỳ để tự động điền Mã ID, Tên, Loại và Hình ảnh.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setShowPickerModal(false)}
+                className="text-[#6B7280] hover:text-[#0D1117] p-1.5 rounded-lg hover:bg-[#EEF1F5] transition-colors duration-150 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
             </div>
 
-            {/* THANH TÌM KIẾM & BỘ LỌC LOẠI */}
-            <div className="flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search size={16} className="absolute left-3.5 top-3 text-slate-400" />
-                <input
-                  type="text"
-                  value={pickerSearch}
-                  onChange={(e) => setPickerSearch(e.target.value)}
-                  placeholder="Tìm kiếm theo tên hoặc mã ID (ví dụ: Nón, Kiếm, Giáp, Đá, Rương...)"
-                  className="w-full pl-10 pr-4 py-2.5 bg-[#1b1036] border border-purple-500/30 rounded-xl text-xs font-bold text-white outline-none focus:border-purple-400"
-                />
+            <div className="p-5 space-y-4 flex-1 flex flex-col min-h-0">
+              {/* THANH TÌM KIẾM & BỘ LỌC LOẠI */}
+              <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+                <div className="relative flex-1">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" aria-hidden="true" />
+                  <input
+                    type="text"
+                    aria-label="Tìm kiếm vật phẩm"
+                    value={pickerSearch}
+                    onChange={(e) => setPickerSearch(e.target.value)}
+                    placeholder="Tìm theo tên hoặc mã ID (Nón, Kiếm, Giáp, Đá, Rương…)"
+                    className="w-full h-9 pl-9 pr-3 input-light text-xs font-medium"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide py-0.5">
+                  {[
+                    { id: 'all', label: 'Tất cả' },
+                    { id: 'hat', label: 'Nón & Bảo Vật' },
+                    { id: 'equipment', label: 'Trang Bị' },
+                    { id: 'chests', label: 'Rương & Lượt' },
+                    { id: 'cards', label: 'Thẻ Chức Năng' },
+                    { id: 'materials', label: 'Nguyên Liệu' },
+                    { id: 'currency', label: 'Tiền Tệ' }
+                  ].map(cat => (
+                    <button
+                      type="button"
+                      key={cat.id}
+                      onClick={() => setPickerCategory(cat.id)}
+                      className={`h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer border ${
+                        pickerCategory === cat.id
+                          ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
+                          : 'bg-white border-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9]'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide py-1">
-                {[
-                  { id: 'all', label: 'Tất cả' },
-                  { id: 'hat', label: 'Nón & Bảo Vật' },
-                  { id: 'equipment', label: 'Trang Bị' },
-                  { id: 'chests', label: 'Rương & Lượt' },
-                  { id: 'cards', label: 'Thẻ Chức Năng' },
-                  { id: 'materials', label: 'Nguyên Liệu' },
-                  { id: 'currency', label: 'Tiền Tệ' }
-                ].map(cat => (
-                  <button
-                    key={cat.id}
-                    onClick={() => setPickerCategory(cat.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                      pickerCategory === cat.id 
-                        ? 'bg-purple-600 text-white' 
-                        : 'bg-purple-950/60 text-purple-300 hover:bg-purple-900/60'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+              {/* DANH SÁCH ITEM GRID */}
+              <div className="flex-1 overflow-y-auto custom-scrollbar grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pr-1">
+                {filteredCatalog.map((item, idx) => {
+                  const isHat = item.category === 'hat';
+                  return (
+                    <button
+                      type="button"
+                      key={item.id || idx}
+                      onClick={() => handleSelectFromPicker(item)}
+                      className={`p-2.5 rounded-xl border text-left transition-colors duration-150 cursor-pointer flex items-center gap-3 group ${
+                        isHat
+                          ? 'bg-[#FEF6E6] border-[#FDE68A] hover:border-[#D9820B]'
+                          : 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0A58CA] hover:bg-[#EFF6FF]/60'
+                      }`}
+                    >
+                      <div className="w-10 h-10 rounded-lg bg-white border border-[#E2E6ED] p-1 flex items-center justify-center shrink-0">
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="w-full h-full object-contain"
+                            onError={(e) => { e.target.src = '/game-assets/hat_huyen_thoai.png'; }}
+                          />
+                        ) : (
+                          <ImageIcon size={16} className="text-[#6B7280]" aria-hidden="true" />
+                        )}
+                      </div>
 
-            {/* DANH SÁCH ITEM GRID */}
-            <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 pr-1">
-              {filteredCatalog.map((item, idx) => {
-                const isHat = item.category === 'hat';
-                return (
-                  <div
-                    key={item.id || idx}
-                    onClick={() => handleSelectFromPicker(item)}
-                    className={`p-2.5 rounded-2xl border transition-all cursor-pointer flex items-center gap-3 group hover:scale-[1.02] ${
-                      isHat 
-                        ? 'bg-gradient-to-r from-amber-950/60 to-purple-950/60 border-amber-400/60 hover:border-amber-400' 
-                        : 'bg-[#180e33]/80 border-purple-500/20 hover:border-purple-500/60 hover:bg-purple-950/50'
-                    }`}
-                  >
-                    <div className="w-12 h-12 rounded-xl bg-purple-950/80 border border-purple-500/30 p-1 flex items-center justify-center shrink-0">
-                      {item.image ? (
-                        <img 
-                          src={item.image} 
-                          alt={item.name} 
-                          className="w-full h-full object-contain filter drop-shadow-[0_0_4px_rgba(0,0,0,0.5)]"
-                          onError={(e) => { e.target.src = '/game-assets/hat_huyen_thoai.png'; }}
-                        />
-                      ) : (
-                        <span className="text-xl">💨</span>
-                      )}
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`text-xs font-black truncate block ${isHat ? 'text-amber-300' : 'text-white'}`}>
+                      <div className="flex-1 min-w-0">
+                        <span className={`text-xs font-semibold truncate block ${isHat ? 'text-[#8A4B00]' : 'text-[#0D1117]'}`}>
                           {item.name}
                         </span>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-[10px] text-[#6B7280] truncate">{item.id}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-[#E2E6ED] text-[#4B5563] shrink-0">
+                            {item.tier || item.category}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-[10px] text-purple-300/80 font-mono">{item.id}</span>
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-900/50 text-slate-300 font-bold">
-                          {item.tier || item.category}
-                        </span>
-                      </div>
-                    </div>
 
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity text-amber-300 text-xs font-bold pr-2">
-                      Chọn ➔
-                    </div>
-                  </div>
-                );
-              })}
+                      <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-[#0A58CA] text-xs font-semibold shrink-0">
+                        Chọn
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-
           </div>
         </div>
       )}
 
       {/* MODAL 3: KHO ẢNH SẴN CÓ ĐỂ ĐỔI NHANH (IMAGE GALLERY) */}
       {showImageGallery && (
-        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-6 animate-fade-in">
-          <div className="bg-[#120a26] border-2 border-purple-500/60 rounded-3xl w-full max-w-3xl p-6 shadow-2xl relative space-y-4 max-h-[85vh] flex flex-col">
-            
-            <button
-              onClick={() => setShowImageGallery(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white p-2 rounded-xl bg-purple-950/60"
-            >
-              <X size={20} />
-            </button>
-
-            <div>
-              <h3 className="text-lg font-black text-amber-300 flex items-center gap-2">
-                <ImageIcon size={20} /> Thư Viện Ảnh Vật Phẩm Sẵn Có
-              </h3>
-              <p className="text-xs text-slate-400">
-                Nhấp chuột vào bất kỳ biểu tượng nào để đổi ảnh ngay lập tức.
-              </p>
+        <div className="fixed inset-0 bg-[#0D1117]/60 z-50 flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                  <ImageIcon size={16} className="text-[#0A58CA]" aria-hidden="true" /> Thư viện ảnh vật phẩm có sẵn
+                </h3>
+                <p className="text-xs text-[#6B7280] mt-0.5">
+                  Chọn biểu tượng để đổi ảnh ngay.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setShowImageGallery(false)}
+                className="text-[#6B7280] hover:text-[#0D1117] p-1.5 rounded-lg hover:bg-[#EEF1F5] transition-colors duration-150 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3 pr-1">
+            <div className="p-5 flex-1 overflow-y-auto custom-scrollbar grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3">
               {availableImagesList.map((imgUrl, idx) => (
-                <div
+                <button
+                  type="button"
                   key={idx}
+                  aria-label={`Chọn ảnh ${imgUrl}`}
                   onClick={() => {
                     setFormImage(imgUrl);
                     setShowImageGallery(false);
                     if (typeof showToast === 'function') showToast("Đã đổi hình ảnh!", "success");
                   }}
-                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-purple-950/60 border p-2 flex items-center justify-center cursor-pointer transition-all hover:scale-110 hover:border-amber-400 ${
-                    formImage === imgUrl ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-purple-500/30'
+                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#F6F7F9] border p-2 flex items-center justify-center cursor-pointer transition-colors duration-150 hover:border-[#0A58CA] ${
+                    formImage === imgUrl ? 'border-[#0A58CA] ring-2 ring-[#0A58CA]/25 bg-[#EFF6FF]' : 'border-[#E2E6ED]'
                   }`}
                 >
-                  <img 
-                    src={imgUrl} 
-                    alt="Asset" 
+                  <img
+                    src={imgUrl}
+                    alt="Asset"
                     className="w-full h-full object-contain"
                     onError={(e) => { e.target.style.display = 'none'; }}
                   />
-                </div>
+                </button>
               ))}
             </div>
+          </div>
+        </div>
+      )}
 
+      {/* MODAL XÁC NHẬN NỘI BỘ */}
+      {confirmModal && (
+        <div className="fixed inset-0 bg-[#0D1117]/60 z-[70] flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] w-full max-w-sm overflow-hidden"
+          >
+            <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold text-[#0D1117]">{confirmModal.title}</h4>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setConfirmModal(null)}
+                className="text-[#6B7280] hover:text-[#0D1117] p-1 rounded-lg hover:bg-[#EEF1F5] cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
+                {confirmModal.message}
+              </p>
+              <div className="flex gap-2.5 pt-2 border-t border-[#E2E6ED]">
+                <button
+                  type="button"
+                  onClick={() => setConfirmModal(null)}
+                  className="flex-1 btn-surface-secondary rounded-lg !min-h-[38px] text-xs cursor-pointer"
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const action = confirmModal.onConfirm;
+                    setConfirmModal(null);
+                    if (typeof action === 'function') action();
+                  }}
+                  className={`flex-1 rounded-lg !min-h-[38px] text-xs cursor-pointer ${
+                    confirmModal.tone === 'danger' ? 'btn-crimson-danger' : 'btn-royal-primary'
+                  }`}
+                >
+                  {confirmModal.confirmLabel || 'Xác nhận'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

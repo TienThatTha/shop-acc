@@ -3,34 +3,130 @@
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #0A0B0E;
-  --bg-surface: #111318;
-  --bg-surface-2: #171A21;
-  --bg-surface-3: #1E222C;
-  --border-hairline: rgba(255, 255, 255, 0.07);
-  --border-hairline-hover: rgba(255, 255, 255, 0.14);
-  --accent-jade: #10B981;
-  --accent-jade-hover: #059669;
-  --accent-gold: #E5A93C;
-  --accent-crimson: #E5484D;
-  --accent-cobalt: #3B82F6;
-  --text-primary: #F3F4F6;
-  --text-secondary: #9CA3AF;
-  --text-muted: #6B7280;
-  --shadow-obsidian: 0 12px 32px -8px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-obsidian-sm: 0 6px 16px -4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  /* Sảnh Giao Dịch Hoàng Gia — Dual-Surface Gaming Commerce */
+  --commerce-canvas: #F6F7F9;
+  --commerce-surface: #FFFFFF;
+  --commerce-well: #EEF1F5;
+  --commerce-border: #E2E6ED;
+  --commerce-border-rgba: rgba(13, 17, 23, 0.08);
+  --commerce-ink: #0D1117;
+  --commerce-ink-secondary: #4B5563;
+  --commerce-ink-muted: #6B7280;
+
+  --cinema-canvas: #0B0D11;
+  --cinema-surface: #131720;
+  --cinema-elevated: #1B202C;
+  --cinema-border: rgba(255, 255, 255, 0.09);
+  --cinema-ink: #F8FAFC;
+  --cinema-ink-secondary: #CBD5E1;
+  --cinema-ink-muted: #94A3B8;
+
+  --royal-default: #0A58CA;
+  --royal-hover: #0847A6;
+  --ember-default: #C83717;
+  --ember-hover: #A62C12;
+  --amber-default: #D9820B;
+  --amber-bright: #F5A623;
+  --amber-hover: #EE8E00;
+  --emerald-default: #0D8A5E;
+  --emerald-bright: #10B981;
+  --emerald-hover: #059669;
+  --crimson-default: #C81B3A;
+  --crimson-hover: #E11D48;
+
+  /* Backward-compatible V5 variable aliases */
+  --pearl-canvas: var(--commerce-canvas);
+  --pearl-surface: var(--commerce-surface);
+  --pearl-subtle: var(--commerce-well);
+  --pearl-border: var(--commerce-border);
+  --pearl-border-rgba: var(--commerce-border-rgba);
+  --pearl-ink: var(--commerce-ink);
+  --pearl-ink-secondary: var(--commerce-ink-secondary);
+  --pearl-ink-muted: var(--commerce-ink-muted);
+
+  --ps-blue: var(--royal-default);
+  --ps-blue-hover: var(--royal-hover);
+  --ps-commerce: var(--ember-default);
+  --ps-commerce-hover: var(--ember-hover);
+  --ps-gold: var(--amber-bright);
+  --ps-gold-hover: var(--amber-hover);
+  --ps-danger: var(--crimson-default);
+  --ps-danger-hover: var(--crimson-hover);
+  --ps-emerald: var(--emerald-default);
+  --ps-emerald-hover: var(--emerald-hover);
+
+  /* Motion Curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* Legacy CSS variable aliases for unmigrated components */
+  --bg-canvas: var(--cinema-canvas);
+  --bg-subtle: var(--cinema-surface);
+  --bg-surface: var(--cinema-surface);
+  --bg-hover: var(--cinema-elevated);
+  --bg-input: #0B0D11;
+  --border-subtle: var(--cinema-border);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --ink-primary: var(--cinema-ink);
+  --ink-secondary: var(--cinema-ink-secondary);
+  --ink-muted: var(--cinema-ink-muted);
+  --bg-ground: var(--cinema-canvas);
+  --bg-panel: var(--cinema-surface);
+  --bg-elevated: var(--cinema-elevated);
+  --bg-well: var(--cinema-surface);
+  --bg-surface-2: var(--cinema-elevated);
+  --bg-surface-3: var(--cinema-elevated);
+  --border-armory: var(--cinema-border);
+  --border-armory-hover: var(--border-strong);
+  --border-hairline: var(--cinema-border);
+  --border-hairline-hover: var(--border-strong);
+  --border-gold-dim: var(--border-strong);
+  --gold-primary: var(--amber-bright);
+  --gold-hover: var(--amber-hover);
+  --gold-dim: var(--cinema-ink-secondary);
+  --gold-ink: #0D1117;
+  --crimson-action: var(--crimson-default);
+  --crimson-hover: var(--crimson-hover);
+  --jade-signal: var(--emerald-bright);
+  --cobalt-info: var(--royal-default);
+  --accent-jade: var(--emerald-bright);
+  --accent-jade-hover: var(--emerald-hover);
+  --accent-gold: var(--amber-bright);
+  --accent-crimson: var(--crimson-default);
+  --accent-cobalt: var(--royal-default);
+  --text-primary: var(--cinema-ink);
+  --text-secondary: var(--cinema-ink-secondary);
+  --text-muted: var(--cinema-ink-muted);
+  --shadow-armory-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-armory: 0 4px 16px rgba(0, 0, 0, 0.5);
+  --shadow-armory-lg: 0 12px 32px rgba(0, 0, 0, 0.65);
+  --shadow-armory-inset: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+  --shadow-obsidian: var(--shadow-armory);
+  --shadow-obsidian-sm: var(--shadow-armory-sm);
+}
+
+html.dark {
+  color-scheme: dark;
+  --commerce-canvas: #0B0D11;
+  --commerce-surface: #131720;
+  --commerce-well: #1B202C;
+  --commerce-border: rgba(255, 255, 255, 0.10);
+  --commerce-border-rgba: rgba(255, 255, 255, 0.10);
+  --commerce-ink: #F8FAFC;
+  --commerce-ink-secondary: #CBD5E1;
+  --commerce-ink-muted: #94A3B8;
 }
 
 @layer base {
   html {
-    color-scheme: dark;
-    background-color: var(--bg-canvas);
+    color-scheme: light;
+    background-color: var(--commerce-canvas);
   }
 
   body {
-    background-color: var(--bg-canvas);
-    color: var(--text-primary);
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    background-color: var(--commerce-canvas);
+    color: var(--commerce-ink);
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', 'Roboto', sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -41,55 +137,607 @@
   }
 
   ::selection {
-    background-color: rgba(16, 185, 129, 0.28);
-    color: #F3F4F6;
+    background-color: rgba(10, 88, 202, 0.18);
+    color: #0D1117;
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent-jade);
+    outline: 2px solid #0A58CA;
     outline-offset: 2px;
   }
 }
 
+@keyframes modalEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes dropdownEnter {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes heroSlideProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @layer components {
-  .obsidian-surface {
-    background-color: var(--bg-surface);
-    border: 1px solid var(--border-hairline);
-    box-shadow: var(--shadow-obsidian);
+  /* === SẢNH GIAO DỊCH HOÀNG GIA — SEMANTIC BUTTONS & INPUTS === */
+  .btn-royal-primary,
+  .btn-ps-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1.25rem;
+    border-radius: 9999px;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: #0A58CA;
+    color: #FFFFFF;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-royal-primary:hover:not(:disabled),
+  .btn-ps-primary:hover:not(:disabled) {
+    background-color: #0847A6;
+    box-shadow: 0 4px 14px -2px rgba(10, 88, 202, 0.35);
+  }
+  .btn-royal-primary:active:not(:disabled),
+  .btn-ps-primary:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-royal-primary:disabled,
+  .btn-ps-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
-  .obsidian-surface-2 {
-    background-color: var(--bg-surface-2);
-    border: 1px solid var(--border-hairline);
-    box-shadow: var(--shadow-obsidian-sm);
+  .btn-ember-commerce,
+  .btn-ps-commerce {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1.25rem;
+    border-radius: 9999px;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 700;
+    background-color: #C83717;
+    color: #FFFFFF;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-ember-commerce:hover:not(:disabled),
+  .btn-ps-commerce:hover:not(:disabled) {
+    background-color: #A62C12;
+    box-shadow: 0 4px 14px -2px rgba(200, 55, 23, 0.35);
+  }
+  .btn-ember-commerce:active:not(:disabled),
+  .btn-ps-commerce:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-ember-commerce:disabled,
+  .btn-ps-commerce:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
-  .obsidian-input {
-    background-color: var(--bg-surface-2);
-    border: 1px solid var(--border-hairline);
-    color: var(--text-primary);
-    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  .btn-amber-gold,
+  .btn-ps-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1.25rem;
+    border-radius: 9999px;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 700;
+    background-color: #F5A623;
+    color: #0D1117;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-amber-gold:hover:not(:disabled),
+  .btn-ps-gold:hover:not(:disabled) {
+    background-color: #EE8E00;
+    box-shadow: 0 4px 14px -2px rgba(245, 166, 35, 0.35);
+  }
+  .btn-amber-gold:active:not(:disabled),
+  .btn-ps-gold:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-amber-gold:disabled,
+  .btn-ps-gold:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
-  .obsidian-input::placeholder {
-    color: var(--text-muted);
+  .btn-mint-success {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1.25rem;
+    border-radius: 9999px;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: #0D8A5E;
+    color: #FFFFFF;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-mint-success:hover:not(:disabled) {
+    background-color: #059669;
+    box-shadow: 0 4px 14px -2px rgba(13, 138, 94, 0.32);
+  }
+  .btn-mint-success:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-mint-success:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
-  .obsidian-input:hover {
-    border-color: var(--border-hairline-hover);
+  .btn-surface-secondary,
+  .btn-ps-secondary-light {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1.125rem;
+    border-radius: 9999px;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: #FFFFFF;
+    color: #0D1117;
+    border: 1px solid rgba(13, 17, 23, 0.14);
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-surface-secondary:hover:not(:disabled),
+  .btn-ps-secondary-light:hover:not(:disabled) {
+    background-color: #EEF1F5;
+    border-color: rgba(13, 17, 23, 0.24);
+  }
+  .btn-surface-secondary:active:not(:disabled),
+  .btn-ps-secondary-light:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-surface-secondary:disabled,
+  .btn-ps-secondary-light:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
-  .obsidian-input:focus {
+  .btn-cinema-secondary,
+  .btn-ps-secondary-dark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1.125rem;
+    border-radius: 9999px;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #F8FAFC;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-cinema-secondary:hover:not(:disabled),
+  .btn-ps-secondary-dark:hover:not(:disabled) {
+    background-color: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.3);
+  }
+  .btn-cinema-secondary:active:not(:disabled),
+  .btn-ps-secondary-dark:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-cinema-secondary:disabled,
+  .btn-ps-secondary-dark:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-crimson-danger,
+  .btn-ps-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1.125rem;
+    border-radius: 9999px;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: #C81B3A;
+    color: #FFFFFF;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-crimson-danger:hover:not(:disabled),
+  .btn-ps-danger:hover:not(:disabled) {
+    background-color: #E11D48;
+    box-shadow: 0 4px 14px -2px rgba(200, 27, 58, 0.35);
+  }
+  .btn-crimson-danger:active:not(:disabled),
+  .btn-ps-danger:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-crimson-danger:disabled,
+  .btn-ps-danger:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* === INPUTS & CONCENTRIC IMAGE OUTLINES === */
+  .input-light {
+    background-color: #FFFFFF;
+    border: 1px solid rgba(13, 17, 23, 0.14);
+    border-radius: 0.5rem;
+    color: #0D1117;
+    transition:
+      border-color 150ms var(--ease-out),
+      background-color 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out);
+  }
+  .input-light::placeholder {
+    color: #6B7280;
+  }
+  .input-light:hover:not(:disabled) {
+    border-color: rgba(13, 17, 23, 0.28);
+  }
+  .input-light:focus {
     outline: none;
-    border-color: var(--accent-jade);
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+    border-color: #0A58CA;
+    box-shadow: 0 0 0 3px rgba(10, 88, 202, 0.14);
+  }
+  .input-light:focus-visible {
+    outline: 2px solid #0A58CA;
+    outline-offset: 1px;
+  }
+
+  .input-dark {
+    background-color: #0B0D11;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 0.5rem;
+    color: #F8FAFC;
+    transition:
+      border-color 150ms var(--ease-out),
+      background-color 150ms var(--ease-out),
+      box-shadow 150ms var(--ease-out);
+  }
+  .input-dark::placeholder {
+    color: #94A3B8;
+  }
+  .input-dark:hover:not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+  .input-dark:focus {
+    outline: none;
+    border-color: #0A58CA;
+    box-shadow: 0 0 0 3px rgba(10, 88, 202, 0.22);
+  }
+  .input-dark:focus-visible {
+    outline: 2px solid #38BDF8;
+    outline-offset: 1px;
+  }
+
+  .img-outline-light {
+    outline: 1px solid rgba(0, 0, 0, 0.08);
+    outline-offset: -1px;
+  }
+
+  .img-outline-dark {
+    outline: 1px solid rgba(255, 255, 255, 0.1);
+    outline-offset: -1px;
+  }
+
+  /* === MOTION HELPERS === */
+  .animate-hero-progress {
+    transform-origin: left center;
+    animation: heroSlideProgress 6s linear forwards;
+  }
+
+  .modal-enter {
+    animation: modalEnter 180ms var(--ease-out) both;
+  }
+
+  .dropdown-enter {
+    transform-origin: top right;
+    animation: dropdownEnter 140ms var(--ease-out) both;
+  }
+
+  /* === LEGACY ALIASES (Mapped to Sảnh Giao Dịch Hoàng Gia) === */
+  .bg-store-ambient {
+    background-color: var(--commerce-canvas);
+  }
+  .store-card,
+  .surface-card {
+    background-color: var(--commerce-surface);
+    border: 1px solid var(--commerce-border);
+  }
+  .surface-subtle {
+    background-color: var(--commerce-well);
+    border: 1px solid var(--commerce-border);
+  }
+  .btn-store-primary,
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: #0A58CA;
+    color: #FFFFFF;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-store-primary:hover:not(:disabled),
+  .btn-primary:hover:not(:disabled) {
+    background-color: #0847A6;
+  }
+  .btn-store-primary:active:not(:disabled),
+  .btn-primary:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-store-primary:disabled,
+  .btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-store-secondary,
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #F8FAFC;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    transition:
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-store-secondary:hover:not(:disabled),
+  .btn-secondary:hover:not(:disabled) {
+    background-color: rgba(255, 255, 255, 0.15);
+  }
+  .btn-store-secondary:active:not(:disabled),
+  .btn-secondary:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-store-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 700;
+    background-color: #F5A623;
+    color: #0D1117;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-store-gold:hover:not(:disabled) {
+    background-color: #EE8E00;
+  }
+  .btn-store-gold:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .btn-store-emerald {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: #0D8A5E;
+    color: #FFFFFF;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-store-emerald:hover:not(:disabled) {
+    background-color: #059669;
+  }
+  .btn-store-danger,
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 600;
+    background-color: #C81B3A;
+    color: #FFFFFF;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-store-danger:hover:not(:disabled),
+  .btn-danger:hover:not(:disabled) {
+    background-color: #E11D48;
+  }
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 0.875rem;
+    border-radius: 0.5rem;
+    font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+    font-weight: 500;
+    background-color: transparent;
+    color: #4B5563;
+    border: 1px solid transparent;
+    transition:
+      background-color 150ms var(--ease-out),
+      color 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background-color: #EEF1F5;
+    color: #0D1117;
+  }
+  .input-store,
+  .input-field {
+    background-color: #FFFFFF;
+    border: 1px solid rgba(13, 17, 23, 0.14);
+    border-radius: 0.5rem;
+    color: #0D1117;
+    transition:
+      border-color 150ms var(--ease-out),
+      background-color 150ms var(--ease-out);
+  }
+  .armory-plate,
+  .obsidian-surface {
+    background-color: var(--cinema-surface);
+    border: 1px solid var(--cinema-border);
+  }
+  .armory-well,
+  .obsidian-surface-2 {
+    background-color: var(--cinema-canvas);
+    border: 1px solid var(--cinema-border);
+  }
+  .armory-notch {
+    background-color: var(--cinema-elevated);
+    border: 1px solid var(--cinema-border);
+  }
+  .btn-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-weight: 700;
+    background-color: #F5A623;
+    color: #0D1117;
+  }
+  .btn-crimson {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-weight: 600;
+    background-color: #C81B3A;
+    color: #FFFFFF;
+  }
+  .btn-ghost-armory {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 40px;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-weight: 600;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #F8FAFC;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .obsidian-input {
+    background-color: #0B0D11;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 0.5rem;
+    color: #F8FAFC;
   }
 }
 
 @layer utilities {
   .font-display {
-    font-family: 'Be Vietnam Pro', sans-serif;
-    letter-spacing: -0.025em;
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', 'Roboto', sans-serif;
+    letter-spacing: -0.01em;
     text-wrap: balance;
   }
 
@@ -99,37 +747,72 @@
 
   .custom-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+    scrollbar-color: rgba(13, 17, 23, 0.2) transparent;
   }
   .custom-scrollbar::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
   .custom-scrollbar::-webkit-scrollbar-track {
-    background: rgba(10, 11, 14, 0.6);
+    background: transparent;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(13, 17, 23, 0.2);
     border-radius: 9999px;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: rgba(16, 185, 129, 0.45);
+    background: rgba(13, 17, 23, 0.35);
   }
 
-  /* Ẩn trên các thiết bị cảm ứng (Mobile, iPad) nhưng hiện trên PC có chuột, bất kể kích thước màn hình */
   @media (pointer: coarse) {
     .hide-on-touch {
       display: none !important;
     }
   }
 
-  /* Ẩn thanh cuộn nhưng vẫn cuộn được */
   .scrollbar-hide {
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-royal-primary,
+  .btn-ember-commerce,
+  .btn-amber-gold,
+  .btn-mint-success,
+  .btn-surface-secondary,
+  .btn-cinema-secondary,
+  .btn-crimson-danger,
+  .btn-ps-primary,
+  .btn-ps-commerce,
+  .btn-ps-gold,
+  .btn-ps-secondary-light,
+  .btn-ps-secondary-dark,
+  .btn-ps-danger,
+  .input-light,
+  .input-dark,
+  .btn-store-primary,
+  .btn-store-secondary,
+  .btn-store-gold,
+  .btn-store-emerald,
+  .btn-store-danger,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger,
+  .input-store,
+  .input-field {
+    transition: none;
+  }
+
+  .modal-enter,
+  .dropdown-enter,
+  .animate-hero-progress {
+    animation: none;
   }
 }
 
@@ -145,11 +828,6 @@
   /* Fix for admin panel container padding */
   .custom-scrollbar {
     scrollbar-width: thin;
-  }
-
-  /* Ensure modals don't overflow viewport */
-  .fixed.inset-0 {
-    padding: 8px !important;
   }
 
   /* Fix the account detail modal close button positioning */
@@ -430,4 +1108,234 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* === GLOBAL DARK MODE (SẢNH GIAO DỊCH HOÀNG GIA — OBSIDIAN SURFACE) === */
+html.dark ::selection {
+  background-color: rgba(56, 189, 248, 0.28);
+  color: #F8FAFC;
+}
+
+html.dark .custom-scrollbar {
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.36);
+}
+
+html.dark .btn-surface-secondary,
+html.dark .btn-ps-secondary-light {
+  background-color: #1B202C;
+  color: #F8FAFC;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+html.dark .btn-surface-secondary:hover:not(:disabled),
+html.dark .btn-ps-secondary-light:hover:not(:disabled) {
+  background-color: #252B3B;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+html.dark .input-light,
+html.dark .input-store,
+html.dark .input-field {
+  background-color: #0F131B;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #F8FAFC;
+}
+html.dark .input-light::placeholder,
+html.dark .input-store::placeholder,
+html.dark .input-field::placeholder {
+  color: #94A3B8;
+}
+html.dark .input-light:hover:not(:disabled),
+html.dark .input-store:hover:not(:disabled),
+html.dark .input-field:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.26);
+}
+html.dark .input-light:focus,
+html.dark .input-store:focus,
+html.dark .input-field:focus {
+  border-color: #38BDF8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+}
+
+html.dark .btn-ghost {
+  color: #CBD5E1;
+}
+html.dark .btn-ghost:hover:not(:disabled) {
+  background-color: #1B202C;
+  color: #F8FAFC;
+}
+
+html.dark .img-outline-light {
+  outline-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Surfaces */
+html.dark .bg-\[\#F6F7F9\] {
+  background-color: #0B0D11;
+}
+html.dark .bg-white .bg-\[\#F6F7F9\],
+html.dark .bg-\[\#FFFFFF\] .bg-\[\#F6F7F9\] {
+  background-color: #1A202D;
+}
+html.dark .bg-white:not(.qr-preserve-light),
+html.dark .bg-\[\#FFFFFF\]:not(.qr-preserve-light) {
+  background-color: #131720;
+}
+html.dark .bg-white\/95 {
+  background-color: rgba(11, 13, 17, 0.95);
+}
+html.dark .bg-\[\#EEF1F5\],
+html.dark .bg-\[\#EEF1F5\]\/60,
+html.dark .bg-\[\#EEF1F5\]\/70,
+html.dark .bg-\[\#EEF1F5\]\/75 {
+  background-color: #1B202C;
+}
+html.dark .bg-\[\#E2E6ED\] {
+  background-color: #252C3B;
+}
+
+/* Soft semantic badges & banners */
+html.dark .bg-\[\#EAF8F2\] {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+html.dark .border-\[\#A7F3D0\] {
+  border-color: rgba(16, 185, 129, 0.32);
+}
+html.dark .text-\[\#065F46\] {
+  color: #34D399;
+}
+html.dark .hover\:bg-\[\#D1FAE5\]:hover {
+  background-color: rgba(16, 185, 129, 0.22);
+}
+
+html.dark .bg-\[\#FEF6E6\],
+html.dark .bg-\[\#FEF6E6\]\/60 {
+  background-color: rgba(245, 166, 35, 0.14);
+}
+html.dark .border-\[\#FDE68A\] {
+  border-color: rgba(245, 166, 35, 0.34);
+}
+html.dark .text-\[\#8A4B00\] {
+  color: #FBBF24;
+}
+html.dark .hover\:bg-\[\#FEF3C7\]:hover {
+  background-color: rgba(245, 166, 35, 0.22);
+}
+
+html.dark .bg-\[\#EFF6FF\],
+html.dark .bg-\[\#EFF6FF\]\/60 {
+  background-color: rgba(56, 189, 248, 0.14);
+}
+html.dark .border-\[\#BFDBFE\] {
+  border-color: rgba(56, 189, 248, 0.32);
+}
+html.dark .hover\:bg-\[\#DBEAFE\]:hover {
+  background-color: rgba(56, 189, 248, 0.22);
+}
+
+html.dark .bg-\[\#FEF2F2\],
+html.dark .bg-\[\#FEF2F2\]\/60 {
+  background-color: rgba(244, 63, 94, 0.15);
+}
+html.dark .bg-\[\#FEF2F0\] {
+  background-color: rgba(217, 130, 11, 0.16);
+}
+html.dark .border-\[\#FDBA74\] {
+  border-color: rgba(245, 166, 35, 0.38);
+}
+html.dark .text-\[\#9A3412\] {
+  color: #FDBA74;
+}
+html.dark .text-\[\#334155\] {
+  color: #CBD5E1;
+}
+html.dark .border-\[\#FECACA\] {
+  border-color: rgba(244, 63, 94, 0.35);
+}
+html.dark .hover\:bg-\[\#FEE2E2\]:hover {
+  background-color: rgba(244, 63, 94, 0.24);
+}
+
+/* Hover backgrounds */
+html.dark .hover\:bg-\[\#EEF1F5\]:hover,
+html.dark .hover\:bg-\[\#F6F7F9\]:hover,
+html.dark .hover\:bg-white:hover {
+  background-color: #1B202C;
+}
+html.dark .hover\:bg-\[\#E2E6ED\]:hover {
+  background-color: #252C3B;
+}
+html.dark .hover\:bg-\[\#EFF6FF\]:hover {
+  background-color: rgba(56, 189, 248, 0.16);
+}
+html.dark .hover\:bg-\[\#FEF2F2\]:hover {
+  background-color: rgba(244, 63, 94, 0.18);
+}
+html.dark .hover\:bg-\[\#FEF6E6\]:hover {
+  background-color: rgba(245, 166, 35, 0.18);
+}
+
+/* Borders & dividers */
+html.dark .border-\[\#E2E6ED\],
+html.dark .border-\[\#EEF1F5\] {
+  border-color: rgba(255, 255, 255, 0.10);
+}
+html.dark .border-\[\#CBD5E1\] {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+html.dark .divide-\[\#E2E6ED\] > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-\[\#EEF1F5\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+/* Inks & semantic contrast upgrades */
+html.dark .text-\[\#0D1117\]:not(.bg-\[\#F5A623\]):not(.btn-amber-gold):not(.btn-ps-gold):not(.btn-store-gold):not(.btn-gold) {
+  color: #F8FAFC;
+}
+html.dark .bg-\[\#F5A623\].text-\[\#0D1117\],
+html.dark .bg-\[\#F5A623\] .text-\[\#0D1117\],
+html.dark .btn-amber-gold,
+html.dark .btn-ps-gold,
+html.dark .btn-store-gold,
+html.dark .btn-gold {
+  color: #0D1117;
+}
+html.dark .text-\[\#4B5563\] {
+  color: #CBD5E1;
+}
+html.dark .text-\[\#6B7280\] {
+  color: #94A3B8;
+}
+html.dark .hover\:text-\[\#0D1117\]:hover {
+  color: #FFFFFF;
+}
+html.dark .text-\[\#0A58CA\] {
+  color: #60A5FA;
+}
+html.dark .hover\:text-\[\#0A58CA\]:hover,
+html.dark .hover\:text-\[\#0847A6\]:hover {
+  color: #93C5FD;
+}
+html.dark .text-\[\#C83717\] {
+  color: #FF6B4A;
+}
+html.dark .text-\[\#0D8A5E\] {
+  color: #34D399;
+}
+html.dark .text-\[\#C81B3A\]:not(.bg-white) {
+  color: #FB7185;
+}
+html.dark .text-\[\#D9820B\] {
+  color: #F5A623;
+}
+
+/* Preserve crisp white QR container for reliable scanning */
+html.dark .qr-preserve-light {
+  background-color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.22);
 }

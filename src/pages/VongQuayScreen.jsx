@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  User, CheckCircle2, Wallet, X, Flame, History, Gift, Sparkles, Ticket, Crown
+  CheckCircle2, Wallet, X, Flame, History, Gift, Sparkles, Ticket, Crown, Clock, Swords, Coins, Gem
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
@@ -17,6 +17,8 @@ const VongQuayScreen = ({
   spinActionType, setSpinActionType, bossPlayerSummary, setBossPlayerSummary,
   setShowLinkOtpModal, transactionsDb, setTransactionsDb, visibleSpinsClient, setVisibleSpinsClient
 }) => {
+  const [activeInfoTab, setActiveInfoTab] = React.useState('prizes');
+
   // CHỈ LẤY NHỮNG QUÀ CÓ SỐ LƯỢNG LỚN HƠN 0 VÀ SẮP XẾP ĐỒNG BỘ TUYỆT ĐỐI THEO ID
   let activeDb = (playMode === 'money' ? wheelItemsMoneyDb : wheelItemsSpinDb)
     .filter(item => item.quantity === undefined || item.quantity > 0)
@@ -24,13 +26,27 @@ const VongQuayScreen = ({
   // 1. Chống sập khi F5 (Đang tải dữ liệu) hoặc Admin chưa cài bất kỳ quà nào
   if (wheelItemsMoneyDb.length === 0 && wheelItemsSpinDb.length === 0) {
     return (
-      <div className="min-h-screen bg-[#0B1120] text-slate-200 font-sans flex flex-col">
+      <div className="min-h-screen bg-[#0B0D11] text-[#F8FAFC] font-sans flex flex-col">
         {renderNavbar()}
-        <div className="flex-1 flex flex-col items-center justify-center text-center px-4 pb-20">
-          <Gift size={64} className="text-slate-700 mb-4 animate-bounce" />
-          <h2 className="text-2xl md:text-3xl font-bold text-white mb-2">Vòng Quay Đang Bảo Trì</h2>
-          <p className="text-slate-400 max-w-md">Dữ liệu đang tải hoặc Admin chưa cài phần thưởng. Vui lòng quay lại sau nhé!</p>
-          <button onClick={() => setCurrentView('dashboard')} className="mt-8 bg-blue-600 hover:bg-blue-500 text-white px-8 py-3 rounded-xl font-bold transition-colors shadow-lg">Về Trang Chủ</button>
+        <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-16">
+          <div className="bg-[#131720] border border-white/[0.09] rounded-2xl p-8 max-w-md w-full flex flex-col items-center">
+            <div className="w-14 h-14 rounded-xl bg-[#0B0D11] border border-white/[0.09] flex items-center justify-center mb-4">
+              <Gift size={28} className="text-[#F5A623]" aria-hidden="true" />
+            </div>
+            <h2 className="font-display text-xl font-bold text-[#F8FAFC] mb-2">
+              Vòng Quay Đang Bảo Trì
+            </h2>
+            <p className="text-sm text-[#CBD5E1] leading-relaxed">
+              Dữ liệu đang tải hoặc quản trị viên chưa thiết lập phần thưởng. Vui lòng quay lại sau.
+            </p>
+            <button
+              type="button"
+              onClick={() => setCurrentView('dashboard')}
+              className="btn-royal-primary rounded-full mt-6 px-6 cursor-pointer"
+            >
+              Về Trang Chủ
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1112,82 +1128,88 @@ const VongQuayScreen = ({
     );
   });
 
+  const userSpinHistory = transactionsDb.filter(t => t.type === 'spin_win' && t.user === currentUser?.name);
+
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-200 font-sans pb-24 md:pb-12 overflow-hidden relative">
+    <div className="min-h-screen bg-[#0B0D11] text-[#F8FAFC] font-sans pb-24 md:pb-12 overflow-x-clip">
       {renderNavbar()}
 
-      {/* Ambient background glows */}
-      <div className="absolute top-16 left-1/2 -translate-x-1/2 w-[700px] h-[400px] bg-gradient-to-b from-amber-600/15 via-rose-600/10 to-transparent blur-[120px] pointer-events-none"></div>
+      <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 mt-4 md:mt-8">
 
-      <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-4 lg:px-8 mt-3 md:mt-8 relative z-10">
-
-        {/* HEADER VÒNG QUAY SIÊU CẤP */}
-        <div className="text-center mb-6 md:mb-8">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-amber-500/10 via-yellow-500/20 to-amber-500/10 border border-amber-500/30 text-amber-300 text-xs md:text-sm font-extrabold uppercase tracking-widest shadow-lg shadow-amber-500/10 mb-3 animate-pulse">
-            <Sparkles size={16} className="text-amber-400" /> Săn Thần Khí &amp; Vật Phẩm Game Độc Quyền
+        {/* HEADER VÒNG QUAY MAY MẮN */}
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6 border-b border-white/[0.09] pb-4">
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.01em] text-[#F8FAFC] flex items-center gap-2.5">
+              <Gift className="text-[#F5A623] w-6 h-6 sm:w-7 sm:h-7 shrink-0" aria-hidden="true" />
+              <span>Vòng Quay May Mắn</span>
+            </h1>
+            <p className="text-xs sm:text-sm text-[#CBD5E1] max-w-xl">
+              Tích lũy lượt quay nhận quà in-game trực tiếp. Bảo hiểm{' '}
+              <span className="tabular-nums text-[#F5A623] font-semibold">121</span> lần nhận Giày Huyền Thoại Thần Tốc.
+            </p>
           </div>
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#131720] border border-[#F5A623]/35 text-xs tabular-nums text-[#F5A623] font-semibold self-start sm:self-auto shrink-0">
+            <Crown size={13} aria-hidden="true" />
+            <span>Bảo hiểm 121 lượt</span>
+          </span>
+        </header>
 
-          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black uppercase tracking-tight bg-gradient-to-r from-amber-200 via-yellow-400 to-rose-400 bg-clip-text text-transparent drop-shadow-[0_4px_24px_rgba(245,158,11,0.5)] flex items-center justify-center gap-2 md:gap-3">
-            <Gift className="text-amber-400 w-7 h-7 sm:w-10 sm:h-10 shrink-0" />
-            <span>VÒNG QUAY HOÀNG GIA</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-xl mx-auto">
-            Tích lũy lượt quay nhận quà in-game trực tiếp và bảo hiểm 121 lần nhận Giày Huyền Thoại Thần Tốc.
-          </p>
-        </div>
+        {/* BẢNG ĐIỀU KHIỂN: CHẾ ĐỘ + TÀI KHOẢN + BẢO HIỂM + ĐẾM NGƯỢC */}
+        <section className="w-full bg-[#131720] border border-white/[0.09] rounded-2xl overflow-hidden mb-6 text-left divide-y divide-white/[0.09]">
 
-        {/* THANH ĐIỀU KHIỂN & TIẾN TRÌNH BẢO HIỂM TÍCH HỢP TẤT CẢ TRONG 1 (ALL-IN-ONE COMPACT CONSOLE) */}
-        <div className="w-full max-w-2xl mx-auto bg-gradient-to-b from-[#0f172a]/95 via-[#0c1322]/95 to-[#080d18]/95 border border-amber-500/35 rounded-2xl shadow-[0_12px_36px_rgba(0,0,0,0.6)] overflow-hidden mb-6 text-left backdrop-blur-md">
-          
-          {/* TẦNG 1: THÔNG TIN TÀI KHOẢN & VÉ QUAY (User Hub & Spin Wallet Bar) */}
-          <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 bg-[#070b14]/90 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2.5">
-            
+          {/* TẦNG 1: CHẾ ĐỘ QUAY, ID GAME & VÍ LƯỢT */}
+          <div className="px-4 py-3.5 bg-[#0B0D11]/60 flex flex-wrap items-center justify-between gap-3">
+
             {/* Bên trái: Tab Chế độ & ID Game */}
-            <div className="flex items-center gap-2 flex-wrap">
-              {/* Nút chế độ quay */}
+            <div className="flex items-center gap-3 flex-wrap">
               {wheelItemsMoneyDb.length > 0 ? (
-                <div className="flex bg-[#030712] p-0.5 rounded-lg border border-slate-800 shrink-0">
+                <div className="bg-[#0B0D11] border border-white/[0.09] flex p-1 rounded-full shrink-0 gap-1">
                   {wheelItemsSpinDb.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setPlayMode('spin')}
-                      className={`px-3 py-1 text-xs font-black rounded-md transition-all flex items-center gap-1.5 ${
+                      className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-full transition-[background-color,border-color,color] duration-150 flex items-center gap-1.5 cursor-pointer ${
                         playMode === 'spin'
-                          ? 'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-sm'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'bg-[#0A58CA] text-white border border-[#0A58CA]'
+                          : 'text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.06] border border-transparent'
                       }`}
                     >
-                      <Ticket size={13} /> <span>Vòng Quay Lượt</span>
+                      <Ticket size={13} aria-hidden="true" />
+                      <span>Vòng Quay Lượt</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setPlayMode('money')}
-                    className={`px-3 py-1 text-xs font-black rounded-md transition-all flex items-center gap-1.5 ${
+                    className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-full transition-[background-color,border-color,color] duration-150 flex items-center gap-1.5 cursor-pointer ${
                       playMode === 'money'
-                        ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-[#0A58CA] text-white border border-[#0A58CA]'
+                        : 'text-[#CBD5E1] hover:text-[#F8FAFC] hover:bg-white/[0.06] border border-transparent'
                     }`}
                   >
-                    <Wallet size={13} /> <span>Vòng Quay Tiền</span>
+                    <Wallet size={13} aria-hidden="true" />
+                    <span>Vòng Quay Tiền</span>
                   </button>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5 bg-rose-500/15 text-rose-300 border border-rose-500/30 px-2.5 py-1 rounded-lg text-xs font-black shrink-0">
-                  <Ticket size={13} /> <span>Vòng Quay Lượt</span>
+                <div className="flex items-center gap-1.5 bg-[#1B202C] text-[#F8FAFC] border border-white/[0.09] px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0">
+                  <Ticket size={13} className="text-[#F5A623]" aria-hidden="true" />
+                  <span>Vòng Quay Lượt</span>
                 </div>
               )}
 
               {/* ID Game liên kết & Tài nguyên */}
               {playMode === 'spin' && (
                 currentUser?.linked_game_id ? (
-                  <div className="flex items-center gap-2 bg-[#030712]/80 border border-slate-800/80 px-2.5 py-1 rounded-lg text-xs">
-                    <span className="text-emerald-400 font-extrabold flex items-center gap-1">
-                      🎮 <span className="font-mono text-white font-black">@{currentUser.linked_game_id}</span>
+                  <div className="bg-[#0B0D11] border border-white/[0.09] flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs">
+                    <span className="text-[#10B981] font-medium flex items-center gap-1.5">
+                      <span>ID:</span>
+                      <span className="text-[#F8FAFC] font-semibold">@{currentUser.linked_game_id}</span>
                     </span>
-                    <span className="text-slate-700">|</span>
-                    <span className="text-amber-300 font-bold flex items-center gap-1">
-                      🪙 {new Intl.NumberFormat('vi-VN').format(bossPlayerSummary?.bonus_coins || 0)} <span className="text-[10px] text-slate-400 font-normal">Xu</span>
+                    <span className="text-[#94A3B8]">|</span>
+                    <span className="tabular-nums text-[#F5A623] font-semibold">
+                      {new Intl.NumberFormat('vi-VN').format(bossPlayerSummary?.bonus_coins || 0)}{' '}
+                      <span className="font-sans text-[11px] text-[#CBD5E1] font-normal">Xu</span>
                     </span>
                   </div>
                 ) : (
@@ -1197,20 +1219,20 @@ const VongQuayScreen = ({
                       if (!currentUser) return requireAuth('login');
                       setShowLinkOtpModal(true);
                     }}
-                    className="text-amber-400 hover:text-amber-300 text-xs font-bold bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition-colors"
+                    className="btn-cinema-secondary rounded-full !min-h-[36px] !py-1.5 !px-3 text-xs cursor-pointer"
                   >
-                    <span>⚠️ Liên kết ID Game</span>
+                    Liên kết ID Game
                   </button>
                 )
               )}
             </div>
 
-            {/* Bên phải: Cụm Số Vé Hiện Có & Nút Nạp Lượt liền khối */}
-            <div className="flex items-center gap-1.5 bg-[#030712] border border-amber-500/35 rounded-xl p-1 shadow-inner shrink-0">
-              <div className="flex items-center gap-1.5 px-2 py-0.5">
-                <Ticket size={14} className="text-amber-400" />
-                <span className="text-xs text-slate-300 font-medium">Lượt:</span>
-                <span className="text-amber-400 font-mono font-black text-sm sm:text-base">
+            {/* Bên phải: Cụm Số Vé Hiện Có & Nút Nạp Lượt */}
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="bg-[#0B0D11] border border-[#F5A623]/30 rounded-lg px-3 py-1.5 flex items-center gap-1.5">
+                <Ticket size={14} className="text-[#F5A623]" aria-hidden="true" />
+                <span className="text-xs text-[#CBD5E1] font-medium">Lượt:</span>
+                <span className="text-[#F5A623] tabular-nums font-bold text-sm">
                   {currentUser ? (currentUser.spins || 0) : 0}
                 </span>
               </div>
@@ -1220,176 +1242,132 @@ const VongQuayScreen = ({
                   if (!currentUser) return requireAuth('login');
                   setCurrentView('naptien');
                 }}
-                className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs px-2.5 py-1 rounded-lg shadow-sm transition-all hover:scale-105 active:scale-95 flex items-center gap-1 shrink-0 border border-emerald-400/30"
+                className="btn-royal-primary rounded-full !min-h-[36px] !py-1.5 !px-3.5 text-xs shrink-0 cursor-pointer"
               >
-                <Wallet size={12} />
+                <Wallet size={13} aria-hidden="true" />
                 <span>Nạp Lượt</span>
-                <span className="bg-emerald-950/70 text-emerald-200 text-[10px] px-1 py-0.2 rounded font-bold">20k</span>
+                <span className="tabular-nums bg-white/15 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">
+                  20k
+                </span>
               </button>
             </div>
           </div>
 
-          {/* TẦNG 2: THẺ TIẾN TRÌNH BẢO HIỂM GIÀY THẦN TỐC (Legendary Shoes Pity Hub) */}
+          {/* TẦNG 2: THẺ TIẾN TRÌNH BẢO HIỂM GIÀY THẦN TỐC */}
           {playMode === 'spin' && (() => {
             const pityLimit = Number(wheelConfig?.pityTarget) || 120;
             return (
-            <div className="p-3.5 sm:p-4 bg-gradient-to-r from-amber-500/[0.05] via-rose-500/[0.03] to-transparent">
-              
-              {/* Header hàng 1: Thông tin Trang Bị (Trái) & Hạn Chót Đếm Ngược (Phải) */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
-                
-                {/* Trái: Icon Giày + Tên + Thuộc tính */}
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/25 via-rose-500/20 to-yellow-500/10 border border-amber-500/40 flex items-center justify-center shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.25)] p-1">
-                    <img
-                      src={LEGENDARY_SHOES_IMG}
-                      alt="Giày Thần Tốc"
-                      className="w-full h-full object-contain filter drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
-                      onError={(e) => { e.target.style.display = 'none'; }}
-                    />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-black text-amber-300 text-sm sm:text-base tracking-wide">
+              <div className="px-4 py-3.5 space-y-2.5 bg-[#131720]">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-lg bg-[#0B0D11] border border-[#F5A623]/35 flex items-center justify-center shrink-0 p-1 img-outline-dark">
+                      <img
+                        src={LEGENDARY_SHOES_IMG}
+                        alt="Giày Thần Tốc"
+                        className="w-full h-full object-contain"
+                        onError={(e) => { e.target.style.display = 'none'; }}
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-display font-semibold text-[#F8FAFC] text-sm">
                         Bảo Hiểm Giày Thần Tốc
                       </span>
-                      <span className="text-[10px] text-amber-300 font-black bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.5 rounded shadow-sm">
+                      <span className="tabular-nums text-[11px] text-[#F5A623] font-semibold bg-[#F5A623]/15 border border-[#F5A623]/35 px-2 py-0.5 rounded-md">
                         +300 Tốc độ
                       </span>
-                      <span className="text-[10px] text-rose-300 font-extrabold bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 rounded">
+                      <span className="text-[11px] text-[#CBD5E1] font-medium bg-[#1B202C] border border-white/[0.09] px-2 py-0.5 rounded-md">
                         Huyền Thoại
                       </span>
                     </div>
                   </div>
-                </div>
 
-                {/* Phải: Tiến độ bảo hiểm gọn gàng */}
-                <div className="bg-[#030712]/90 border border-slate-800 px-3 py-1 rounded-xl text-xs shrink-0 shadow-inner flex items-center gap-1.5">
-                  <span className="text-slate-400 text-[11px] font-medium">Bảo hiểm:</span>
-                  <strong className="font-mono font-black text-amber-400 text-xs sm:text-sm">
-                    {shoesPity} <span className="text-slate-500 font-normal text-[11px]">/ {pityLimit}</span>
-                  </strong>
-                </div>
-              </div>
-
-              {/* Box Tiến độ & Thanh Bar Pity (Chuẩn game AAA, nhìn phát hiểu ngay) */}
-              <div className="bg-[#040814]/80 border border-slate-800/90 rounded-xl p-3 sm:p-3.5 shadow-inner">
-                
-                {/* Dòng hiển thị con số rõ ràng */}
-                <div className="flex items-center justify-between text-xs mb-2">
-                  <div className="flex items-center gap-1.5 text-slate-300">
-                    <span className="text-slate-400 font-medium text-xs">Tiến độ bảo hiểm:</span>
-                    <strong className="font-mono font-black text-amber-400 text-sm sm:text-base">
-                      {shoesPity} <span className="text-slate-500 font-normal text-xs">/ {pityLimit}</span>
+                  <div className="text-xs shrink-0 flex items-center gap-1.5">
+                    <span className="text-[#CBD5E1]">Tiến độ:</span>
+                    <strong className="tabular-nums font-semibold text-[#F5A623] text-sm">
+                      {shoesPity} <span className="text-[#94A3B8] font-normal">/ {pityLimit}</span>
                     </strong>
                   </div>
+                </div>
 
-                  <div className="text-right">
+                <div className="w-full h-3 bg-[#0B0D11] rounded-full overflow-hidden border border-white/[0.09] p-0.5">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-500 ${
+                      shoesPity >= pityLimit ? 'bg-[#C81B3A]' : 'bg-[#F5A623]'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.max(2, Math.round((shoesPity / pityLimit) * 100)))}%`
+                    }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8]">
+                  <span className="tabular-nums">0 – {pityLimit} lượt</span>
+                  <div>
                     {shoesPity >= pityLimit ? (
-                      <span className="text-rose-400 font-black text-xs sm:text-sm animate-pulse flex items-center gap-1">
-                        🔥 LẦN {pityLimit + 1}: 100% TRÚNG GIÀY!
+                      <span className="text-[#F5A623] font-semibold flex items-center gap-1 tabular-nums">
+                        <Flame size={13} aria-hidden="true" />
+                        <span>LẦN {pityLimit + 1}: 100% TRÚNG GIÀY!</span>
                       </span>
                     ) : (
-                      <span className="text-xs">
-                        <span className="text-slate-400 font-medium">Còn </span>
-                        <strong className="font-mono font-black text-yellow-300 text-sm">{Math.max(0, pityLimit - shoesPity)}</strong>
-                        <span className="text-slate-400 font-medium"> lượt </span>
-                        <span className="text-emerald-400 font-bold ml-1 hidden sm:inline">• Lần {pityLimit + 1} chắc chắn trúng</span>
+                      <span className="text-[#CBD5E1]">
+                        Còn{' '}
+                        <strong className="tabular-nums font-semibold text-[#F5A623]">
+                          {Math.max(0, pityLimit - shoesPity)}
+                        </strong>{' '}
+                        lượt{' '}
+                        <span className="text-[#10B981] font-medium tabular-nums hidden sm:inline">
+                          (Lần {pityLimit + 1} chắc chắn trúng)
+                        </span>
                       </span>
                     )}
                   </div>
                 </div>
-
-                {/* Thanh Progress Bar đẹp mắt */}
-                <div className="w-full h-3 sm:h-3.5 bg-[#02050c] rounded-full overflow-hidden border border-slate-800 p-0.5 shadow-inner">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 relative ${
-                      shoesPity >= pityLimit
-                        ? 'bg-gradient-to-r from-amber-400 via-rose-500 to-yellow-300 shadow-[0_0_14px_rgba(244,63,94,0.95)] animate-pulse'
-                        : 'bg-gradient-to-r from-indigo-500 via-amber-500 to-yellow-400 shadow-[0_0_10px_rgba(245,158,11,0.5)]'
-                    }`}
-                    style={{ width: `${Math.min(100, Math.max(3, Math.round((shoesPity / pityLimit) * 100)))}%` }}
-                  ></div>
-                </div>
-
-                {/* Dòng mốc 0 lượt và N lượt bên dưới thanh bar */}
-                <div className="flex items-center justify-between mt-1.5 text-[11px] text-slate-500 font-mono">
-                  <span>0 lượt</span>
-                  <span>{pityLimit} lượt</span>
-                </div>
               </div>
-
-            </div>
             );
           })()}
-        </div>
 
-        {/* KHUNG ĐẾM NGƯỢC HẠN CHÓT SỰ KIỆN GIÀY THẦN TỐC (TÁCH RIÊNG BIỆT - TẬN DỤNG HẾT KHÔNG GIAN) */}
-        <div className="w-full max-w-2xl mx-auto mb-6 px-4 sm:px-5 py-3 rounded-2xl bg-gradient-to-r from-rose-950/40 via-[#0d1424] to-amber-950/40 border border-amber-500/35 shadow-[0_6px_24px_rgba(0,0,0,0.55)] backdrop-blur-md">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 text-left">
-            
-            {/* Trái: Icon + Tiêu đề + Hạn chót + Mô tả */}
-            <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-amber-500/20 via-rose-500/20 to-yellow-500/10 border border-amber-500/40 flex items-center justify-center text-lg sm:text-xl shrink-0 shadow-inner">
-                  ⏳
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs sm:text-sm font-black uppercase tracking-wide text-amber-300 whitespace-nowrap">
-                      Sự kiện Giày Thần Tốc
-                    </span>
-                    <span className="bg-rose-500/20 text-rose-300 text-[10px] sm:text-[11px] font-black px-2 py-0.5 rounded-full border border-rose-500/40 shrink-0 animate-pulse">
-                      {wheelConfig?.endTime ? (
-                        `Hạn chót: ${new Date(wheelConfig.endTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} ${new Date(wheelConfig.endTime).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}`
-                      ) : 'Hạn chót: 23h59 31/10'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-400 font-medium mt-0.5 hidden sm:block">
-                    Đếm ngược kết thúc sự kiện mở khóa Giày Thần Tốc
-                  </div>
-                </div>
-              </div>
+          {/* TẦNG 3: ĐẾM NGƯỢC HẠN CHÓT SỰ KIỆN */}
+          <div className="px-4 py-2.5 bg-[#0B0D11]/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs">
+              <Clock size={14} className="text-[#F5A623] shrink-0" aria-hidden="true" />
+              <span className="font-semibold text-[#F8FAFC]">Sự kiện Giày Thần Tốc</span>
+              <span className="bg-[#C81B3A]/20 text-[#FDA4AF] text-[11px] tabular-nums font-semibold px-2 py-0.5 rounded-md border border-[#C81B3A]/40">
+                {wheelConfig?.endTime ? (
+                  `Hạn chót: ${new Date(wheelConfig.endTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} ${new Date(wheelConfig.endTime).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}`
+                ) : 'Hạn chót: 23h59 31/10'}
+              </span>
             </div>
 
-            {/* Phải: 4 ô đếm ngược trải đều, tận dụng trọn vẹn không gian */}
-            <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 font-mono w-full sm:w-auto shrink-0">
-              <span className="text-slate-400 font-sans text-xs font-semibold mr-1 hidden md:inline">Kết thúc sau:</span>
-              <div className="bg-[#030712]/90 border border-amber-500/35 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[46px] sm:min-w-[50px] shadow-sm">
-                <div className="text-amber-400 font-black text-sm sm:text-base leading-none">{wheelCountdown.days}</div>
-                <div className="text-[8px] sm:text-[9px] text-slate-400 font-sans font-bold uppercase mt-1">Ngày</div>
-              </div>
-              <span className="text-amber-400/70 font-black text-xs sm:text-sm">:</span>
-              <div className="bg-[#030712]/90 border border-amber-500/35 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[46px] sm:min-w-[50px] shadow-sm">
-                <div className="text-amber-400 font-black text-sm sm:text-base leading-none">{wheelCountdown.hours}</div>
-                <div className="text-[8px] sm:text-[9px] text-slate-400 font-sans font-bold uppercase mt-1">Giờ</div>
-              </div>
-              <span className="text-amber-400/70 font-black text-xs sm:text-sm">:</span>
-              <div className="bg-[#030712]/90 border border-amber-500/35 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[46px] sm:min-w-[50px] shadow-sm">
-                <div className="text-amber-400 font-black text-sm sm:text-base leading-none">{wheelCountdown.minutes}</div>
-                <div className="text-[8px] sm:text-[9px] text-slate-400 font-sans font-bold uppercase mt-1">Phút</div>
-              </div>
-              <span className="text-amber-400/70 font-black text-xs sm:text-sm">:</span>
-              <div className="bg-[#030712]/90 border border-rose-500/50 rounded-xl px-2.5 sm:px-3 py-1.5 text-center min-w-[46px] sm:min-w-[50px] shadow-[0_0_12px_rgba(244,63,94,0.35)]">
-                <div className="text-rose-400 font-black text-sm sm:text-base leading-none animate-pulse">{wheelCountdown.seconds}</div>
-                <div className="text-[8px] sm:text-[9px] text-rose-300 font-sans font-bold uppercase mt-1">Giây</div>
-              </div>
+            <div className="flex items-center gap-1.5 tabular-nums text-xs shrink-0">
+              <span className="text-[#94A3B8] font-sans mr-1 hidden md:inline">Kết thúc sau:</span>
+              <span className="bg-[#131720] border border-white/[0.09] rounded-md px-2 py-1 text-[#F8FAFC] font-semibold">
+                {wheelCountdown.days}<span className="text-[#94A3B8] ml-0.5 font-sans">n</span>
+              </span>
+              <span className="text-[#94A3B8]">:</span>
+              <span className="bg-[#131720] border border-white/[0.09] rounded-md px-2 py-1 text-[#F8FAFC] font-semibold">
+                {wheelCountdown.hours}<span className="text-[#94A3B8] ml-0.5 font-sans">g</span>
+              </span>
+              <span className="text-[#94A3B8]">:</span>
+              <span className="bg-[#131720] border border-white/[0.09] rounded-md px-2 py-1 text-[#F8FAFC] font-semibold">
+                {wheelCountdown.minutes}<span className="text-[#94A3B8] ml-0.5 font-sans">p</span>
+              </span>
+              <span className="text-[#94A3B8]">:</span>
+              <span className="bg-[#131720] border border-[#C81B3A]/45 rounded-md px-2 py-1 text-[#FDA4AF] font-semibold">
+                {wheelCountdown.seconds}<span className="text-[#FDA4AF] ml-0.5 font-sans">s</span>
+              </span>
             </div>
-
           </div>
-        </div>
+        </section>
 
-        {/* BỐ CỤC 2 CỘT: TRÁI LÀ VÒNG QUAY & BẢN ĐIỀU KHIỂN - PHẢI LÀ LỊCH SỬ QUAY */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start mb-12">
+        {/* BỐ CỤC 2 CỘT: TRÁI LÀ VÒNG QUAY & BÀN ĐIỀU KHIỂN - PHẢI LÀ GIẢI THƯỞNG / LỊCH SỬ */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start mb-10">
 
-          {/* CỘT TRÁI (8/12 phần): CHỨA VÒNG QUAY HOÀNG KIM & BÀN ĐIỀU KHIỂN */}
+          {/* CỘT TRÁI (8/12 phần): CHỨA VÒNG QUAY & BÀN ĐIỀU KHIỂN */}
           <div className="lg:col-span-8 flex flex-col items-center">
 
-            {/* THANH MARQUEE NGƯỜI TRÚNG VẬT PHẨM GAME MỚI NHẤT (NẾU CHƯA AI TRÚNG THÌ ĐỂ TRỐNG / ẨN ĐI) */}
+            {/* THANH VINH DANH NGƯỜI TRÚNG VẬT PHẨM GAME MỚI NHẤT */}
             {recentWinners.length > 0 && (
-              <div className="w-full max-w-xl mx-auto overflow-hidden bg-rose-950/20 border border-rose-500/30 rounded-full py-2 mb-6 relative flex items-center shadow-inner group">
-                <div className="absolute left-0 top-0 bottom-0 w-12 bg-gradient-to-r from-[#070b14] to-transparent z-10 pointer-events-none"></div>
-                <div className="absolute right-0 top-0 bottom-0 w-12 bg-gradient-to-l from-[#070b14] to-transparent z-10 pointer-events-none"></div>
+              <div className="w-full overflow-hidden bg-[#131720] border border-white/[0.09] rounded-xl py-2.5 px-3 mb-4 relative flex items-center group">
                 <div className="flex whitespace-nowrap animate-marquee w-max group-hover:pause">
                   {recentWinners.concat(recentWinners).map((tx, idx) => {
                     let cleanPrizeName = (tx.action || tx.package_name || '')
@@ -1401,21 +1379,15 @@ const VongQuayScreen = ({
                       .trim();
 
                     const lowerPrize = cleanPrizeName.toLowerCase();
-                    let prizeEmoji = '✨';
-                    if (lowerPrize.includes('giày') || lowerPrize.includes('thần tốc')) prizeEmoji = '👟';
-                    else if (lowerPrize.includes('tinh hoa')) prizeEmoji = '💎';
-                    else if (lowerPrize.includes('tinh thể')) prizeEmoji = '🔮';
-                    else if (lowerPrize.includes('hoàng kim')) prizeEmoji = '👑';
-                    else if (lowerPrize.includes('boss') || lowerPrize.includes('hòm') || lowerPrize.includes('rương')) prizeEmoji = '🎁';
-                    else if (lowerPrize.includes('lượt đánh')) prizeEmoji = '⚔️';
-                    else if (lowerPrize.includes('xu')) prizeEmoji = '🪙';
+                    const isShoesWin = lowerPrize.includes('giày') || lowerPrize.includes('thần tốc');
 
                     return (
-                      <span key={idx} className="text-white text-xs sm:text-sm mx-6 flex items-center gap-2">
-                        <span className="text-sm select-none">{prizeEmoji}</span>
-                        <span className="text-slate-400">[{tx.date}]</span>
-                        <span className="font-bold text-blue-400">{tx.user || tx.nickname || 'Người chơi'}</span> vừa nhận
-                        <span className="font-black text-rose-400">{cleanPrizeName}</span>
+                      <span key={idx} className="text-[#F8FAFC] text-xs mx-6 inline-flex items-center gap-2">
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isShoesWin ? 'bg-[#F5A623]' : 'bg-[#10B981]'}`} />
+                        <span className="tabular-nums text-[#94A3B8]">[{tx.date}]</span>
+                        <span className="font-semibold text-[#F5A623]">{tx.user || tx.nickname || 'Người chơi'}</span>
+                        <span className="text-[#CBD5E1]">vừa nhận</span>
+                        <span className="font-semibold text-[#F8FAFC]">{cleanPrizeName}</span>
                       </span>
                     );
                   })}
@@ -1423,16 +1395,14 @@ const VongQuayScreen = ({
               </div>
             )}
 
-            {/* KHUNG VÒNG QUAY HOÀNG KIM (SVG LUXURY CASINO ENGINE) */}
-            <div className="relative shrink-0 w-[310px] h-[310px] sm:w-[390px] sm:h-[390px] md:w-[460px] md:h-[460px] lg:w-[480px] lg:h-[480px] mx-auto flex items-center justify-center p-2 mb-8">
-              {/* Hào quang nền phía sau bánh xe */}
-              <div className="absolute inset-0 rounded-full blur-[50px] opacity-70 bg-gradient-to-tr from-amber-500/30 via-rose-500/25 to-blue-500/30 animate-pulse pointer-events-none"></div>
-
-              {/* VÒNG QUAY CHÍNH DẠNG SVG HOÀNG KIM */}
-              <svg
-                viewBox="0 0 520 520"
-                className="w-full h-full select-none overflow-visible filter drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)]"
-              >
+            {/* KHUNG SÂN KHẤU VÒNG QUAY (GIỮ NGUYÊN 100% SVG, ROTATION, LED, NEEDLE) */}
+            <div className="bg-[#131720] border border-white/[0.09] rounded-2xl p-4 sm:p-6 w-full flex flex-col items-center relative overflow-hidden">
+              <div className="relative shrink-0 w-[290px] h-[290px] sm:w-[390px] sm:h-[390px] md:w-[450px] md:h-[450px] lg:w-[470px] lg:h-[470px] mx-auto flex items-center justify-center p-2 mb-5">
+                {/* VÒNG QUAY CHÍNH DẠNG SVG HOÀNG KIM */}
+                <svg
+                  viewBox="0 0 520 520"
+                  className="w-full h-full select-none overflow-visible filter drop-shadow-[0_20px_40px_rgba(0,0,0,0.9)]"
+                >
                 <defs>
                   {/* Radial gradient khung viền mạ vàng Hoàng Kim 3D */}
                   <radialGradient id="rim-gold-gradient" cx="50%" cy="50%" r="50%">
@@ -1524,10 +1494,10 @@ const VongQuayScreen = ({
                 </defs>
 
                 {/* VỎ NGOÀI KHUNG BÁNH XE MẠ VÀNG 3D */}
-                <circle cx={cx} cy={cy} r="255" fill="#0b1120" stroke="url(#rim-gold-gradient)" strokeWidth="18" />
+                <circle cx={cx} cy={cy} r="255" fill="#0A0A0B" stroke="url(#rim-gold-gradient)" strokeWidth="18" />
                 <circle cx={cx} cy={cy} r="245" fill="none" stroke="#451a03" strokeWidth="2.5" />
                 <circle cx={cx} cy={cy} r="236" fill="none" stroke="#fef08a" strokeWidth="1.5" opacity="0.6" />
-                <circle cx={cx} cy={cy} r="226" fill="#070b14" stroke="#78350f" strokeWidth="3" />
+                <circle cx={cx} cy={cy} r="226" fill="#0D0D0F" stroke="#78350f" strokeWidth="3" />
 
                 {/* 24 BÓNG ĐÈN LED CHẠY VIỀN CASINO */}
                 {ledsSvg}
@@ -1614,10 +1584,14 @@ const VongQuayScreen = ({
                             />
                           ) : (
                             <g transform={`translate(${cx}, 110)`}>
-                              <circle cx="0" cy="0" r="16" fill="rgba(0,0,0,0.5)" stroke={vis.stroke} strokeWidth="1" />
-                              <text x="0" y="6" textAnchor="middle" fontSize="18">
-                                {vis.theme === 'miss' ? '💨' : '🎁'}
-                              </text>
+                              <circle cx="0" cy="0" r="15" fill="rgba(0,0,0,0.45)" stroke={vis.stroke} strokeWidth="1.2" />
+                              <path
+                                d={vis.theme === 'miss' ? 'M -5 -5 L 5 5 M 5 -5 L -5 5' : 'M 0 -7 L 2 -2 L 7 0 L 2 2 L 0 7 L -2 2 L -7 0 L -2 -2 Z'}
+                                fill={vis.theme === 'miss' ? 'none' : vis.tagText}
+                                stroke={vis.theme === 'miss' ? vis.tagText : 'none'}
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                              />
                             </g>
                           )}
 
@@ -1692,290 +1666,269 @@ const VongQuayScreen = ({
                   <circle cx={cx - 2} cy="15" r="2.5" fill="#ffffff" opacity="0.8" />
                 </g>
               </svg>
-            </div>
+              </div>
 
-            {/* BÀN PHÍM ĐIỀU KHIỂN QUAY X1 & QUAY X10 SIÊU TỐC */}
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-lg mx-auto">
-              {/* NÚT QUAY X1 */}
-              <button
-                type="button"
-                onClick={handleSpin}
-                disabled={isSpinning}
-                className={`flex-1 w-full bg-gradient-to-b from-rose-500 via-rose-600 to-rose-700 text-white px-5 py-3.5 rounded-2xl font-black text-base shadow-[0_8px_25px_rgba(225,29,72,0.45)] border-t border-rose-300/40 transition-all flex flex-col items-center justify-center leading-tight ${
-                  isSpinning ? 'opacity-50 cursor-not-allowed scale-95' : 'hover:from-rose-400 hover:to-rose-600 hover:scale-105 active:scale-95'
-                }`}
-              >
-                <span className="flex items-center gap-2 uppercase tracking-wider text-sm sm:text-base">
-                  <Sparkles size={18} className="text-yellow-300" />
-                  <span>{isSpinning && spinActionType === 'x1' ? 'ĐANG QUAY...' : 'QUAY X1 (1 LẦN)'}</span>
-                </span>
-                <span className="text-xs text-rose-100 font-bold mt-1 font-mono bg-black/20 px-2.5 py-0.5 rounded-full border border-rose-400/30">
-                  {playMode === 'money' ? new Intl.NumberFormat('vi-VN').format(wheelConfig.moneyCost) + 'đ' : (wheelConfig.spinCost || 1) + ' Lượt'}
-                </span>
-              </button>
+              {/* BÀN PHÍM ĐIỀU KHIỂN QUAY X1 & QUAY X10 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-lg mx-auto">
+                {/* NÚT QUAY X1 */}
+                <button
+                  type="button"
+                  onClick={handleSpin}
+                  disabled={isSpinning}
+                  className="btn-amber-gold rounded-full !min-h-[54px] !py-2.5 !px-4 flex-col !gap-1 leading-tight cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 text-sm font-display font-bold">
+                    <Sparkles size={16} aria-hidden="true" />
+                    <span>{isSpinning && spinActionType === 'x1' ? 'Đang quay…' : 'Quay x1 (1 Lần)'}</span>
+                  </span>
+                  <span className="text-xs text-[#0D1117]/85 tabular-nums font-semibold">
+                    {playMode === 'money' ? new Intl.NumberFormat('vi-VN').format(wheelConfig.moneyCost) + 'đ' : (wheelConfig.spinCost || 1) + ' Lượt'}
+                  </span>
+                </button>
 
-              {/* NÚT QUAY X10 - HOÀNG KIM & SỔ ĐỦ 10 MÓN */}
-              <button
-                type="button"
-                onClick={handleSpinX10}
-                disabled={isSpinning}
-                className={`flex-1 w-full bg-gradient-to-b from-amber-400 via-orange-500 to-amber-600 text-slate-950 px-5 py-3.5 rounded-2xl font-black text-base shadow-[0_8px_30px_rgba(245,158,11,0.55)] border-t border-yellow-200/60 transition-all flex flex-col items-center justify-center leading-tight relative overflow-hidden group ${
-                  isSpinning ? 'opacity-50 cursor-not-allowed scale-95' : 'hover:from-amber-300 hover:to-orange-500 hover:scale-105 active:scale-95'
-                }`}
-              >
-                <span className="absolute -top-1 right-2 bg-rose-600 text-white font-black text-[9px] uppercase px-2 py-0.5 rounded-full shadow-md animate-pulse">
-                  Sổ 10 Món 🔥
-                </span>
-
-                <span className="flex items-center gap-2 uppercase tracking-wider text-sm sm:text-base text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
-                  <Flame size={20} className="text-yellow-300 animate-bounce" />
-                  <span>{isSpinning && spinActionType === 'x10' ? 'ĐANG SỔ 10 MÓN...' : 'QUAY X10 (10 LẦN)'}</span>
-                </span>
-                <span className="text-xs text-amber-950 font-black mt-1 font-mono bg-yellow-300/80 px-2.5 py-0.5 rounded-full border border-yellow-400">
-                  {playMode === 'money'
-                    ? new Intl.NumberFormat('vi-VN').format((wheelConfig.moneyCost || 20000) * 10) + 'đ'
-                    : (((wheelConfig.spinCost || 1) * 10) + ' Lượt')}
-                </span>
-              </button>
+                {/* NÚT QUAY X10 */}
+                <button
+                  type="button"
+                  onClick={handleSpinX10}
+                  disabled={isSpinning}
+                  className="btn-royal-primary rounded-full !min-h-[54px] !py-2.5 !px-4 flex-col !gap-1 leading-tight cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 text-sm font-display font-bold">
+                    <Flame size={16} className="text-[#F5A623]" aria-hidden="true" />
+                    <span>{isSpinning && spinActionType === 'x10' ? 'Đang sổ 10 món…' : 'Quay x10 (Sổ 10 Món)'}</span>
+                  </span>
+                  <span className="text-xs text-white/90 tabular-nums font-semibold">
+                    {playMode === 'money'
+                      ? new Intl.NumberFormat('vi-VN').format((wheelConfig.moneyCost || 20000) * 10) + 'đ'
+                      : (((wheelConfig.spinCost || 1) * 10) + ' Lượt')}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* CỘT PHẢI (4/12 phần): LỊCH SỬ QUAY HOÀNG GIA */}
-          <div className="lg:col-span-4 flex flex-col bg-slate-900/90 backdrop-blur-xl rounded-2xl border border-slate-800 overflow-hidden shadow-2xl h-[420px] lg:h-[680px] w-full">
-            <div className="p-4 border-b border-slate-800 bg-[#070b14]/90 flex items-center justify-between shrink-0">
-              <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <History size={18} className="text-amber-400" /> Lịch Sử Quay Của Bạn
-              </h3>
-              <span className="text-[11px] font-bold text-slate-400 bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-700">
-                {transactionsDb.filter(t => t.type === 'spin_win' && t.user === currentUser?.name).length} bản ghi
-              </span>
+          {/* CỘT PHẢI (4/12 phần): UNDERLINE TABS GIẢI THƯỞNG / LỊCH SỬ */}
+          <div className="lg:col-span-4 flex flex-col bg-[#131720] border border-white/[0.09] rounded-2xl overflow-hidden h-[500px] lg:h-[630px] w-full">
+            <div className="border-b border-white/[0.09] bg-[#0B0D11]/60 px-4 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-5" role="tablist" aria-label="Thông tin vòng quay">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeInfoTab === 'prizes'}
+                  onClick={() => setActiveInfoTab('prizes')}
+                  className={`py-3 text-xs sm:text-sm border-b-2 transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                    activeInfoTab === 'prizes'
+                      ? 'border-[#0A58CA] text-[#F8FAFC] font-semibold'
+                      : 'border-transparent text-[#CBD5E1] hover:text-[#F8FAFC] font-medium'
+                  }`}
+                >
+                  <Gift size={14} className="text-[#F5A623]" aria-hidden="true" />
+                  <span>Giải Thưởng</span>
+                  <span className="tabular-nums text-[11px] text-[#94A3B8]">({activeDb.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeInfoTab === 'history'}
+                  onClick={() => setActiveInfoTab('history')}
+                  className={`py-3 text-xs sm:text-sm border-b-2 transition-colors duration-150 flex items-center gap-1.5 cursor-pointer ${
+                    activeInfoTab === 'history'
+                      ? 'border-[#0A58CA] text-[#F8FAFC] font-semibold'
+                      : 'border-transparent text-[#CBD5E1] hover:text-[#F8FAFC] font-medium'
+                  }`}
+                >
+                  <History size={14} className={activeInfoTab === 'history' ? 'text-[#38BDF8]' : ''} aria-hidden="true" />
+                  <span>Lịch Sử</span>
+                  <span className="tabular-nums text-[11px] text-[#94A3B8]">({userSpinHistory.length})</span>
+                </button>
+              </div>
             </div>
 
-            <div
-              className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2.5"
-              onScroll={(e) => {
-                const { scrollTop, scrollHeight, clientHeight } = e.target;
-                if (scrollTop + clientHeight >= scrollHeight - 10) setVisibleSpinsClient(prev => prev + 5);
-              }}
-            >
-              {transactionsDb.filter(t => t.type === 'spin_win' && t.user === currentUser?.name).length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 text-sm p-6">
-                  <Gift size={36} className="text-slate-700 mb-2" />
-                  <span>Bạn chưa có lượt quay nào.</span>
-                  <span className="text-xs text-slate-600 mt-1">Hãy nhấn Quay để nhận các vật phẩm giá trị!</span>
-                </div>
-              ) : (
-                transactionsDb.filter(t => t.type === 'spin_win' && t.user === currentUser?.name).slice(0, visibleSpinsClient).map((tx, idx) => {
-                  let displayAction = tx.action;
-                  displayAction = displayAction.replace(/Quay vong quay - Khong trung/gi, 'Chúc may mắn lần sau');
-                  displayAction = displayAction.replace(/Quay vòng quay - Không trúng/gi, 'Chúc may mắn lần sau');
-                  displayAction = displayAction.replace(/Trung phan thuong:/gi, 'Trúng phần thưởng:');
-                  displayAction = displayAction.replace(/Trung thuong:/gi, 'Trúng thưởng:');
-                  displayAction = displayAction.replace(/Cong /gi, 'Cộng ');
-                  displayAction = displayAction.replace(/Luot/gi, 'Lượt');
-
-                  const isWin = displayAction.includes('Trúng');
-                  const isShoes = displayAction.toLowerCase().includes('giày');
-                  const isRoyal = displayAction.toLowerCase().includes('hoàng kim');
-                  const isBoss = displayAction.toLowerCase().includes('hòm boss');
-                  const isAttacks = displayAction.toLowerCase().includes('lượt đánh') || displayAction.toLowerCase().includes('lượt boss') || displayAction.toLowerCase().includes('đánh boss');
-                  const isCoins = displayAction.toLowerCase().includes('xu') && !displayAction.toLowerCase().includes('chợ xu');
-                  const isStone = displayAction.toLowerCase().includes('tinh hoa');
-                  const isCrystal = displayAction.toLowerCase().includes('tinh thể');
-                  const isSpins = tx.isSpinCost || displayAction.toLowerCase().includes('lượt quay') || displayAction.toLowerCase().includes('vé quay');
-                  const isX10 = displayAction.includes('Quay x10');
-
-                  let resultLabel = 'Trượt';
-                  let resultColor = 'text-slate-500';
-                  let borderClass = 'border-slate-800/80';
-                  let iconPrefix = '💨 ';
-
-                  if (isShoes) {
-                    resultLabel = '👟 GIÀY HT';
-                    resultColor = 'text-amber-400 font-black';
-                    borderClass = 'border-amber-500/50 bg-amber-950/20';
-                    iconPrefix = '👟 ';
-                  } else if (isRoyal) {
-                    resultLabel = '👑 HÒM HK';
-                    resultColor = 'text-purple-400 font-extrabold';
-                    borderClass = 'border-purple-500/40 bg-purple-950/20';
-                    iconPrefix = '👑 ';
-                  } else if (isBoss) {
-                    resultLabel = '📦 HÒM BOSS';
-                    resultColor = 'text-emerald-400 font-extrabold';
-                    borderClass = 'border-emerald-500/40 bg-emerald-950/20';
-                    iconPrefix = '📦 ';
-                  } else if (isAttacks) {
-                    const amountStr = tx.amount ? new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount)) : '';
-                    resultLabel = `⚔️ ${amountStr ? `+${amountStr}` : ''} LƯỢT`;
-                    resultColor = 'text-cyan-400 font-bold';
-                    borderClass = 'border-cyan-500/40 bg-cyan-950/20';
-                    iconPrefix = '⚔️ ';
-                  } else if (isCoins) {
-                    const amountStr = tx.amount ? new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount)) : '';
-                    resultLabel = `🪙 ${amountStr ? `+${amountStr}` : ''} XU`;
-                    resultColor = 'text-yellow-400 font-bold';
-                    borderClass = 'border-yellow-500/40 bg-yellow-950/20';
-                    iconPrefix = '🪙 ';
-                  } else if (isStone) {
-                    resultLabel = `💎 +${Math.abs(tx.amount || 1)} VIÊN`;
-                    resultColor = 'text-purple-400 font-bold';
-                    borderClass = 'border-purple-500/40 bg-purple-950/20';
-                    iconPrefix = '💎 ';
-                  } else if (isCrystal) {
-                    resultLabel = `🔮 +${Math.abs(tx.amount || 1)} VIÊN`;
-                    resultColor = 'text-pink-400 font-bold';
-                    borderClass = 'border-pink-500/40 bg-pink-950/20';
-                    iconPrefix = '🔮 ';
-                  } else if (isSpins) {
-                    resultLabel = `🎟️ +${Math.abs(tx.amount || 1)} Vé`;
-                    resultColor = 'text-rose-400 font-bold';
-                    borderClass = 'border-rose-500/40 bg-rose-950/20';
-                    iconPrefix = '🎟️ ';
-                  } else if (isX10) {
-                    resultLabel = '🎁 x10 Quà';
-                    resultColor = 'text-amber-400 font-bold';
-                    borderClass = 'border-amber-500/40 bg-amber-950/20';
-                    iconPrefix = '🎁 ';
-                  } else if (tx.amount === 0 || !isWin) {
-                    resultLabel = 'Trượt';
-                    resultColor = 'text-slate-500';
-                    iconPrefix = '💨 ';
-                  } else {
-                    resultLabel = `+${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`;
-                    resultColor = 'text-emerald-400 font-bold';
-                    iconPrefix = '🎁 ';
-                  }
+            {activeInfoTab === 'prizes' ? (
+              <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-white/[0.09]">
+                {activeDb.map((w, idx) => {
+                  const isShoes = isLegendaryShoes(w);
+                  const isGame = isGameItem(w) || isShoes;
+                  const vis = getPrizeVisual(w, idx);
 
                   return (
                     <div
-                      key={idx}
-                      className={`p-3 rounded-xl border flex justify-between items-center transition-all bg-[#0b1120] hover:border-slate-700 text-left ${borderClass}`}
+                      key={w.id || idx}
+                      className={`px-4 py-3 flex items-center justify-between gap-3 transition-colors duration-150 hover:bg-[#1B202C] ${
+                        isShoes ? 'bg-[#F5A623]/[0.06]' : ''
+                      }`}
                     >
-                      <div className="flex-1 pr-2">
-                        <p className={`font-bold text-xs sm:text-sm line-clamp-1 ${isWin ? (isShoes ? 'text-amber-300' : 'text-white') : 'text-slate-400'}`}>
-                          {iconPrefix}
-                          {displayAction}
-                        </p>
-                        <p className="text-[10px] text-slate-500 mt-1 font-mono">{tx.date}</p>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-10 h-10 rounded-lg flex items-center justify-center bg-[#0B0D11] border shrink-0 p-1 ${
+                            isShoes ? 'border-[#F5A623]/70' : 'border-white/[0.09]'
+                          }`}
+                        >
+                          {vis.displayImg ? (
+                            <img
+                              src={vis.displayImg}
+                              className="w-full h-full object-contain"
+                              alt={w.name}
+                              onError={(e) => {
+                                if (isShoes || w.type === 'game_shoes_legendary') {
+                                  e.target.src = LEGENDARY_SHOES_IMG;
+                                } else {
+                                  e.target.style.display = 'none';
+                                }
+                              }}
+                            />
+                          ) : (
+                            <Gift size={16} className="text-[#94A3B8]" aria-hidden="true" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 text-left">
+                          <p className={`text-xs sm:text-sm font-semibold truncate ${isShoes ? 'text-[#F5A623]' : 'text-[#F8FAFC]'}`}>
+                            {w.name}
+                          </p>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            {isShoes ? (
+                              <span className="text-[10px] font-semibold text-[#F5A623]">
+                                Bảo hiểm 121
+                              </span>
+                            ) : isGame ? (
+                              <span className="text-[10px] font-medium text-[#38BDF8]">
+                                Vật phẩm game
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-medium text-[#94A3B8]">
+                                Quà tặng
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <span className={`text-xs sm:text-sm ${resultColor}`}>
-                          {resultLabel}
-                        </span>
+
+                      <div className="text-right shrink-0 tabular-nums text-[11px]">
+                        <div className="text-[#F8FAFC] font-semibold">{w.rate}</div>
+                        <div className="text-[#94A3B8]">Còn {w.quantity ?? 999}</div>
                       </div>
                     </div>
                   );
-                })
-              )}
-            </div>
-          </div>
-
-        </div>
-
-        {/* BẢNG GIẢI THƯỞNG HOÀNG GIA (LOOT SHOWCASE DÀN NGANG) */}
-        <div className="mt-6 border-t border-slate-800/80 pt-8 text-left">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
-            <div>
-              <h3 className="text-lg sm:text-2xl font-black text-white flex items-center gap-2">
-                <Sparkles size={20} className="text-amber-400" /> Bảng Danh Mục Giải Thưởng ({playMode === 'money' ? 'Vòng Quay Tiền' : 'Vòng Quay Lượt'})
-              </h3>
-              <p className="text-xs text-slate-400 mt-0.5">Danh sách các phần thưởng có thể quay trúng kèm tỉ lệ xuất hiện chuẩn.</p>
-            </div>
-            <span className="text-xs text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1 rounded-full w-max">
-              Tổng cộng: <strong className="text-amber-400 font-bold">{activeDb.length} vật phẩm</strong>
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-4">
-            {activeDb.map((w, idx) => {
-              const isShoes = isLegendaryShoes(w);
-              const isGame = isGameItem(w) || isShoes;
-              const vis = getPrizeVisual(w, idx);
-
-              return (
-                <div
-                  key={w.id || idx}
-                  className={`border p-3.5 sm:p-4 rounded-2xl text-center transition-all flex flex-col items-center shadow-xl relative group hover:scale-[1.03] ${
-                    isShoes
-                      ? 'border-amber-500 shadow-[0_0_20px_rgba(245,158,11,0.3)] bg-gradient-to-b from-amber-950/40 via-slate-900/90 to-slate-900'
-                      : vis.theme === 'royal'
-                      ? 'border-purple-500/50 shadow-[0_0_15px_rgba(168,85,247,0.2)] bg-gradient-to-b from-purple-950/30 to-slate-900'
-                      : vis.theme === 'boss'
-                      ? 'border-emerald-500/50 bg-gradient-to-b from-emerald-950/30 to-slate-900'
-                      : 'border-slate-800 bg-slate-900/80 hover:border-slate-700'
-                  }`}
-                >
-                  {/* Badge phẩm cấp */}
-                  {isShoes && (
-                    <span className="absolute -top-2.5 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-gradient-to-r from-amber-500 via-rose-500 to-amber-500 text-white shadow-lg border border-yellow-300">
-                      Bảo Hiểm 121
-                    </span>
-                  )}
-                  {isGame && !isShoes && (
-                    <span className="absolute -top-2.5 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-blue-600 text-blue-100 border border-blue-400/40 shadow">
-                      Vật Phẩm Game
-                    </span>
-                  )}
-
-                  {/* Vùng hiển thị Icon/Ảnh lớn */}
-                  <div className="relative mb-3 mt-1.5 w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center rounded-2xl bg-black/40 border border-slate-700/60 shadow-inner group-hover:border-amber-400/50 transition-colors">
-                    {vis.displayImg ? (
-                      <img
-                        src={vis.displayImg}
-                        className="w-11 h-11 sm:w-12 sm:h-12 object-contain drop-shadow-md group-hover:scale-110 transition-transform"
-                        alt={w.name}
-                        onError={(e) => {
-                          if (isShoes || w.type === 'game_shoes_legendary') {
-                            e.target.src = LEGENDARY_SHOES_IMG;
-                          } else {
-                            e.target.style.display = 'none';
-                          }
-                        }}
-                      />
-                    ) : (
-                      <span className="text-2xl">{vis.theme === 'miss' ? '💨' : '🎁'}</span>
-                    )}
+                })}
+              </div>
+            ) : (
+              <div
+                className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-white/[0.09]"
+                onScroll={(e) => {
+                  const { scrollTop, scrollHeight, clientHeight } = e.target;
+                  if (scrollTop + clientHeight >= scrollHeight - 10) setVisibleSpinsClient(prev => prev + 5);
+                }}
+              >
+                {userSpinHistory.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center text-[#CBD5E1] text-sm p-6">
+                    <Gift size={32} className="text-[#94A3B8] mb-2" aria-hidden="true" />
+                    <span className="font-semibold text-[#F8FAFC]">Bạn chưa có lượt quay nào.</span>
+                    <span className="text-xs text-[#94A3B8] mt-1">Nhấn Quay x1 hoặc Quay x10 để nhận vật phẩm.</span>
                   </div>
+                ) : (
+                  userSpinHistory.slice(0, visibleSpinsClient).map((tx, idx) => {
+                    let displayAction = tx.action;
+                    displayAction = displayAction.replace(/Quay vong quay - Khong trung/gi, 'Chúc may mắn lần sau');
+                    displayAction = displayAction.replace(/Quay vòng quay - Không trúng/gi, 'Chúc may mắn lần sau');
+                    displayAction = displayAction.replace(/Trung phan thuong:/gi, 'Trúng phần thưởng:');
+                    displayAction = displayAction.replace(/Trung thuong:/gi, 'Trúng thưởng:');
+                    displayAction = displayAction.replace(/Cong /gi, 'Cộng ');
+                    displayAction = displayAction.replace(/Luot/gi, 'Lượt');
 
-                  <p className={`font-black text-xs sm:text-sm line-clamp-1 ${isShoes ? 'text-amber-300' : 'text-white'}`}>
-                    {w.name}
-                  </p>
+                    const isWin = displayAction.includes('Trúng');
+                    const isShoes = displayAction.toLowerCase().includes('giày');
+                    const isRoyal = displayAction.toLowerCase().includes('hoàng kim');
+                    const isBoss = displayAction.toLowerCase().includes('hòm boss');
+                    const isAttacks = displayAction.toLowerCase().includes('lượt đánh') || displayAction.toLowerCase().includes('lượt boss') || displayAction.toLowerCase().includes('đánh boss');
+                    const isCoins = displayAction.toLowerCase().includes('xu') && !displayAction.toLowerCase().includes('chợ xu');
+                    const isStone = displayAction.toLowerCase().includes('tinh hoa');
+                    const isCrystal = displayAction.toLowerCase().includes('tinh thể');
+                    const isSpins = tx.isSpinCost || displayAction.toLowerCase().includes('lượt quay') || displayAction.toLowerCase().includes('vé quay');
+                    const isX10 = displayAction.includes('Quay x10');
 
-                  <div className="flex items-center gap-1.5 mt-2">
-                    <span className="text-[10px] font-bold bg-slate-800 text-blue-300 px-2 py-0.5 rounded-full border border-slate-700">
-                      Tỉ lệ: {w.rate}
-                    </span>
-                    <span className="text-[10px] font-bold bg-[#070b14] text-slate-400 px-2 py-0.5 rounded-full border border-slate-800">
-                      Còn: {w.quantity ?? 999}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+                    let resultLabel = 'Trượt';
+                    let resultColor = 'text-[#94A3B8]';
+
+                    if (isShoes) {
+                      resultLabel = 'GIÀY HT';
+                      resultColor = 'text-[#F5A623] font-bold';
+                    } else if (isRoyal) {
+                      resultLabel = 'HÒM HK';
+                      resultColor = 'text-[#F5A623] font-semibold';
+                    } else if (isBoss) {
+                      resultLabel = 'HÒM BOSS';
+                      resultColor = 'text-[#10B981] font-semibold';
+                    } else if (isAttacks) {
+                      const amountStr = tx.amount ? new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount)) : '';
+                      resultLabel = `${amountStr ? `+${amountStr} ` : ''}LƯỢT`;
+                      resultColor = 'text-[#38BDF8] font-semibold';
+                    } else if (isCoins) {
+                      const amountStr = tx.amount ? new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount)) : '';
+                      resultLabel = `${amountStr ? `+${amountStr} ` : ''}XU`;
+                      resultColor = 'text-[#F5A623] font-semibold';
+                    } else if (isStone) {
+                      resultLabel = `+${Math.abs(tx.amount || 1)} ĐÁ`;
+                      resultColor = 'text-[#38BDF8] font-semibold';
+                    } else if (isCrystal) {
+                      resultLabel = `+${Math.abs(tx.amount || 1)} TINH THỂ`;
+                      resultColor = 'text-[#FDA4AF] font-semibold';
+                    } else if (isSpins) {
+                      resultLabel = `+${Math.abs(tx.amount || 1)} Vé`;
+                      resultColor = 'text-[#F5A623] font-semibold';
+                    } else if (isX10) {
+                      resultLabel = 'x10 Quà';
+                      resultColor = 'text-[#F5A623] font-semibold';
+                    } else if (tx.amount === 0 || !isWin) {
+                      resultLabel = 'Trượt';
+                      resultColor = 'text-[#94A3B8]';
+                    } else {
+                      resultLabel = `+${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`;
+                      resultColor = 'text-[#10B981] font-semibold';
+                    }
+
+                    return (
+                      <div
+                        key={idx}
+                        className="px-4 py-3 flex justify-between items-center transition-colors duration-150 hover:bg-[#1B202C] text-left gap-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className={`font-medium text-xs sm:text-sm truncate ${isWin ? (isShoes ? 'text-[#F5A623]' : 'text-[#F8FAFC]') : 'text-[#CBD5E1]'}`}>
+                            {displayAction}
+                          </p>
+                          <p className="text-[11px] text-[#94A3B8] mt-0.5 tabular-nums">{tx.date}</p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className={`tabular-nums text-xs ${resultColor}`}>
+                            {resultLabel}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
+
         </div>
       </div>
+
       {giftModalData && isGiftOpened && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-md overflow-hidden p-4">
-          {!giftModalData.isLost && (
-            <div className="absolute inset-0 pointer-events-none">
-              {[...Array(40)].map((_, i) => (
-                <div key={i} className="absolute text-3xl animate-confetti" style={{
-                  left: `${Math.random() * 100}%`,
-                  top: `-10%`,
-                  animationDelay: `${Math.random() * 1.5}s`,
-                  animationDuration: `${2 + Math.random() * 2}s`
-                }}>
-                  {['🎉', '✨', '🎊', '💰', '🔥', '💥'][Math.floor(Math.random() * 6)]}
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className={`w-full max-w-sm rounded-3xl p-6 md:p-8 text-center animate-zoom-in relative z-10 border-4 shadow-2xl ${giftModalData.isLost ? 'bg-[#151D2F] border-slate-700 shadow-slate-900' : 'bg-gradient-to-b from-[#1e293b] to-[#0f172a] border-yellow-500 shadow-[0_0_100px_rgba(234,179,8,0.3)]'}`}>
-
-            <div className={`w-28 h-28 md:w-32 md:h-32 mx-auto -mt-20 md:-mt-24 mb-6 rounded-full flex items-center justify-center border-4 border-[#0B1120] relative ${giftModalData.isLost ? 'bg-slate-700 shadow-xl' : 'bg-gradient-to-br from-yellow-400 to-amber-600 shadow-[0_0_50px_rgba(234,179,8,0.8)]'}`}>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0B0D11]/85 p-4 overscroll-contain">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className={`w-full max-w-sm bg-[#131720] border rounded-2xl p-6 text-center modal-enter relative z-10 shadow-2xl ${
+              giftModalData.isLost ? 'border-white/[0.12]' : 'border-[#F5A623]/60'
+            }`}
+          >
+            <div
+              className={`w-20 h-20 mx-auto mb-4 rounded-xl flex items-center justify-center border bg-[#0B0D11] ${
+                giftModalData.isLost ? 'border-white/[0.09]' : 'border-[#F5A623]/50'
+              }`}
+            >
               {(() => {
                 const isShoesReward = Boolean(
                   giftModalData.isShoes ||
@@ -1997,7 +1950,7 @@ const VongQuayScreen = ({
                   return (
                     <img
                       src={isShoesReward ? (getShoesImage(modalImg) || LEGENDARY_SHOES_IMG) : modalImg}
-                      className="w-16 h-16 md:w-20 md:h-20 object-contain animate-bounce"
+                      className="w-12 h-12 object-contain"
                       alt={giftModalData.item?.name || 'Vật phẩm'}
                       onError={(e) => {
                         if (isShoesReward) {
@@ -2010,80 +1963,111 @@ const VongQuayScreen = ({
                   );
                 }
                 return (
-                  <Gift className={`text-white w-14 h-14 md:w-[60px] md:h-[60px] ${giftModalData.isLost ? 'opacity-50' : 'animate-pulse'}`} />
+                  <Gift className={`w-10 h-10 ${giftModalData.isLost ? 'text-[#94A3B8]' : 'text-[#F5A623]'}`} aria-hidden="true" />
                 );
               })()}
-              {!giftModalData.isLost && <div className="absolute inset-0 rounded-full border-4 border-yellow-300/30 animate-ping"></div>}
             </div>
 
-            <h3 className={`text-3xl md:text-4xl font-black mb-2 uppercase text-shadow-sm ${giftModalData.isLost ? 'text-slate-400' : 'text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-amber-500 animate-bounce'}`}>
-              {giftModalData.isLost ? 'RẤT TIẾC!' : 'CHÚC MỪNG!'}
+            <h3 className={`font-display text-xl font-bold mb-1 ${giftModalData.isLost ? 'text-[#CBD5E1]' : 'text-[#F8FAFC]'}`}>
+              {giftModalData.isLost ? 'Rất Tiếc' : 'Chúc Mừng!'}
             </h3>
 
-            <p className="text-slate-300 font-bold mb-5 md:mb-6 text-sm md:text-lg">
-              {giftModalData.isLost ? 'Bạn mở hộp và nhận được...' : 'Bạn đã mở hộp quà và trúng'}
+            <p className="text-[#CBD5E1] mb-4 text-sm">
+              {giftModalData.isLost ? 'Bạn mở hộp và nhận được…' : 'Bạn đã mở hộp quà và trúng'}
             </p>
 
-            <div className={`border rounded-2xl p-4 md:p-6 mb-6 md:mb-8 relative shadow-inner ${giftModalData.isLost ? 'bg-slate-800/50 border-slate-700' : 'bg-yellow-900/30 border-yellow-500/50'}`}>
-              <p className={`text-2xl md:text-3xl font-black ${giftModalData.isLost ? 'text-slate-400' : 'text-white'}`}>{giftModalData.item.name}</p>
+            <div className="bg-[#0B0D11] border border-white/[0.09] rounded-lg p-4 mb-5">
+              <p className={`font-display text-lg font-bold ${giftModalData.isLost ? 'text-[#CBD5E1]' : 'text-[#F8FAFC]'}`}>
+                {giftModalData.item.name}
+              </p>
               {giftModalData.prizeValue > 0 && giftModalData.prizeType === 'money' && (
-                <p className="text-yellow-400 font-black text-xl md:text-2xl mt-2">+ {new Intl.NumberFormat('vi-VN').format(giftModalData.prizeValue)}đ (Ví)</p>
+                <p className="tabular-nums text-[#10B981] font-bold text-lg mt-2">
+                  + {new Intl.NumberFormat('vi-VN').format(giftModalData.prizeValue)}đ (Ví)
+                </p>
               )}
               {giftModalData.prizeValue > 0 && giftModalData.prizeType === 'fund' && (
-                <p className="text-yellow-400 font-black text-xl md:text-2xl mt-2">+ {new Intl.NumberFormat('vi-VN').format(giftModalData.prizeValue)}đ (Quỹ Thuê)</p>
+                <p className="tabular-nums text-[#F5A623] font-bold text-lg mt-2">
+                  + {new Intl.NumberFormat('vi-VN').format(giftModalData.prizeValue)}đ (Quỹ Thuê)
+                </p>
               )}
               {giftModalData.prizeValue > 0 && giftModalData.prizeType === 'spin' && (
-                <p className="text-rose-400 font-black text-xl md:text-2xl mt-2">+ {giftModalData.prizeValue} Lượt Quay</p>
+                <p className="tabular-nums text-[#38BDF8] font-bold text-lg mt-2">
+                  + {giftModalData.prizeValue} Lượt Quay
+                </p>
               )}
 
               {/* HIỂN THỊ PHẦN THƯỞNG IN-GAME */}
               {(giftModalData.isShoes || isLegendaryShoes(giftModalData.item) || giftModalData.item?.name?.toLowerCase().includes('giày')) && (
-                <div className="mt-3 p-3 bg-amber-500/10 border border-amber-500/40 rounded-xl text-center">
-                  <p className="text-amber-400 font-black text-lg md:text-xl">👟 +300 TỐC ĐỘ</p>
-                  <p className="text-xs text-amber-200/80 mt-1">Giày Huyền Thoại Thần Tốc tăng tốc độ vượt trội trong mọi trận đấu!</p>
-                  <p className="text-[11px] text-emerald-400 font-bold mt-1">🛡️ Bảo hiểm vòng quay đã làm mới: 0/120</p>
+                <div className="mt-3 p-3 bg-[#F5A623]/10 border border-[#F5A623]/40 rounded-lg text-center">
+                  <p className="tabular-nums text-[#F5A623] font-bold text-base inline-flex items-center justify-center gap-1.5">
+                    <Crown size={16} aria-hidden="true" />
+                    <span>+300 TỐC ĐỘ</span>
+                  </p>
+                  <p className="text-xs text-[#F8FAFC] mt-1">Giày Huyền Thoại Thần Tốc tăng tốc độ vượt trội trong mọi trận đấu!</p>
+                  <p className="text-[11px] text-[#10B981] tabular-nums font-semibold mt-1">Bảo hiểm vòng quay đã làm mới: 0/120</p>
                 </div>
               )}
               {!giftModalData.isShoes && (giftModalData.prizeType === 'game_essence_stone' || giftModalData.item?.name?.toLowerCase().includes('tinh hoa')) && (
-                <p className="text-purple-400 font-black text-xl md:text-2xl mt-2">💎 +{giftModalData.prizeValue} Đá Tinh Hoa</p>
+                <p className="tabular-nums text-[#38BDF8] font-bold text-lg mt-2 inline-flex items-center justify-center gap-1.5">
+                  <Gem size={16} aria-hidden="true" />
+                  <span>+{giftModalData.prizeValue} Đá Tinh Hoa</span>
+                </p>
               )}
               {!giftModalData.isShoes && (giftModalData.prizeType === 'game_ring_crystal' || giftModalData.item?.name?.toLowerCase().includes('tinh thể')) && (
-                <p className="text-pink-400 font-black text-xl md:text-2xl mt-2">🔮 +{giftModalData.prizeValue} Viên Tinh Thể</p>
+                <p className="tabular-nums text-[#FDA4AF] font-bold text-lg mt-2 inline-flex items-center justify-center gap-1.5">
+                  <Sparkles size={16} aria-hidden="true" />
+                  <span>+{giftModalData.prizeValue} Viên Tinh Thể</span>
+                </p>
               )}
               {!giftModalData.isShoes && giftModalData.prizeType === 'game_attacks' && (
-                <p className="text-cyan-400 font-black text-xl md:text-2xl mt-2">⚔️ +{giftModalData.prizeValue} Lượt Đánh Boss</p>
+                <p className="tabular-nums text-[#38BDF8] font-bold text-lg mt-2 inline-flex items-center justify-center gap-1.5">
+                  <Swords size={16} aria-hidden="true" />
+                  <span>+{giftModalData.prizeValue} Lượt Đánh Boss</span>
+                </p>
               )}
               {!giftModalData.isShoes && giftModalData.prizeType === 'game_boss_chests' && (
-                <p className="text-emerald-400 font-black text-xl md:text-2xl mt-2">📦 +{giftModalData.prizeValue} Hòm Boss</p>
+                <p className="tabular-nums text-[#10B981] font-bold text-lg mt-2 inline-flex items-center justify-center gap-1.5">
+                  <Gift size={16} aria-hidden="true" />
+                  <span>+{giftModalData.prizeValue} Hòm Boss</span>
+                </p>
               )}
               {!giftModalData.isShoes && giftModalData.prizeType === 'game_royal_chests' && (
-                <p className="text-purple-400 font-black text-xl md:text-2xl mt-2">👑 +{giftModalData.prizeValue} Hòm Hoàng Kim</p>
+                <p className="tabular-nums text-[#F5A623] font-bold text-lg mt-2 inline-flex items-center justify-center gap-1.5">
+                  <Crown size={16} aria-hidden="true" />
+                  <span>+{giftModalData.prizeValue} Hòm Hoàng Kim</span>
+                </p>
               )}
               {!giftModalData.isShoes && giftModalData.prizeType === 'game_coins' && (
-                <p className="text-yellow-400 font-black text-xl md:text-2xl mt-2">🪙 +{new Intl.NumberFormat('vi-VN').format(giftModalData.prizeValue)} Xu Nâng Cấp</p>
+                <p className="tabular-nums text-[#F5A623] font-bold text-lg mt-2 inline-flex items-center justify-center gap-1.5">
+                  <Coins size={16} aria-hidden="true" />
+                  <span>+{new Intl.NumberFormat('vi-VN').format(giftModalData.prizeValue)} Xu Nâng Cấp</span>
+                </p>
               )}
 
               {/* THÔNG BÁO TÌNH TRẠNG LIÊN KẾT GAME */}
               {giftModalData.isGameReward && (
-                <div className="mt-4 pt-3 border-t border-slate-700/60 text-xs">
+                <div className="mt-4 pt-3 border-t border-white/[0.09] text-xs">
                   {currentUser?.linked_game_id ? (
-                    <p className="text-emerald-400 font-bold flex items-center justify-center gap-1.5">
-                      <span>✅ Đã chuyển tự động vào ID Game:</span>
-                      <span className="font-mono bg-emerald-950/80 px-2 py-0.5 rounded text-white border border-emerald-500/40">@{currentUser.linked_game_id}</span>
+                    <p className="text-[#10B981] font-medium flex items-center justify-center gap-1.5 flex-wrap">
+                      <span>Đã chuyển tự động vào ID Game:</span>
+                      <span className="bg-[#131720] px-2 py-0.5 rounded text-[#F8FAFC] border border-white/[0.1]">
+                        @{currentUser.linked_game_id}
+                      </span>
                     </p>
                   ) : (
-                    <div className="bg-amber-950/40 border border-amber-500/40 p-2.5 rounded-xl text-amber-300">
-                      <p className="font-bold mb-1">⚠️ Bạn chưa liên kết ID Game!</p>
-                      <p className="text-[11px] text-slate-300 mb-2">Vui lòng liên kết tài khoản để nhận vật phẩm vào túi đồ nhân vật trong game.</p>
+                    <div className="bg-[#F5A623]/10 border border-[#F5A623]/30 p-3 rounded-lg text-[#F5A623]">
+                      <p className="font-semibold mb-1">Bạn chưa liên kết ID Game</p>
+                      <p className="text-[11px] text-[#CBD5E1] mb-2">Vui lòng liên kết tài khoản để nhận vật phẩm vào túi đồ nhân vật.</p>
                       <button
+                        type="button"
                         onClick={() => {
                           setGiftModalData(null);
                           setIsGiftOpened(false);
                           setShowLinkOtpModal(true);
                         }}
-                        className="bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 rounded-lg font-bold text-xs transition-colors"
+                        className="btn-royal-primary rounded-full !min-h-[34px] !py-1 !px-3 text-xs cursor-pointer"
                       >
-                        🔗 Liên Kết ID Game Ngay
+                        Liên Kết ID Game Ngay
                       </button>
                     </div>
                   )}
@@ -2091,12 +2075,15 @@ const VongQuayScreen = ({
               )}
             </div>
 
-            <button onClick={() => {
-              // Đã phát thưởng trong DB lúc bấm quay rồi, giờ chỉ việc đóng bảng lại
-              setGiftModalData(null);
-              setIsGiftOpened(false);
-            }} className={`w-full font-black text-lg md:text-xl py-3 md:py-4 rounded-xl transition-all uppercase ${giftModalData.isLost ? 'bg-slate-700 hover:bg-slate-600 text-white' : 'bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-[#0B1120] shadow-[0_0_30px_rgba(234,179,8,0.4)] hover:scale-105'}`}>
-              {giftModalData.isLost ? 'ĐÓNG LẠI' : 'NHẬN QUÀ XONG'}
+            <button
+              type="button"
+              onClick={() => {
+                setGiftModalData(null);
+                setIsGiftOpened(false);
+              }}
+              className={`w-full cursor-pointer ${giftModalData.isLost ? 'btn-cinema-secondary rounded-full' : 'btn-amber-gold rounded-full'}`}
+            >
+              {giftModalData.isLost ? 'Đóng Lại' : 'Nhận Quà Xong'}
             </button>
           </div>
         </div>
@@ -2104,77 +2091,65 @@ const VongQuayScreen = ({
 
       {/* MODAL SỔ ĐỦ 10 MÓN TRÚNG THƯỞNG KHI QUAY X10 */}
       {spin10ModalData && isSpin10Opened && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-md overflow-hidden p-3 sm:p-4 animate-fade-in">
-          {/* Pháo hoa giấy chúc mừng */}
-          {spin10ModalData.items.some(it => it.type !== 'none') && (
-            <div className="absolute inset-0 pointer-events-none">
-              {[...Array(50)].map((_, i) => (
-                <div key={i} className="absolute text-3xl animate-confetti" style={{
-                  left: `${Math.random() * 100}%`,
-                  top: `-10%`,
-                  animationDelay: `${Math.random() * 1.5}s`,
-                  animationDuration: `${2 + Math.random() * 2}s`
-                }}>
-                  {['🎉', '✨', '🎊', '👟', '👑', '🔥', '💰', '⚔️'][Math.floor(Math.random() * 8)]}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Hộp Modal 10 món */}
-          <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl overflow-hidden border-2 bg-[#0F172A] shadow-[0_0_80px_rgba(245,158,11,0.35)] border-amber-500/60 animate-zoom-in relative z-10">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0B0D11]/85 p-3 sm:p-4 overscroll-contain">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-4xl max-h-[92vh] flex flex-col bg-[#131720] border border-white/[0.12] rounded-2xl overflow-hidden modal-enter relative z-10 shadow-2xl"
+          >
             {/* Header */}
-            <div className="bg-gradient-to-r from-[#172138] via-[#243354] to-[#172138] p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
+            <div className="bg-[#0B0D11]/60 p-4 sm:p-5 border-b border-white/[0.09] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-500 to-rose-500 flex items-center justify-center text-white shadow-[0_0_20px_rgba(245,158,11,0.5)]">
-                  <Flame size={24} className="animate-bounce" />
+                <div className="w-10 h-10 rounded-lg bg-[#1B202C] border border-white/[0.09] flex items-center justify-center text-[#F5A623]">
+                  <Flame size={20} aria-hidden="true" />
                 </div>
                 <div className="text-left">
-                  <h3 className="text-lg sm:text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 uppercase tracking-wide flex items-center gap-2">
-                    🎉 KẾT QUẢ QUAY X10 LƯỢT
+                  <h3 className="font-display text-base sm:text-lg font-bold text-[#F8FAFC]">
+                    Kết Quả Quay x10 Lượt
                   </h3>
-                  <p className="text-xs text-slate-300 font-semibold">
-                    Sổ đầy đủ 10 phần quà trúng thưởng may mắn của bạn
+                  <p className="text-xs text-[#CBD5E1]">
+                    Chi tiết 10 phần quà trúng thưởng của bạn
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsSpin10Opened(false)}
-                className="text-slate-400 hover:text-white p-1.5 rounded-xl hover:bg-slate-800 transition-colors"
+                aria-label="Đóng kết quả x10"
+                className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.14] text-[#F8FAFC] flex items-center justify-center transition-colors duration-150 cursor-pointer shrink-0"
               >
-                <X size={22} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
-            {/* Body: Cuộn danh sách 10 món + Bảng tổng kết */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 custom-scrollbar text-left">
-              {/* Banner chúc mừng nếu có Giày Huyền Thoại */}
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 custom-scrollbar text-left">
               {spin10ModalData.summary.hasShoes && (
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 via-yellow-500/30 to-amber-500/20 border-2 border-amber-400/80 shadow-[0_0_30px_rgba(245,158,11,0.4)] flex items-center gap-4 animate-pulse">
+                <div className="p-4 rounded-xl bg-[#F5A623]/10 border border-[#F5A623]/60 flex items-center gap-4">
                   <img
                     src={LEGENDARY_SHOES_IMG}
                     alt="Giày Thần Tốc"
-                    className="w-16 h-16 rounded-xl object-contain border-2 border-amber-400 shadow-lg shrink-0"
+                    className="w-14 h-14 rounded-lg object-contain border border-[#F5A623] bg-[#0B0D11] p-1 shrink-0"
                   />
                   <div>
-                    <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 inline-block mb-1">
+                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-[#F5A623] text-[#0D1117] inline-block mb-1">
                       Cực Phẩm Nổ Hũ
                     </span>
-                    <h4 className="text-base sm:text-lg font-black text-amber-300">
-                      👟 CHÚC MỪNG BẠN ĐÃ TRÚNG GIÀY THẦN TỐC (HUYỀN THOẠI)!
+                    <h4 className="font-display text-base font-bold text-[#F5A623]">
+                      Chúc mừng bạn đã trúng Giày Thần Tốc (Huyền Thoại)!
                     </h4>
-                    <p className="text-xs text-amber-100">
-                      Cộng <strong>+300 Tốc Độ</strong> tạo Tiên Cơ xuất chiêu đầu tiên trong mọi trận PvP!
+                    <p className="text-xs text-[#F8FAFC]">
+                      Cộng <strong className="text-[#F5A623]">+300 Tốc Độ</strong> tạo Tiên Cơ xuất chiêu đầu tiên trong mọi trận PvP.
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* Lưới 10 ô phần thưởng ("Sổ ra đủ 10 món") */}
+              {/* Lưới 10 ô phần thưởng */}
               <div>
-                <h4 className="text-xs font-black uppercase text-slate-400 tracking-wider mb-2.5 flex items-center gap-1.5">
-                  <Sparkles size={14} className="text-amber-400" /> Danh Sách 10 Lượt Quay:
+                <h4 className="text-xs font-semibold text-[#CBD5E1] mb-2.5 flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-[#F5A623]" aria-hidden="true" />
+                  <span>Danh sách 10 lượt quay</span>
                 </h4>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3">
@@ -2184,41 +2159,35 @@ const VongQuayScreen = ({
                     const isLost = it.type === 'none';
 
                     let badgeText = 'Quà Tặng';
-                    let badgeColor = 'bg-slate-700 text-slate-300';
-                    let cardBorder = 'border-slate-800 bg-[#151D2F]';
+                    let badgeColor = 'bg-[#1B202C] text-[#CBD5E1]';
+                    let cardBorder = 'border-white/[0.09] bg-[#0B0D11]';
 
                     if (isShoes) {
-                      badgeText = '👑 HUYỀN THOẠI';
-                      badgeColor = 'bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-black';
-                      cardBorder = 'border-amber-400/80 bg-gradient-to-b from-amber-950/40 to-[#151D2F] shadow-[0_0_20px_rgba(245,158,11,0.3)] ring-1 ring-amber-400/50';
+                      badgeText = 'HUYỀN THOẠI';
+                      badgeColor = 'bg-[#F5A623] text-[#0D1117] font-bold';
+                      cardBorder = 'border-[#F5A623] bg-[#1B202C]';
                     } else if (it.type === 'game_essence_stone' || it.name?.toLowerCase().includes('tinh hoa')) {
-                      badgeText = '💎 ĐÁ TINH HOA';
-                      badgeColor = 'bg-purple-600 text-white font-bold';
-                      cardBorder = 'border-purple-500/50 bg-[#151D2F]';
+                      badgeText = 'ĐÁ TINH HOA';
+                      badgeColor = 'bg-[#38BDF8]/15 text-[#38BDF8] font-semibold';
                     } else if (it.type === 'game_ring_crystal' || it.name?.toLowerCase().includes('tinh thể')) {
-                      badgeText = '🔮 VIÊN TINH THỂ';
-                      badgeColor = 'bg-pink-600 text-white font-bold';
-                      cardBorder = 'border-pink-500/50 bg-[#151D2F]';
+                      badgeText = 'TINH THỂ';
+                      badgeColor = 'bg-[#C81B3A]/20 text-[#FDA4AF] font-semibold';
                     } else if (isRoyal) {
-                      badgeText = '👑 HOÀNG KIM';
-                      badgeColor = 'bg-purple-500 text-white font-bold';
-                      cardBorder = 'border-purple-500/60 bg-gradient-to-b from-purple-950/30 to-[#151D2F] shadow-md';
+                      badgeText = 'HOÀNG KIM';
+                      badgeColor = 'bg-[#F5A623]/15 text-[#F5A623] font-semibold';
                     } else if (it.type === 'game_attacks') {
-                      badgeText = '⚔️ ĐÁNH BOSS';
-                      badgeColor = 'bg-blue-500 text-white font-bold';
-                      cardBorder = 'border-blue-500/50 bg-[#151D2F]';
+                      badgeText = 'ĐÁNH BOSS';
+                      badgeColor = 'bg-[#38BDF8]/15 text-[#38BDF8] font-semibold';
                     } else if (it.type === 'game_boss_chests') {
-                      badgeText = '📦 HÒM BOSS';
-                      badgeColor = 'bg-emerald-500 text-white font-bold';
-                      cardBorder = 'border-emerald-500/50 bg-[#151D2F]';
+                      badgeText = 'HÒM BOSS';
+                      badgeColor = 'bg-[#10B981]/15 text-[#10B981] font-semibold';
                     } else if (it.type === 'game_coins') {
-                      badgeText = '🪙 XU GAME';
-                      badgeColor = 'bg-yellow-500/90 text-slate-950 font-bold';
-                      cardBorder = 'border-yellow-500/50 bg-[#151D2F]';
+                      badgeText = 'XU GAME';
+                      badgeColor = 'bg-[#F5A623]/15 text-[#F5A623] font-semibold';
                     } else if (isLost) {
                       badgeText = 'TRƯỢT';
-                      badgeColor = 'bg-slate-800 text-slate-500';
-                      cardBorder = 'border-slate-800/80 bg-[#111827]/70 opacity-75';
+                      badgeColor = 'bg-[#131720] text-[#94A3B8]';
+                      cardBorder = 'border-white/[0.06] bg-[#0B0D11] opacity-75';
                     }
 
                     let displayImg = it.image;
@@ -2234,70 +2203,63 @@ const VongQuayScreen = ({
                     return (
                       <div
                         key={`spin10-item-${idx}`}
-                        className={`relative rounded-2xl p-3 border transition-all duration-300 flex flex-col justify-between text-center group hover:scale-[1.03] ${cardBorder}`}
+                        className={`relative rounded-lg p-3 border flex flex-col justify-between text-center ${cardBorder}`}
                       >
-                        {/* Số thứ tự lượt quay #1 -> #10 */}
-                        <div className="absolute top-2 left-2 z-10">
-                          <span className="text-[10px] font-mono font-black px-1.5 py-0.5 rounded bg-black/60 text-slate-300 border border-slate-700/60">
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className="text-[10px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-[#131720] text-[#CBD5E1] border border-white/[0.09]">
                             #{idx + 1}
                           </span>
-                        </div>
-
-                        {/* Badge loại quà */}
-                        <div className="flex justify-end mb-1">
                           <span className={`text-[9px] uppercase px-1.5 py-0.5 rounded ${badgeColor}`}>
                             {badgeText}
                           </span>
                         </div>
 
-                        {/* Hình ảnh */}
-                        <div className="w-full h-16 sm:h-20 flex items-center justify-center my-1 relative">
+                        <div className="w-full h-14 flex items-center justify-center my-1.5">
                           {displayImg && !isLost ? (
                             <img
                               src={displayImg}
                               alt={it.name}
-                              className={`max-h-full max-w-[85%] object-contain drop-shadow-md group-hover:scale-110 transition-transform ${isShoes ? 'animate-bounce' : ''}`}
+                              className="max-h-full max-w-[85%] object-contain"
                               onError={(e) => {
                                 if (isShoes) e.target.src = LEGENDARY_SHOES_IMG;
                                 else e.target.style.display = 'none';
                               }}
                             />
                           ) : (
-                            <Gift className={`w-10 h-10 ${isLost ? 'text-slate-600' : 'text-amber-400'}`} />
+                            <Gift className={`w-8 h-8 ${isLost ? 'text-[#94A3B8]' : 'text-[#F5A623]'}`} aria-hidden="true" />
                           )}
                         </div>
 
-                        {/* Tên quà */}
                         <div className="mt-1">
-                          <h5 className={`text-xs font-black truncate ${isShoes ? 'text-amber-300' : isLost ? 'text-slate-500' : 'text-white'}`}>
+                          <h5 className={`text-xs font-semibold truncate ${isShoes ? 'text-[#F5A623]' : isLost ? 'text-[#94A3B8]' : 'text-[#F8FAFC]'}`}>
                             {it.name}
                           </h5>
                           {isShoes && (
-                            <p className="text-[10px] text-amber-400 font-bold mt-0.5">+300 Tốc Độ</p>
+                            <p className="tabular-nums text-[10px] text-[#F5A623] font-semibold mt-0.5">+300 Tốc Độ</p>
                           )}
                           {!isShoes && it.value > 0 && (it.type === 'game_essence_stone' || it.name?.toLowerCase().includes('tinh hoa')) && (
-                            <p className="text-[10px] text-purple-400 font-bold mt-0.5">+{it.value} Đá Tinh Hoa</p>
+                            <p className="tabular-nums text-[10px] text-[#38BDF8] font-semibold mt-0.5">+{it.value} Đá Tinh Hoa</p>
                           )}
                           {!isShoes && it.value > 0 && (it.type === 'game_ring_crystal' || it.name?.toLowerCase().includes('tinh thể')) && (
-                            <p className="text-[10px] text-pink-400 font-bold mt-0.5">+{it.value} Tinh Thể</p>
+                            <p className="tabular-nums text-[10px] text-[#FDA4AF] font-semibold mt-0.5">+{it.value} Tinh Thể</p>
                           )}
                           {!isShoes && it.value > 0 && it.type === 'game_attacks' && (
-                            <p className="text-[10px] text-cyan-400 font-bold mt-0.5">+{it.value} Lượt Đánh</p>
+                            <p className="tabular-nums text-[10px] text-[#38BDF8] font-semibold mt-0.5">+{it.value} Lượt Đánh</p>
                           )}
                           {!isShoes && it.value > 0 && it.type === 'game_boss_chests' && (
-                            <p className="text-[10px] text-emerald-400 font-bold mt-0.5">+{it.value} Hòm Boss</p>
+                            <p className="tabular-nums text-[10px] text-[#10B981] font-semibold mt-0.5">+{it.value} Hòm Boss</p>
                           )}
                           {!isShoes && it.value > 0 && it.type === 'game_royal_chests' && (
-                            <p className="text-[10px] text-purple-400 font-bold mt-0.5">+{it.value} Hòm HK</p>
+                            <p className="tabular-nums text-[10px] text-[#F5A623] font-semibold mt-0.5">+{it.value} Hòm HK</p>
                           )}
                           {!isShoes && it.value > 0 && it.type === 'game_coins' && (
-                            <p className="text-[10px] text-yellow-400 font-bold mt-0.5">+{new Intl.NumberFormat('vi-VN').format(it.value)} Xu</p>
+                            <p className="tabular-nums text-[10px] text-[#F5A623] font-semibold mt-0.5">+{new Intl.NumberFormat('vi-VN').format(it.value)} Xu</p>
                           )}
                           {!isShoes && it.value > 0 && it.type === 'money' && (
-                            <p className="text-[10px] text-emerald-400 font-bold mt-0.5">+{new Intl.NumberFormat('vi-VN').format(it.value)}đ</p>
+                            <p className="tabular-nums text-[10px] text-[#10B981] font-semibold mt-0.5">+{new Intl.NumberFormat('vi-VN').format(it.value)}đ</p>
                           )}
                           {!isShoes && it.value > 0 && it.type === 'spin' && (
-                            <p className="text-[10px] text-rose-400 font-bold mt-0.5">+{it.value} Lượt</p>
+                            <p className="tabular-nums text-[10px] text-[#FDA4AF] font-semibold mt-0.5">+{it.value} Lượt</p>
                           )}
                         </div>
                       </div>
@@ -2307,77 +2269,90 @@ const VongQuayScreen = ({
               </div>
 
               {/* BẢNG TỔNG KẾT QUÀ & TRẠNG THÁI GIAO HÀNG */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-[#151D2F] border border-slate-800 space-y-3">
-                <h4 className="text-xs font-black uppercase text-amber-400 tracking-wider flex items-center gap-1.5">
-                  <Crown size={15} /> Tổng Kết Vật Phẩm Đạt Được (10 Lượt):
+              <div className="p-4 rounded-xl bg-[#0B0D11] border border-white/[0.09] space-y-3">
+                <h4 className="text-xs font-semibold text-[#F8FAFC] flex items-center gap-1.5">
+                  <Crown size={14} className="text-[#F5A623]" aria-hidden="true" />
+                  <span>Tổng kết vật phẩm đạt được (10 lượt)</span>
                 </h4>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
                   {spin10ModalData.summary.hasShoes && (
-                    <div className="p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/50 text-amber-300 font-black">
-                      👟 Giày Huyền Thoại: <strong>+{spin10ModalData.summary.shoesWonCount}</strong>
+                    <div className="p-2 rounded-lg bg-[#F5A623]/15 border border-[#F5A623] text-[#F5A623] font-bold flex items-center gap-1.5">
+                      <Crown size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Giày Huyền Thoại: +{spin10ModalData.summary.shoesWonCount}</span>
                     </div>
                   )}
                   {spin10ModalData.summary.sumEssenceStones > 0 && (
-                    <div className="p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-300 font-bold">
-                      💎 Đá Tinh Hoa: <strong>+{spin10ModalData.summary.sumEssenceStones}</strong>
+                    <div className="p-2 rounded-lg bg-[#131720] border border-white/[0.09] text-[#38BDF8] font-semibold flex items-center gap-1.5">
+                      <Gem size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Đá Tinh Hoa: +{spin10ModalData.summary.sumEssenceStones}</span>
                     </div>
                   )}
                   {spin10ModalData.summary.sumRingCrystals > 0 && (
-                    <div className="p-2.5 rounded-xl bg-pink-500/15 border border-pink-500/30 text-pink-300 font-bold">
-                      🔮 Viên Tinh Thể: <strong>+{spin10ModalData.summary.sumRingCrystals}</strong>
+                    <div className="p-2 rounded-lg bg-[#131720] border border-white/[0.09] text-[#FDA4AF] font-semibold flex items-center gap-1.5">
+                      <Sparkles size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Viên Tinh Thể: +{spin10ModalData.summary.sumRingCrystals}</span>
                     </div>
                   )}
                   {spin10ModalData.summary.sumAttacks > 0 && (
-                    <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-300 font-bold">
-                      ⚔️ Lượt Đánh Boss: <strong>+{spin10ModalData.summary.sumAttacks}</strong>
+                    <div className="p-2 rounded-lg bg-[#131720] border border-white/[0.09] text-[#38BDF8] font-semibold flex items-center gap-1.5">
+                      <Swords size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Lượt Đánh Boss: +{spin10ModalData.summary.sumAttacks}</span>
                     </div>
                   )}
                   {spin10ModalData.summary.sumRoyalChests > 0 && (
-                    <div className="p-2.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-300 font-bold">
-                      👑 Hòm Hoàng Kim: <strong>+{spin10ModalData.summary.sumRoyalChests}</strong>
+                    <div className="p-2 rounded-lg bg-[#131720] border border-white/[0.09] text-[#F5A623] font-semibold flex items-center gap-1.5">
+                      <Crown size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Hòm Hoàng Kim: +{spin10ModalData.summary.sumRoyalChests}</span>
                     </div>
                   )}
                   {spin10ModalData.summary.sumBossChests > 0 && (
-                    <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
-                      📦 Hòm Boss: <strong>+{spin10ModalData.summary.sumBossChests}</strong>
+                    <div className="p-2 rounded-lg bg-[#131720] border border-white/[0.09] text-[#10B981] font-semibold flex items-center gap-1.5">
+                      <Gift size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Hòm Boss: +{spin10ModalData.summary.sumBossChests}</span>
                     </div>
                   )}
                   {spin10ModalData.summary.sumCoins > 0 && (
-                    <div className="p-2.5 rounded-xl bg-yellow-500/15 border border-yellow-500/30 text-yellow-300 font-bold">
-                      🪙 Xu Game: <strong>+{new Intl.NumberFormat('vi-VN').format(spin10ModalData.summary.sumCoins)}</strong>
+                    <div className="p-2 rounded-lg bg-[#131720] border border-white/[0.09] text-[#F5A623] font-semibold flex items-center gap-1.5">
+                      <Coins size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Xu Game: +{new Intl.NumberFormat('vi-VN').format(spin10ModalData.summary.sumCoins)}</span>
                     </div>
                   )}
                   {spin10ModalData.summary.sumMoney > 0 && (
-                    <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
-                      💰 Tiền Ví: <strong>+{new Intl.NumberFormat('vi-VN').format(spin10ModalData.summary.sumMoney)}đ</strong>
+                    <div className="p-2 rounded-lg bg-[#131720] border border-white/[0.09] text-[#10B981] font-semibold flex items-center gap-1.5">
+                      <Wallet size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Tiền Ví: +{new Intl.NumberFormat('vi-VN').format(spin10ModalData.summary.sumMoney)}đ</span>
                     </div>
                   )}
                   {spin10ModalData.summary.sumSpins > 0 && (
-                    <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 font-bold">
-                      🎫 Lượt Quay: <strong>+{spin10ModalData.summary.sumSpins}</strong>
+                    <div className="p-2 rounded-lg bg-[#131720] border border-white/[0.09] text-[#FDA4AF] font-semibold flex items-center gap-1.5">
+                      <Ticket size={13} className="shrink-0" aria-hidden="true" />
+                      <span>Lượt Quay: +{spin10ModalData.summary.sumSpins}</span>
                     </div>
                   )}
                 </div>
 
                 {/* Đồng bộ game & Pity */}
-                <div className="pt-2 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="pt-3 border-t border-white/[0.09] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                   <div>
                     {currentUser?.linked_game_id ? (
-                      <span className="text-emerald-400 font-bold flex items-center gap-1">
-                        <CheckCircle2 size={14} /> Đã chuyển tự động vào ID Game:
-                        <strong className="font-mono bg-emerald-950 px-2 py-0.5 rounded text-white border border-emerald-500/40">@{currentUser.linked_game_id}</strong>
+                      <span className="text-[#10B981] font-medium flex items-center gap-1.5 flex-wrap">
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                        <span>Đã chuyển tự động vào ID Game:</span>
+                        <strong className="bg-[#131720] px-2 py-0.5 rounded text-[#F8FAFC] border border-white/[0.1]">
+                          @{currentUser.linked_game_id}
+                        </strong>
                       </span>
                     ) : (
-                      <span className="text-amber-400 font-semibold flex items-center gap-1">
-                        ⚠️ Chưa liên kết ID Game!
+                      <span className="text-[#F5A623] font-medium flex items-center gap-1.5 flex-wrap">
+                        <span>Chưa liên kết ID Game.</span>
                         <button
                           type="button"
                           onClick={() => {
                             setIsSpin10Opened(false);
                             setShowLinkOtpModal(true);
                           }}
-                          className="text-amber-300 underline font-bold ml-1 hover:text-white"
+                          className="text-[#F5A623] underline font-semibold hover:text-[#F8FAFC] cursor-pointer"
                         >
                           Liên kết ngay
                         </button>
@@ -2385,20 +2360,25 @@ const VongQuayScreen = ({
                     )}
                   </div>
 
-                  <div className="text-slate-400 font-semibold">
-                    🛡️ Bảo hiểm Giày Huyền Thoại: <span className="text-amber-400 font-bold font-mono">{spin10ModalData.summary.finalPity}/120</span>
-                    {spin10ModalData.summary.hasShoes && <span className="text-emerald-400 ml-1 font-bold">(Đã Reset 0/120)</span>}
+                  <div className="text-[#CBD5E1] font-medium">
+                    Bảo hiểm Giày Huyền Thoại:{' '}
+                    <span className="text-[#F5A623] font-semibold tabular-nums">
+                      {spin10ModalData.summary.finalPity}/120
+                    </span>
+                    {spin10ModalData.summary.hasShoes && (
+                      <span className="text-[#10B981] ml-1.5 font-semibold">(Đã Reset 0/120)</span>
+                    )}
                   </div>
                 </div>
               </div>
             </div>
 
             {/* Footer */}
-            <div className="p-4 sm:p-5 border-t border-slate-800 bg-[#131A2D] flex flex-col sm:flex-row gap-2.5 shrink-0">
+            <div className="p-4 border-t border-white/[0.09] bg-[#0B0D11]/60 flex flex-col sm:flex-row gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsSpin10Opened(false)}
-                className="py-3 px-5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl transition-colors sm:w-32"
+                className="btn-cinema-secondary rounded-full sm:w-32 text-xs cursor-pointer"
               >
                 Đóng Lại
               </button>
@@ -2409,7 +2389,7 @@ const VongQuayScreen = ({
                   setIsSpin10Opened(false);
                   setTimeout(() => handleSpin(), 200);
                 }}
-                className="flex-1 py-3 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-black uppercase rounded-xl transition-all shadow-md"
+                className="btn-amber-gold rounded-full flex-1 text-xs cursor-pointer"
               >
                 Quay Tiếp x1
               </button>
@@ -2420,10 +2400,10 @@ const VongQuayScreen = ({
                   setIsSpin10Opened(false);
                   setTimeout(() => handleSpinX10(), 200);
                 }}
-                className="flex-1 py-3 bg-gradient-to-r from-amber-500 via-rose-500 to-amber-500 hover:from-amber-400 hover:to-rose-400 text-white text-xs font-black uppercase rounded-xl transition-all shadow-lg shadow-amber-500/25 flex items-center justify-center gap-1.5"
+                className="btn-royal-primary rounded-full flex-1 text-xs cursor-pointer"
               >
-                <Flame size={16} className="text-yellow-300" />
-                <span>Quay Tiếp x10 (Sổ 10 Món) 🔥</span>
+                <Flame size={14} className="text-[#F5A623]" aria-hidden="true" />
+                <span>Quay Tiếp x10 (Sổ 10 Món)</span>
               </button>
             </div>
           </div>
