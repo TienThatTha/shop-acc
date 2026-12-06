@@ -5439,26 +5439,31 @@ const App = () => {
                           <div
                             data-testid={`card-installment-${acc.code}`}
                             onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}
-                            className="bg-[#FEF6E6] border border-[#F5A623]/75 hover:border-[#D9820B] rounded-xl px-2.5 py-2 space-y-1.5 cursor-pointer transition-colors duration-150"
+                            className="bg-[#FEF6E6] border border-[#F5A623]/75 hover:border-[#D9820B] rounded-xl px-3 py-2.5 space-y-1.5 cursor-pointer transition-colors duration-150"
                           >
-                            <p className="text-[11.5px] sm:text-[12px] font-semibold text-[#0D1117] leading-snug tabular-nums flex flex-wrap items-baseline gap-x-1">
-                              <span className="inline-flex items-center gap-1 font-semibold text-[#4B5563]">
-                                <Zap size={12} className="text-[#D9820B] shrink-0 fill-current self-center" aria-hidden="true" />
-                                <span>Trả trước</span>
-                              </span>
-                              <strong className="text-[14.5px] sm:text-[15px] font-extrabold text-[#8A4B00] whitespace-nowrap">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0 leading-tight">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#8A4B00]">
+                                  <Zap size={11} className="text-[#D9820B] shrink-0 fill-current" aria-hidden="true" />
+                                  <span>Trả trước</span>
+                                </span>
+                                <span className="block text-[11px] font-semibold text-[#0D1117] mt-0.5 whitespace-nowrap">
+                                  nhận acc ngay
+                                </span>
+                              </div>
+                              <p className="tabular-nums text-[17px] sm:text-[18px] font-extrabold text-[#8A4B00] leading-none tracking-tight text-right shrink-0 whitespace-nowrap">
                                 {formatVnd(cardInsPlan.downPayment)}
-                              </strong>
-                              <span className="font-semibold text-[#0D1117] whitespace-nowrap">nhận acc ngay</span>
-                            </p>
-                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#FDE68A] text-[11px] tabular-nums leading-tight">
-                              <span className="text-[#4B5563] whitespace-nowrap">
-                                Còn lại <strong className="font-bold text-[#0A58CA]">{formatVnd(cardInsPlan.monthlyPayment)}</strong>/tháng
-                              </span>
-                              <span className="tabular-nums text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#F5A623] text-[#0D1117] shrink-0 whitespace-nowrap leading-tight">
+                              </p>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#FDE68A] tabular-nums leading-tight">
+                              <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#F5A623] text-[#0D1117] shrink-0 whitespace-nowrap leading-tight">
                                 {cardInsPlan.monthlyInterestRate === 0
                                   ? `0% lãi · ${cardInsPlan.maxMonths}T`
                                   : `Góp ${cardInsPlan.maxMonths}T`}
+                              </span>
+                              <span className="text-xs sm:text-[13px] font-bold text-[#0A58CA] text-right whitespace-nowrap">
+                                {formatVnd(cardInsPlan.monthlyPayment)}
+                                <span className="text-[11px] font-medium text-[#4B5563]">/tháng</span>
                               </span>
                             </div>
                           </div>
