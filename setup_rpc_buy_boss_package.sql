@@ -41,7 +41,8 @@ BEGIN
     ('pack_5', 500000,  'Gói 5: Đại Hiệp Xuất Chúng'),
     ('pack_6', 1000000, 'Gói 6: Ma Vương Diệt Thế'),
     ('pack_7', 1500000, 'Gói 7: Cổ Đại Tôn Giả'),
-    ('pack_8', 2500000, 'Gói 8: Thượng Cổ Chí Tôn')
+    ('pack_8', 2500000, 'Gói 8: Thượng Cổ Chí Tôn'),
+    ('pack_monthly_card', 50000, 'Thẻ Tháng Mộng Thiên Huyễn')
   ) AS p(id, price, name)
   WHERE p.id = p_package_id;
 

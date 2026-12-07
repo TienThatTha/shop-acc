@@ -12,6 +12,21 @@ import { DISCORD_INVITE_URL, DiscordIcon } from '../components/DiscordIcon';
 
 const BOSS_GAME_PACKAGES = [
   {
+    id: 'pack_monthly_card',
+    name: 'Thẻ Tháng Mộng Thiên Huyễn',
+    price: 50000,
+    badge: '30 Ngày · VIP Discord',
+    isMonthlyCard: true,
+    durationDays: 30,
+    coins: 0,
+    royalChests: 0,
+    bossChests: 0,
+    attacks: 0,
+    extraDesc: 'Hiệu lực 30 ngày (UTC+7), cộng dồn ngày khi gia hạn; quên điểm danh mất ngày đó. Đủ 7 quyền lợi VIP trên Discord.',
+    image: '/game-assets/pack_monthly_card.png',
+    items: []
+  },
+  {
     id: 'pack_1',
     name: 'Gói 1: Tân Thủ Khởi Đầu',
     price: 20000,
@@ -145,10 +160,20 @@ const BOSS_GAME_PACKAGES = [
   }
 ];
 
-// Sự kiện 11.11: x2 tài nguyên gói nạp (chỉ HIỂN THỊ — server mới là nơi cộng thật). Không x2 nhẫn.
+// Sự kiện 11.11: x2 tài nguyên gói nạp (chỉ HIỂN THỊ — server mới là nơi cộng thật). Không x2 nhẫn & Thẻ Tháng.
 const EVENT_1111_START_MS = 1794330000000;
 const EVENT_1111_END_MS = 1794589200000;
 const EVENT_1111_MULT = 2;
+
+const MONTHLY_CARD_PERKS = [
+  'Điểm danh hằng ngày cộng thêm +50 Xu',
+  'Điểm danh hằng ngày cộng thêm +100.000 Lượt Đánh',
+  'Giảm 10% giá mọi shop vật phẩm trên Discord (không giảm gói nạp web)',
+  'Tăng +20% điểm Rank PvP',
+  'Tăng +20% EXP (Boss, Rương, Tháp, Chat & Shop)',
+  'Tăng +10% điểm Vinh Dự',
+  'Cộng thêm +1 lượt triệu hồi Boss Thỏ cá nhân mỗi ngày'
+];
 
 const BossGameScreen = ({
   renderNavbar, renderFooter, currentUser, requireAuth, showToast, setCurrentView, setHistoryTab,
@@ -3633,6 +3658,13 @@ const BossGameScreen = ({
     const evMins = Math.floor((rem1111 / (1000 * 60)) % 60);
     const evSecs = Math.floor((rem1111 / 1000) % 60);
     const hubStats = bossPlayerSummary ? calculatePlayerFullStats(bossPlayerSummary) : null;
+    const isMcActive = Boolean(
+      bossPlayerSummary?.monthly_card_active &&
+      Number(bossPlayerSummary?.monthly_card_expires_at || 0) * 1000 > Date.now()
+    );
+    const mcDaysLeft = isMcActive
+      ? Math.ceil((Number(bossPlayerSummary.monthly_card_expires_at) * 1000 - Date.now()) / 86400000)
+      : 0;
 
     return (
     <div className="min-h-screen bg-[#0B0D11] text-[#F8FAFC] font-sans pb-24 md:pb-16">
@@ -3725,6 +3757,15 @@ const BossGameScreen = ({
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#10B981]/15 border border-[#10B981]/30 text-[#34D399] text-[11px] font-medium">
                             <CheckCircle2 size={12} aria-hidden="true" />
                             <span>Đã liên kết</span>
+                          </span>
+                        )}
+                        {isMcActive && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F5A623]/15 border border-[#F5A623]/40 text-[#F5A623] text-[11px] font-medium tabular-nums"
+                            title={bossPlayerSummary.monthly_card_expires_at_vn ? `HSD: ${bossPlayerSummary.monthly_card_expires_at_vn}` : undefined}
+                          >
+                            <Crown size={12} aria-hidden="true" />
+                            <span>Thẻ Tháng · Còn {mcDaysLeft} ngày</span>
                           </span>
                         )}
                       </div>
@@ -3913,7 +3954,7 @@ const BossGameScreen = ({
                   </span>
                 </div>
                 <p className="text-xs sm:text-sm text-[#CBD5E1]">
-                  Nhân đôi Xu Game, Rương Hoàng Kim, Rương Boss và Lượt Đánh (giá nạp và Nhẫn tặng kèm giữ nguyên).
+                  Nhân đôi Xu Game, Rương Hoàng Kim, Rương Boss và Lượt Đánh (giá nạp, Thẻ Tháng và Nhẫn tặng kèm giữ nguyên).
                 </p>
               </div>
 
@@ -3962,24 +4003,29 @@ const BossGameScreen = ({
           </div>
         </div>
 
-        {/* LƯỚI 8 GÓI NẠP (BOSS_GAME_PACKAGES) */}
+        {/* LƯỚI GÓI NẠP (BOSS_GAME_PACKAGES) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {BOSS_GAME_PACKAGES.map((pkg, pkgIdx) => {
+          {BOSS_GAME_PACKAGES.map((pkg) => {
+            const isMonthlyCard = Boolean(pkg.isMonthlyCard);
             const hasRing = pkg.items && pkg.items.length > 0;
             const isVipPack = hasRing;
-            const isPromoPack = !isVipPack && (pkg.id === 'pack_5' || pkg.id === 'pack_6');
+            const isPromoPack = !isVipPack && !isMonthlyCard && (pkg.id === 'pack_5' || pkg.id === 'pack_6');
+            const pkgIsEvent1111 = isEvent1111 && !isMonthlyCard;
             const baseBossChests = pkg.bossChests || (pkg.royalChests ? pkg.royalChests * 100 : 0);
-            const coinsVal = isEvent1111 ? pkg.coins * EVENT_1111_MULT : pkg.coins;
-            const royalVal = isEvent1111 ? pkg.royalChests * EVENT_1111_MULT : pkg.royalChests;
-            const bossVal = isEvent1111 ? baseBossChests * EVENT_1111_MULT : baseBossChests;
-            const attacksVal = isEvent1111 ? pkg.attacks * EVENT_1111_MULT : pkg.attacks;
+            const coinsVal = pkgIsEvent1111 ? pkg.coins * EVENT_1111_MULT : pkg.coins;
+            const royalVal = pkgIsEvent1111 ? pkg.royalChests * EVENT_1111_MULT : pkg.royalChests;
+            const bossVal = pkgIsEvent1111 ? baseBossChests * EVENT_1111_MULT : baseBossChests;
+            const attacksVal = pkgIsEvent1111 ? pkg.attacks * EVENT_1111_MULT : pkg.attacks;
+            const packCodeLabel = isMonthlyCard ? 'Thẻ VIP' : pkg.id.replace('pack_', 'Gói 0');
 
-            const cardBorderClass = isVipPack
+            const cardBorderClass = isMonthlyCard
+              ? 'border-[#F5A623]/50 hover:border-[#F5A623]/85 shadow-[0_8px_24px_rgba(245,166,35,0.10)]'
+              : isVipPack
               ? 'border-[#F5A623]/45 hover:border-[#F5A623]/80 shadow-[0_8px_24px_rgba(245,166,35,0.08)]'
               : isPromoPack
               ? 'border-[#10B981]/35 hover:border-[#10B981]/65'
               : 'border-white/[0.09] hover:border-[#0A58CA]/65';
-            const stageBgClass = isVipPack
+            const stageBgClass = isMonthlyCard || isVipPack
               ? 'bg-[#0B0D11] border-[#F5A623]/25'
               : isPromoPack
               ? 'bg-[#0B0D11] border-[#10B981]/25'
@@ -3994,18 +4040,18 @@ const BossGameScreen = ({
                   {/* Top Row */}
                   <div className="flex items-center justify-between gap-2 mb-3">
                     <span className="text-[11px] tabular-nums font-medium text-[#94A3B8]">
-                      {isEvent1111 ? 'x2 11.11' : `Gói 0${pkgIdx + 1}`}
+                      {pkgIsEvent1111 ? 'x2 11.11' : packCodeLabel}
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                        isVipPack
+                        isMonthlyCard || isVipPack
                           ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/40'
                           : isPromoPack
                           ? 'bg-[#10B981]/15 text-[#34D399] border-[#10B981]/35'
                           : 'bg-[#0A58CA]/15 text-[#60A5FA] border-[#0A58CA]/35'
                       }`}
                     >
-                      {isVipPack && <Crown size={11} aria-hidden="true" />}
+                      {(isMonthlyCard || isVipPack) && <Crown size={11} aria-hidden="true" />}
                       {isPromoPack && <Sparkles size={11} aria-hidden="true" />}
                       <span>{pkg.badge}</span>
                     </span>
@@ -4020,6 +4066,11 @@ const BossGameScreen = ({
                       alt={pkg.name}
                       className="max-h-20 max-w-[78%] object-contain rounded-lg img-outline-dark"
                     />
+                    {isMonthlyCard && (
+                      <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-[#131720] border border-[#F5A623]/40 text-[10px] tabular-nums font-semibold text-[#F5A623]">
+                        {pkg.durationDays || 30} Ngày · UTC+7
+                      </span>
+                    )}
                     {hasRing && (
                       <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-[#131720] border border-[#F5A623]/40 text-[10px] tabular-nums font-semibold text-[#F5A623] inline-flex items-center gap-1">
                         <Star size={10} className="fill-current" aria-hidden="true" />
@@ -4032,63 +4083,85 @@ const BossGameScreen = ({
                   <h3 className="text-sm font-semibold text-[#F8FAFC] mb-1">
                     {pkg.name}
                   </h3>
-                  <div className={`tabular-nums text-lg font-bold mb-3 ${isVipPack ? 'text-[#F5A623]' : 'text-[#10B981]'}`}>
+                  <div className={`tabular-nums text-lg font-bold mb-3 ${isMonthlyCard || isVipPack ? 'text-[#F5A623]' : 'text-[#10B981]'}`}>
                     {new Intl.NumberFormat('vi-VN').format(pkg.price)}đ
                   </div>
 
-                  {/* Bảng tài nguyên trong gói */}
-                  <div className="divide-y divide-white/[0.06] border-t border-white/[0.09] text-xs flex-1">
-                    <div className="py-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[#CBD5E1]">Xu Game</span>
-                      <div className="tabular-nums text-right">
-                        <span className="font-semibold text-[#F5A623]">
-                          +{new Intl.NumberFormat('vi-VN').format(coinsVal)}
-                        </span>
-                        {isEvent1111 && (
-                          <span className="text-[11px] line-through text-[#94A3B8] ml-1.5">
-                            {new Intl.NumberFormat('vi-VN').format(pkg.coins)}
+                  {/* Bảng tài nguyên / Quyền lợi trong gói */}
+                  {isMonthlyCard ? (
+                    <div className="border-t border-white/[0.09] pt-2.5 text-[11px] space-y-2 flex-1">
+                      <div className="rounded-lg bg-[#0B0D11] border border-[#F5A623]/25 px-2.5 py-2 space-y-1 text-[#CBD5E1]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[#94A3B8]">Thời hạn</span>
+                          <span className="font-semibold text-[#F5A623] tabular-nums">30 ngày (UTC+7) · Cộng dồn</span>
+                        </div>
+                        <p className="text-[10.5px] text-[#94A3B8] leading-snug">
+                          Áp dụng trên Discord. Quên điểm danh ngày nào mất ngày đó, không cộng bù.
+                        </p>
+                      </div>
+                      <ul className="space-y-1 text-[#CBD5E1] leading-snug">
+                        {MONTHLY_CARD_PERKS.map((perk, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <Check size={12} className="text-[#10B981] shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{perk}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.06] border-t border-white/[0.09] text-xs flex-1">
+                      <div className="py-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[#CBD5E1]">Xu Game</span>
+                        <div className="tabular-nums text-right">
+                          <span className="font-semibold text-[#F5A623]">
+                            +{new Intl.NumberFormat('vi-VN').format(coinsVal)}
                           </span>
-                        )}
+                          {pkgIsEvent1111 && (
+                            <span className="text-[11px] line-through text-[#94A3B8] ml-1.5">
+                              {new Intl.NumberFormat('vi-VN').format(pkg.coins)}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="py-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[#CBD5E1]">Rương Hoàng Kim</span>
-                      <span className="tabular-nums font-medium text-[#F8FAFC]">
-                        +{royalVal}
-                        {isEvent1111 && (
-                          <span className="text-[11px] line-through text-[#94A3B8] ml-1">({pkg.royalChests})</span>
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="py-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[#CBD5E1]">Rương Boss</span>
-                      <span className="tabular-nums font-medium text-[#F8FAFC]">
-                        +{new Intl.NumberFormat('vi-VN').format(bossVal)}
-                        {isEvent1111 && (
-                          <span className="text-[11px] line-through text-[#94A3B8] ml-1">({new Intl.NumberFormat('vi-VN').format(baseBossChests)})</span>
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="py-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[#CBD5E1]">Lượt Đánh</span>
-                      <span className="tabular-nums font-medium text-[#38BDF8]">
-                        +{new Intl.NumberFormat('vi-VN').format(attacksVal)}
-                        {isEvent1111 && (
-                          <span className="text-[11px] line-through text-[#94A3B8] ml-1">({new Intl.NumberFormat('vi-VN').format(pkg.attacks)})</span>
-                        )}
-                      </span>
-                    </div>
-
-                    {hasRing && (
-                      <div className="mt-2 pt-2 px-2.5 py-2 rounded-lg bg-[#F5A623]/10 border border-[#F5A623]/25 text-[11px] text-[#F5A623] font-medium flex items-center gap-1.5">
-                        <Crown size={12} className="shrink-0" aria-hidden="true" />
-                        <span className="truncate">Tặng: x1 {pkg.items[0].name} ({pkg.items[0].stars} Sao)</span>
+                      <div className="py-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[#CBD5E1]">Rương Hoàng Kim</span>
+                        <span className="tabular-nums font-medium text-[#F8FAFC]">
+                          +{royalVal}
+                          {pkgIsEvent1111 && (
+                            <span className="text-[11px] line-through text-[#94A3B8] ml-1">({pkg.royalChests})</span>
+                          )}
+                        </span>
                       </div>
-                    )}
-                  </div>
+
+                      <div className="py-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[#CBD5E1]">Rương Boss</span>
+                        <span className="tabular-nums font-medium text-[#F8FAFC]">
+                          +{new Intl.NumberFormat('vi-VN').format(bossVal)}
+                          {pkgIsEvent1111 && (
+                            <span className="text-[11px] line-through text-[#94A3B8] ml-1">({new Intl.NumberFormat('vi-VN').format(baseBossChests)})</span>
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="py-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[#CBD5E1]">Lượt Đánh</span>
+                        <span className="tabular-nums font-medium text-[#38BDF8]">
+                          +{new Intl.NumberFormat('vi-VN').format(attacksVal)}
+                          {pkgIsEvent1111 && (
+                            <span className="text-[11px] line-through text-[#94A3B8] ml-1">({new Intl.NumberFormat('vi-VN').format(pkg.attacks)})</span>
+                          )}
+                        </span>
+                      </div>
+
+                      {hasRing && (
+                        <div className="mt-2 pt-2 px-2.5 py-2 rounded-lg bg-[#F5A623]/10 border border-[#F5A623]/25 text-[11px] text-[#F5A623] font-medium flex items-center gap-1.5">
+                          <Crown size={12} className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">Tặng: x1 {pkg.items[0].name} ({pkg.items[0].stars} Sao)</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Nút mua gói */}
@@ -4104,10 +4177,10 @@ const BossGameScreen = ({
                       }
                       setSelectedBossPackage(pkg);
                     }}
-                    className={`${isVipPack ? 'btn-ps-gold !bg-[#F5A623] hover:!bg-[#EE8E00] !text-[#0D1117] rounded-full' : 'btn-ps-primary !bg-[#0A58CA] hover:!bg-[#0847A6] rounded-full'} w-full text-xs cursor-pointer`}
+                    className={`${isMonthlyCard || isVipPack ? 'btn-ps-gold !bg-[#F5A623] hover:!bg-[#EE8E00] !text-[#0D1117] rounded-full' : 'btn-ps-primary !bg-[#0A58CA] hover:!bg-[#0847A6] rounded-full'} w-full text-xs cursor-pointer`}
                   >
                     <Zap size={14} aria-hidden="true" />
-                    <span>Nạp Ngay Bằng Ví</span>
+                    <span>{isMonthlyCard ? 'Mua Thẻ Tháng' : 'Nạp Ngay Bằng Ví'}</span>
                   </button>
                 </div>
               </div>
@@ -4177,18 +4250,20 @@ const BossGameScreen = ({
 
               {/* Thông tin gói */}
               {(() => {
+                const selIsMonthlyCard = Boolean(selectedBossPackage.isMonthlyCard);
+                const selIsEvent1111 = isEvent1111 && !selIsMonthlyCard;
                 const baseBossChests = selectedBossPackage.bossChests || (selectedBossPackage.royalChests ? selectedBossPackage.royalChests * 100 : 0);
-                const coinsVal = isEvent1111 ? selectedBossPackage.coins * EVENT_1111_MULT : selectedBossPackage.coins;
-                const royalVal = isEvent1111 ? selectedBossPackage.royalChests * EVENT_1111_MULT : selectedBossPackage.royalChests;
-                const bossVal = isEvent1111 ? baseBossChests * EVENT_1111_MULT : baseBossChests;
-                const attacksVal = isEvent1111 ? selectedBossPackage.attacks * EVENT_1111_MULT : selectedBossPackage.attacks;
+                const coinsVal = selIsEvent1111 ? selectedBossPackage.coins * EVENT_1111_MULT : selectedBossPackage.coins;
+                const royalVal = selIsEvent1111 ? selectedBossPackage.royalChests * EVENT_1111_MULT : selectedBossPackage.royalChests;
+                const bossVal = selIsEvent1111 ? baseBossChests * EVENT_1111_MULT : baseBossChests;
+                const attacksVal = selIsEvent1111 ? selectedBossPackage.attacks * EVENT_1111_MULT : selectedBossPackage.attacks;
 
                 return (
                   <div className="bg-[#12151C] border border-white/[0.08] p-3.5 rounded-lg">
                     <div className="flex items-center justify-between gap-2 mb-2.5 pb-2 border-b border-white/[0.08]">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[#FFFFFF] font-semibold text-sm">{selectedBossPackage.name}</span>
-                        {isEvent1111 && (
+                        {selIsEvent1111 && (
                           <span className="text-[10px] tabular-nums font-semibold px-1.5 py-0.5 rounded bg-[#E11D48] text-white">
                             x2 11.11
                           </span>
@@ -4198,39 +4273,63 @@ const BossGameScreen = ({
                         {new Intl.NumberFormat('vi-VN').format(selectedBossPackage.price)}đ
                       </span>
                     </div>
-                    <div className="text-xs text-[#CBD5E1] space-y-1.5 tabular-nums">
-                      <p className="text-[#F5A623] font-semibold">
-                        +{new Intl.NumberFormat('vi-VN').format(coinsVal)} Xu Game
-                        {isEvent1111 && (
-                          <span className="text-[11px] line-through text-[#94A3B8] ml-1.5">
-                            {new Intl.NumberFormat('vi-VN').format(selectedBossPackage.coins)}
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-[#FFFFFF]">
-                        • +{royalVal} Rương Hoàng Kim VIP
-                        {isEvent1111 && (
-                          <span className="text-[#94A3B8] line-through ml-1.5">({selectedBossPackage.royalChests})</span>
-                        )}
-                      </p>
-                      <p className="text-[#FFFFFF]">
-                        • +{new Intl.NumberFormat('vi-VN').format(bossVal)} Rương Boss
-                        {isEvent1111 && (
-                          <span className="text-[#94A3B8] line-through ml-1.5">({new Intl.NumberFormat('vi-VN').format(baseBossChests)})</span>
-                        )}
-                      </p>
-                      <p className="text-[#38BDF8]">
-                        • +{new Intl.NumberFormat('vi-VN').format(attacksVal)} Lượt Đánh Boss
-                        {isEvent1111 && (
-                          <span className="text-[#94A3B8] line-through ml-1.5">({new Intl.NumberFormat('vi-VN').format(selectedBossPackage.attacks)})</span>
-                        )}
-                      </p>
-                      {selectedBossPackage.items && selectedBossPackage.items.length > 0 && (
-                        <p className="text-[#F5A623] font-semibold font-sans pt-1">
-                          • Tặng kèm: x1 {selectedBossPackage.items[0].name} ({selectedBossPackage.items[0].stars} Sao)
+                    {selIsMonthlyCard ? (
+                      <div className="text-xs text-[#CBD5E1] space-y-2">
+                        <div className="rounded-md bg-[#0B0D11] border border-[#F5A623]/25 px-2.5 py-2 space-y-1">
+                          <p className="text-[#F5A623] font-semibold">
+                            • Hiệu lực: +30 ngày (giờ VN UTC+7), cộng dồn số ngày còn lại khi gia hạn
+                          </p>
+                          <p className="text-[11px] text-[#94A3B8]">
+                            • Quên điểm danh ngày nào mất quà ngày đó (không cộng bù).
+                          </p>
+                          <p className="text-[11px] text-[#94A3B8]">
+                            • Áp dụng trên Discord (không giảm 10% gói nạp web, không áp dụng TikTok Live).
+                          </p>
+                        </div>
+                        <ul className="space-y-1 text-[11.5px]">
+                          {MONTHLY_CARD_PERKS.map((perk, idx) => (
+                            <li key={idx} className="flex items-start gap-1.5">
+                              <Check size={12} className="text-[#10B981] shrink-0 mt-0.5" aria-hidden="true" />
+                              <span>{perk}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-[#CBD5E1] space-y-1.5 tabular-nums">
+                        <p className="text-[#F5A623] font-semibold">
+                          +{new Intl.NumberFormat('vi-VN').format(coinsVal)} Xu Game
+                          {selIsEvent1111 && (
+                            <span className="text-[11px] line-through text-[#94A3B8] ml-1.5">
+                              {new Intl.NumberFormat('vi-VN').format(selectedBossPackage.coins)}
+                            </span>
+                          )}
                         </p>
-                      )}
-                    </div>
+                        <p className="text-[#FFFFFF]">
+                          • +{royalVal} Rương Hoàng Kim VIP
+                          {selIsEvent1111 && (
+                            <span className="text-[#94A3B8] line-through ml-1.5">({selectedBossPackage.royalChests})</span>
+                          )}
+                        </p>
+                        <p className="text-[#FFFFFF]">
+                          • +{new Intl.NumberFormat('vi-VN').format(bossVal)} Rương Boss
+                          {selIsEvent1111 && (
+                            <span className="text-[#94A3B8] line-through ml-1.5">({new Intl.NumberFormat('vi-VN').format(baseBossChests)})</span>
+                          )}
+                        </p>
+                        <p className="text-[#38BDF8]">
+                          • +{new Intl.NumberFormat('vi-VN').format(attacksVal)} Lượt Đánh Boss
+                          {selIsEvent1111 && (
+                            <span className="text-[#94A3B8] line-through ml-1.5">({new Intl.NumberFormat('vi-VN').format(selectedBossPackage.attacks)})</span>
+                          )}
+                        </p>
+                        {selectedBossPackage.items && selectedBossPackage.items.length > 0 && (
+                          <p className="text-[#F5A623] font-semibold font-sans pt-1">
+                            • Tặng kèm: x1 {selectedBossPackage.items[0].name} ({selectedBossPackage.items[0].stars} Sao)
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -4322,9 +4421,20 @@ const BossGameScreen = ({
             <div className="bg-[#12151C] border border-white/[0.08] p-3.5 rounded-lg text-xs text-[#CBD5E1] space-y-1.5 mb-5 text-left">
               <p>ID người nhận: <strong className="text-[#FFFFFF]">@{bossSuccessModal.targetId}</strong></p>
               <p>Mã giao dịch: <strong className="text-[#F5A623] tabular-nums">{bossSuccessModal.orderId}</strong></p>
-              <div className="border-t border-white/[0.08] pt-2 text-[#10B981] font-medium">
-                Vật phẩm đã được chuyển trực tiếp vào nhân vật trong game.
-              </div>
+              {bossSuccessModal.pkg?.isMonthlyCard ? (
+                <div className="border-t border-white/[0.08] pt-2 space-y-1.5">
+                  <p className="text-[#10B981] font-medium">
+                    Thẻ Tháng (+30 ngày theo giờ VN UTC+7, cộng dồn ngày còn lại) đã được kích hoạt vào nhân vật Discord của bạn.
+                  </p>
+                  <p className="text-[11px] text-[#94A3B8]">
+                    Nhớ điểm danh trên Discord mỗi ngày để nhận +50 Xu &amp; +100.000 Lượt Đánh (quên ngày nào mất ngày đó).
+                  </p>
+                </div>
+              ) : (
+                <div className="border-t border-white/[0.08] pt-2 text-[#10B981] font-medium">
+                  Vật phẩm đã được chuyển trực tiếp vào nhân vật trong game.
+                </div>
+              )}
             </div>
 
             <div className="flex gap-2.5">
@@ -4676,6 +4786,15 @@ const BossGameScreen = ({
                       {p.has_x2_rate && (
                         <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#F5A623]/10 text-[#F5A623] border border-[#F5A623]/30">
                           x2 Tỉ Lệ VIP
+                        </span>
+                      )}
+                      {isMcActive && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#F5A623]/15 text-[#F5A623] border border-[#F5A623]/35 tabular-nums"
+                          title={p.monthly_card_expires_at_vn ? `HSD: ${p.monthly_card_expires_at_vn}` : undefined}
+                        >
+                          <Crown size={11} aria-hidden="true" />
+                          <span>Thẻ Tháng · Còn {mcDaysLeft} ngày</span>
                         </span>
                       )}
                     </div>

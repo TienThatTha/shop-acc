@@ -1,6 +1,7 @@
 -- =============================================================================
--- KHÓA BẢNG game_orders: client KHÔNG được tạo đơn gói nạp pack_* (chỉ qua rpc_buy_boss_package),
--- KHÔNG được UPDATE/DELETE. Server game dùng service_role nên không bị ảnh hưởng.
+-- KHÓA BẢNG game_orders: client KHÔNG được tạo đơn gói nạp pack_* (bao gồm pack_1..pack_8 và pack_monthly_card;
+-- toàn bộ gói pack_* bắt buộc đi qua rpc_buy_boss_package), KHÔNG được UPDATE/DELETE.
+-- Server game dùng service_role nên không bị ảnh hưởng.
 -- CHỈ CHẠY SAU KHI: (1) server đã đổi sang service_role key, (2) web mới đã deploy.
 -- =============================================================================
 DROP POLICY IF EXISTS "Allow all on game_orders" ON public.game_orders;
