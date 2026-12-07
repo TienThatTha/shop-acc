@@ -9,6 +9,7 @@ import { getHatImage } from '../hatAsset';
 import masterItemsConfig from '../master_items.json';
 import { toShopCdnUrl } from '../utils/cdnAsset';
 import { DISCORD_INVITE_URL, DiscordIcon } from '../components/DiscordIcon';
+import monthlyCardImg from '../assets/pack_monthly_card.png';
 
 const BOSS_GAME_PACKAGES = [
   {
@@ -4062,7 +4063,7 @@ const BossGameScreen = ({
                     className={`w-full h-24 rounded-xl border flex items-center justify-center relative mb-3 overflow-hidden ${stageBgClass}`}
                   >
                     <img
-                      src={pkg.image}
+                      src={isMonthlyCard ? monthlyCardImg : pkg.image}
                       alt={pkg.name}
                       className="max-h-20 max-w-[78%] object-contain rounded-lg img-outline-dark"
                     />
@@ -4089,17 +4090,8 @@ const BossGameScreen = ({
 
                   {/* Bảng tài nguyên / Quyền lợi trong gói */}
                   {isMonthlyCard ? (
-                    <div className="border-t border-white/[0.09] pt-2.5 text-[11px] space-y-2 flex-1">
-                      <div className="rounded-lg bg-[#0B0D11] border border-[#F5A623]/25 px-2.5 py-2 space-y-1 text-[#CBD5E1]">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[#94A3B8]">Thời hạn</span>
-                          <span className="font-semibold text-[#F5A623] tabular-nums">30 ngày (UTC+7) · Cộng dồn</span>
-                        </div>
-                        <p className="text-[10.5px] text-[#94A3B8] leading-snug">
-                          Áp dụng trên Discord. Quên điểm danh ngày nào mất ngày đó, không cộng bù.
-                        </p>
-                      </div>
-                      <ul className="space-y-1 text-[#CBD5E1] leading-snug">
+                    <div className="border-t border-white/[0.09] pt-2.5 text-[11px] flex-1">
+                      <ul className="space-y-1.5 text-[#CBD5E1] leading-snug">
                         {MONTHLY_CARD_PERKS.map((perk, idx) => (
                           <li key={idx} className="flex items-start gap-1.5">
                             <Check size={12} className="text-[#10B981] shrink-0 mt-0.5" aria-hidden="true" />
