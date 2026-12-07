@@ -528,22 +528,28 @@ const App = () => {
   const [bossTargetId, setBossTargetId] = useState('');
   const [theme, setTheme] = useState(() => {
     try {
-      return localStorage.getItem('shop_theme') === 'dark' ? 'dark' : 'light';
+      return localStorage.getItem('shop_theme_v2') === 'light' ? 'light' : 'dark';
     } catch {
-      return 'light';
+      return 'dark';
     }
   });
   const isDarkMode = theme === 'dark';
-  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('shop_theme_v2', next);
+        localStorage.setItem('shop_theme', next);
+      } catch { /* ignore */ }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.classList.toggle('dark', isDarkMode);
       document.documentElement.dataset.theme = theme;
     }
-    try {
-      localStorage.setItem('shop_theme', theme);
-    } catch { /* ignore */ }
   }, [theme, isDarkMode]);
   const [bossPlayerSummary, setBossPlayerSummary] = useState(null);
   const [, setBossPlayerNotFound] = useState(false);

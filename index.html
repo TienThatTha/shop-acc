@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" class="dark" data-theme="dark">
 
 <head>
   <link rel="preconnect" href="https://cdn.shoptiengaming.com" crossorigin>
@@ -33,7 +33,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <script>
     try {
-      if (localStorage.getItem('shop_theme') === 'dark') {
+      if (localStorage.getItem('shop_theme_v2') === 'light') {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.dataset.theme = 'light';
+      } else {
         document.documentElement.classList.add('dark');
         document.documentElement.dataset.theme = 'dark';
       }

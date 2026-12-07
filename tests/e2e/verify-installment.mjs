@@ -736,11 +736,11 @@ async function main() {
       telemetry.pageErrors.push(err.message);
     });
 
-    // 1. Load storefront (Light Mode, Desktop 1440x900)
+    // 1. Load storefront (Default Dark Mode, Desktop 1440x900)
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     await page.getByTestId('card-installment-ACC101').waitFor({ state: 'visible' });
-    await assertThemeComputedParity(page, false);
-    await assertNoHorizontalOverflow(page, 'Storefront Light Desktop');
+    await assertThemeComputedParity(page, true);
+    await assertNoHorizontalOverflow(page, 'Storefront Dark Desktop');
 
     // Verify disabled nick ACC103 has NO installment card summary
     assert.equal(await page.getByTestId('card-installment-ACC103').count(), 0);
@@ -846,7 +846,10 @@ async function main() {
     await page.getByRole('heading', { name: 'Nick Liên Quân 0% Lãi Suất (Trả góp %)', level: 2 }).locator('..').locator('..').getByRole('button', { name: 'Đóng' }).click();
     await page.getByRole('heading', { name: 'Nick Liên Quân 0% Lãi Suất (Trả góp %)', level: 2 }).waitFor({ state: 'hidden' });
 
-    // 4. Toggle Dark Mode on Desktop & verify parity
+    // 4. Toggle Light Mode on Desktop & verify parity, then switch back to Dark Mode
+    await page.getByTestId('theme-toggle').first().click();
+    await assertThemeComputedParity(page, false);
+    await assertNoHorizontalOverflow(page, 'Storefront Light Desktop');
     await page.getByTestId('theme-toggle').first().click();
     await assertThemeComputedParity(page, true);
     await assertNoHorizontalOverflow(page, 'Storefront Dark Desktop');
