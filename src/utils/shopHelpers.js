@@ -153,3 +153,117 @@ export const getCustomerFriendlyError = (details) => {
   }
   return null;
 };
+
+const readFileAsDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh đã chọn.'));
+    reader.readAsDataURL(file);
+  });
+
+const MAX_ORIGINAL_KYC_BYTES = 10 * 1024 * 1024;
+
+const readTelegramInvokeError = async (error, data, fallbackMsg) => {
+  if (typeof data === 'string' && data.includes('No valid payload')) {
+    return 'Hàm Telegram Bot trên Supabase chưa được cập nhật bản lưu ảnh KYC mới.';
+  }
+  if (data && typeof data === 'object' && data.error) {
+    return String(data.error);
+  }
+  if (error) {
+    try {
+      if (error.context && typeof error.context.json === 'function') {
+        const errPayload = await error.context.json();
+        if (errPayload?.error) return String(errPayload.error);
+      }
+    } catch { /* ignore */ }
+    if (error.message) return String(error.message);
+  }
+  return fallbackMsg;
+};
+
+const compressKycImageToJpegDataUrl = async (file) => {
+  let fileToUpload = file;
+  try {
+    fileToUpload = await compressImageFile(file, {
+      maxSizeMB: 0.3,
+      maxWidthOrHeight: 1280,
+      useWebWorker: true,
+      fileType: 'image/jpeg',
+      initialQuality: 0.82,
+    });
+  } catch (compErr) {
+    console.warn('Bỏ qua nén ảnh KYC, dùng tệp gốc:', compErr);
+  }
+  return readFileAsDataUrl(fileToUpload);
+};
+
+export const uploadRentKycPhotosToTelegram = async (faceFile, cccdFile, orderMeta = {}) => {
+  if (!faceFile || !cccdFile) {
+    throw new Error('Vui lòng chọn đầy đủ ảnh khuôn mặt và ảnh CCCD.');
+  }
+  if (faceFile.size > MAX_ORIGINAL_KYC_BYTES || cccdFile.size > MAX_ORIGINAL_KYC_BYTES) {
+    throw new Error('Dung lượng mỗi ảnh gốc tối đa 10MB.');
+  }
+
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new Error('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!');
+  }
+
+  const [faceDataUrl, cccdDataUrl] = await Promise.all([
+    compressKycImageToJpegDataUrl(faceFile),
+    compressKycImageToJpegDataUrl(cccdFile),
+  ]);
+
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: {
+      type: 'rent_kyc_upload',
+      faceDataUrl,
+      cccdDataUrl,
+      orderMeta,
+    },
+  });
+
+  if (error || !data?.ok || !data?.faceFileId || !data?.cccdFileId) {
+    throw new Error(
+      await readTelegramInvokeError(error, data, 'Không thể gửi ảnh xác minh lên Telegram Admin.')
+    );
+  }
+
+  return {
+    faceFileId: data.faceFileId,
+    cccdFileId: data.cccdFileId,
+    messageIds: Array.isArray(data.messageIds) ? data.messageIds : [],
+  };
+};
+
+export const fetchRentKycPhotoUrl = async (fileId) => {
+  if (!fileId) throw new Error('Thiếu mã ảnh xác minh.');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) {
+    throw new Error('Phiên đăng nhập Admin đã hết hạn.');
+  }
+
+  const { data, error } = await supabase.functions.invoke('telegram-bot', {
+    body: {
+      type: 'rent_kyc_get',
+      fileId,
+    },
+  });
+
+  if (error || !data?.ok || !data?.base64) {
+    throw new Error(
+      await readTelegramInvokeError(error, data, 'Không thể tải ảnh xác minh từ Telegram.')
+    );
+  }
+
+  const binStr = atob(data.base64);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: data.mime || 'image/jpeg' });
+  return URL.createObjectURL(blob);
+};

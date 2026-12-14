@@ -13,7 +13,8 @@ import cayCupPromoImg from '../assets/cay_cup_promo.webp';
 import { createDefaultCupService, resolveCupTiers } from '../utils/cupBoostHelpers';
 const WizardAdminPanel = lazy(() => import('../components/WizardAdminPanel'));
 import {
-  compressImageFile, uploadToImgBB, getWheelNotifyFallback, saveWheelNotifyFallback,
+  compressImageFile, uploadToImgBB, fetchRentKycPhotoUrl,
+  getWheelNotifyFallback, saveWheelNotifyFallback,
   formatDateTimeLocal, getRecordTime, getActiveStatus, enforceNumberInput
 } from '../utils/shopHelpers';
 import { IN_GAME_REWARD_CATALOG, isLegendaryShoes } from '../utils/wheelHelpers';
@@ -119,6 +120,34 @@ const AdminScreen = ({
   const [adminCupPrices, setAdminCupPrices] = useState({ easy: '2000', normal: '4000', hard: '6000' });
   const [rentModalAction, setRentModalAction] = useState('stop');
   const [rentPenaltyInput, setRentPenaltyInput] = useState('0');
+  const [loadingKycId, setLoadingKycId] = useState(null);
+
+  const handleOpenRentKycPhotos = async (req, initialTarget = 'face') => {
+    const faceKey = req?.info?.facePhotoKey || '';
+    const cccdKey = req?.info?.cccdPhotoKey || '';
+    if (!faceKey && !cccdKey) {
+      return showToast('Đơn thuê này chưa có ảnh khuôn mặt / ảnh CCCD!', 'error');
+    }
+    if (loadingKycId) return;
+    setLoadingKycId(req.id);
+    showToast('Đang tải ảnh xác minh…', 'info');
+    try {
+      const entries = [];
+      if (faceKey) entries.push({ kind: 'face', url: await fetchRentKycPhotoUrl(faceKey) });
+      if (cccdKey) entries.push({ kind: 'cccd', url: await fetchRentKycPhotoUrl(cccdKey) });
+      const images = entries.map((e) => e.url);
+      const targetIdx = Math.max(0, entries.findIndex((e) => e.kind === initialTarget));
+      setFullScreenImage({
+        images,
+        index: targetIdx,
+        title: `Xác minh thuê nick #${req.accCode} — ${req.user} (1: Ảnh mặt, 2: Ảnh CCCD)`
+      });
+    } catch (err) {
+      showToast(err?.message || 'Không thể tải ảnh xác minh!', 'error');
+    } finally {
+      setLoadingKycId(null);
+    }
+  };
 
   const regularRentRequests = useMemo(
     () => (rentRequests || []).filter((r) => getOrderInfo(r.info)?.orderType !== 'installment'),
@@ -430,8 +459,7 @@ const AdminScreen = ({
       balance: parseInt(e.target.balance.value),
       spins: parseInt(e.target.spins.value || 0),
       role: e.target.role.value,
-      is_trusted: e.target.is_trusted.checked,
-      is_cccd_verified: e.target.is_cccd_verified ? e.target.is_cccd_verified.checked : (editingUser.is_cccd_verified || false)
+      is_trusted: e.target.is_trusted.checked
     };
 
     if (isGlobalProcessing) return;
@@ -1964,7 +1992,7 @@ const AdminScreen = ({
                 <>
                   <div className="flex items-start sm:items-center gap-2.5 text-[#4B5563] bg-white border border-[#E2E6ED] shadow-sm px-4 py-3 rounded-xl text-xs sm:text-sm">
                     <AlertCircle size={16} className="shrink-0 text-[#D9820B] mt-0.5 sm:mt-0" aria-hidden="true" />
-                    <span>Hướng dẫn: Kiểm tra tiền cọc (tối thiểu 1.000.000đ) và đối chiếu CCCD + ảnh mặt người thuê qua Zalo/Facebook/Hộp thư trước khi giao tài khoản. Hết phiên kiểm tra tài nguyên acc nguyên vẹn rồi hoàn cọc.</span>
+                    <span>Hướng dẫn: Mọi đơn thuê đều duyệt tay (không ngoại lệ / không phê duyệt trước). Ảnh mặt &amp; CCCD được gửi và lưu vĩnh viễn trên Telegram Admin (không tốn dung lượng web). Lưu ý: Chỉ hoàn cọc sau 5 ngày kể từ lần thuê cuối cùng của khách.</span>
                   </div>
                   {regularRentRequests.length === 0 ? (
                     <div className={`${panelCls} text-center text-[#6B7280] p-10 text-sm`}>
@@ -1984,7 +2012,7 @@ const AdminScreen = ({
                             <th className="p-3.5 font-semibold">Trạng thái / Xác minh</th>
                             <th className="p-3.5 font-semibold">Khách hàng / Thời gian</th>
                             <th className="p-3.5 font-semibold">Nick &amp; Gói thuê</th>
-                            <th className="p-3.5 font-semibold">Liên hệ &amp; Xác minh</th>
+                            <th className="p-3.5 font-semibold">Zalo / FB cấp TK/MK</th>
                             <th className="p-3.5 font-semibold text-center">Hành động</th>
                           </tr>
                         </thead>
@@ -2034,38 +2062,47 @@ const AdminScreen = ({
                                     )}
 
                                     <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-lg p-2">
-                                      {(r.info?.kycMethod === 'deposit_cccd_face' || (r.info?.depositAmount > 0 && (r.info?.cccdNumber || r.info?.cccd_number))) ? (
+                                      {(r.info?.facePhotoKey || r.info?.cccdPhotoKey || r.info?.kycMethod === 'manual_admin_kyc') ? (
+                                        <div className="space-y-1.5">
+                                          <p className="font-semibold text-[11px] text-[#8A4B00] flex items-center gap-1 tabular-nums">
+                                            <Wallet size={11} aria-hidden="true" /> Đã cọc {new Intl.NumberFormat('vi-VN').format(r.info?.depositAmount || 1000000)}đ
+                                          </p>
+                                          <span className="text-[10px] text-[#0A58CA] font-medium block">
+                                            {r.info?.kycStorage === 'telegram' ? 'Duyệt tay bắt buộc · Lưu Telegram' : 'Duyệt tay bắt buộc'}
+                                          </span>
+                                          <div className="flex flex-col gap-1 pt-0.5">
+                                            {r.info?.facePhotoKey && (
+                                              <button
+                                                type="button"
+                                                disabled={loadingKycId === r.id}
+                                                onClick={() => handleOpenRentKycPhotos(r, 'face')}
+                                                className="btn-surface-secondary rounded-md w-full !min-h-[28px] !px-2 !py-1 text-[11px] cursor-pointer disabled:opacity-50"
+                                              >
+                                                <ImageIcon size={12} aria-hidden="true" /> Xem ảnh mặt
+                                              </button>
+                                            )}
+                                            {r.info?.cccdPhotoKey && (
+                                              <button
+                                                type="button"
+                                                disabled={loadingKycId === r.id}
+                                                onClick={() => handleOpenRentKycPhotos(r, 'cccd')}
+                                                className="btn-surface-secondary rounded-md w-full !min-h-[28px] !px-2 !py-1 text-[11px] cursor-pointer disabled:opacity-50"
+                                              >
+                                                <ShieldCheck size={12} aria-hidden="true" /> Xem ảnh CCCD
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ) : (r.info?.kycMethod === 'deposit_cccd_face' || (r.info?.depositAmount > 0 && (r.info?.cccdNumber || r.info?.cccd_number))) ? (
                                         <div className="space-y-0.5">
                                           <p className="font-semibold text-[11px] text-[#8A4B00] flex items-center gap-1 tabular-nums">
                                             <Wallet size={11} aria-hidden="true" /> Đã cọc {new Intl.NumberFormat('vi-VN').format(r.info?.depositAmount || 1000000)}đ
                                           </p>
                                           <span className="text-[10px] text-[#6B7280] block">Số CCCD:</span>
-                                          <span className="text-xs font-semibold text-[#0D1117] tabular-nums block">{r.info?.cccdNumber || r.info?.cccd_number || 'Đã xác minh'}</span>
-                                          <span className="text-[10px] text-[#0A58CA] font-medium block">Đối chiếu CCCD &amp; ảnh mặt</span>
-                                        </div>
-                                      ) : r.info?.kycMethod === 'vip' ? (
-                                        <div className="text-[#8A4B00]">
-                                          <p className="font-semibold text-[11px] flex items-center gap-1"><Sparkles size={11} aria-hidden="true" /> Khách VIP</p>
-                                          <p className="text-[10px] text-[#6B7280] mt-0.5">Miễn CCCD &amp; Cọc</p>
-                                        </div>
-                                      ) : r.info?.kycMethod === 'khach_quen' ? (
-                                        <div className="text-[#0D8A5E]">
-                                          <p className="font-semibold text-[11px] flex items-center gap-1"><CheckCircle2 size={11} aria-hidden="true" /> Khách quen</p>
-                                          <p className="text-[10px] text-[#6B7280] mt-0.5">Miễn CCCD &amp; Cọc</p>
-                                        </div>
-                                      ) : (r.info?.kycMethod === 'deposit' || r.info?.kycMethod === 'coc') ? (
-                                        <div className="text-[#C81B3A]">
-                                          <p className="font-semibold text-[11px] flex items-center gap-1 tabular-nums"><Wallet size={11} aria-hidden="true" /> Đã cọc {new Intl.NumberFormat('vi-VN').format(r.info?.depositAmount || 500000)}đ</p>
-                                          <p className="text-[10px] text-[#6B7280] mt-0.5">Hoàn khi trả nick</p>
-                                        </div>
-                                      ) : (r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd' || r.info?.cccdNumber || r.info?.cccd_number) ? (
-                                        <div>
-                                          <span className="text-[10px] text-[#6B7280] block">Số CCCD:</span>
-                                          <span className="text-xs font-semibold text-[#0D1117] tabular-nums block mt-0.5">{r.info?.cccdNumber || r.info?.cccd_number || 'Đã xác minh'}</span>
-                                          <span className="text-[10px] text-[#0D8A5E] font-medium block mt-0.5">Miễn cọc</span>
+                                          <span className="text-xs font-semibold text-[#0D1117] tabular-nums block">{r.info?.cccdNumber || r.info?.cccd_number || 'Đã nhập'}</span>
                                         </div>
                                       ) : (
-                                        <span className="text-[11px] text-[#6B7280]">Chưa xác minh</span>
+                                        <span className="text-[11px] text-[#6B7280]">Đơn cũ</span>
                                       )}
                                     </div>
                                   </div>
@@ -2144,7 +2181,7 @@ const AdminScreen = ({
                                     <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-lg flex items-center justify-between gap-2 max-w-[260px]">
                                       <div className="min-w-0 flex-1 space-y-1">
                                         <p className="text-[#0A58CA] font-semibold text-[11px] flex items-center gap-1">
-                                          <Phone size={12} aria-hidden="true" /> Liên hệ nhận acc
+                                          <Phone size={12} aria-hidden="true" /> Liên hệ cấp TK/MK
                                         </p>
                                         <p className="text-xs tabular-nums text-[#4B5563] break-all">
                                           SĐT: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.phone || '—'}</span>
@@ -2173,7 +2210,7 @@ const AdminScreen = ({
                                         type="button"
                                         onClick={() => {
                                           setConfirmDialog({
-                                            title: 'Xác nhận giao tài khoản', message: 'Bạn đã xác minh CCCD + ảnh mặt và giao tài khoản cho khách?', onConfirm: async () => {
+                                            title: 'Xác nhận giao tài khoản', message: 'Bạn đã xem ảnh mặt + ảnh CCCD, duyệt tay và liên hệ Zalo/Facebook cấp TK/MK cho khách?', onConfirm: async () => {
                                               const parseTimeStr = (str) => {
                                                 if (!str) return 0;
                                                 const s = str.toLowerCase();
@@ -2324,27 +2361,6 @@ const AdminScreen = ({
                                         Từ chối đơn
                                       </button>
                                     )}
-                                    {(r.info?.kycMethod === 'deposit_cccd_face' || r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd') && (() => {
-                                      const targetUser = usersDb.find(u => u.id === r.userId);
-                                      return !targetUser?.is_cccd_verified ? (
-                                        <button
-                                          type="button"
-                                          onClick={async () => {
-                                            const { error } = await supabase.from('users').update({ is_cccd_verified: true }).eq('id', r.userId);
-                                            if (error) return showToast("Lỗi: " + error.message, 'error');
-                                            setUsersDb(usersDb.map(u => u.id === r.userId ? { ...u, is_cccd_verified: true } : u));
-                                            showToast(`Đã đánh dấu CCCD hợp lệ cho ${r.user}!`);
-                                          }}
-                                          className={`${emeraldBtnCls} w-full !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer`}
-                                        >
-                                          <ShieldCheck size={13} aria-hidden="true" /> Xác minh CCCD
-                                        </button>
-                                      ) : (
-                                        <div className="w-full bg-[#EAF8F2] px-2.5 py-1.5 rounded-md text-[#0D8A5E] border border-[#A7F3D0] text-[11px] font-semibold flex items-center justify-center gap-1">
-                                          <CheckCircle2 size={12} aria-hidden="true" /> CCCD đã xác minh
-                                        </div>
-                                      );
-                                    })()}
                                     <div className="flex gap-1.5">
                                       {r.status === 'Đã giao acc' && (
                                         <button
@@ -3874,6 +3890,29 @@ const AdminScreen = ({
         const previewPenalty = Math.min(depositHeld, Math.max(0, parsedPenaltyInput));
         const previewRefund = Math.max(0, depositHeld - previewPenalty);
 
+        const targetUserId = editRentModal.req?.userId;
+        const userRentTimestamps = regularRentRequests
+          .filter((r) => r.userId === targetUserId && r.status !== 'Từ chối')
+          .map((r) => Math.max(
+            getRecordTime(r),
+            Number(r.info?.settledAt) || 0,
+            (r.id === editRentModal.req?.id && editRentModal.acc?.rentedUntil) ? Number(editRentModal.acc.rentedUntil) : 0
+          ))
+          .filter((ts) => ts > 0);
+        const lastRentTs = userRentTimestamps.length > 0
+          ? Math.max(...userRentTimestamps)
+          : (getRecordTime(editRentModal.req) || Date.now());
+        const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
+        const refundEligibleAt = lastRentTs + FIVE_DAYS_MS;
+        const isEligibleForRefund = Date.now() >= refundEligibleAt;
+        const refundEligibleLabel = new Date(refundEligibleAt).toLocaleString('vi-VN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+        });
+
         return (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-[#0D1117]/60">
           <div className={`${modalShellCls} w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar`}>
@@ -4031,7 +4070,15 @@ const AdminScreen = ({
                 )}
 
                 {rentModalAction === 'stop' && depositHeld > 0 && (
-                  <div className="bg-[#FEF2F2] border border-[#FECACA] p-3.5 rounded-xl space-y-3">
+                  <>
+                    <div className={`p-3 rounded-xl border text-xs leading-relaxed ${isEligibleForRefund ? 'bg-[#EAF8F2] border-[#A7F3D0] text-[#065F46]' : 'bg-[#FEF6E6] border-[#FDE68A] text-[#8A4B00]'}`}>
+                      {isEligibleForRefund ? (
+                        <span><strong>Chính sách 5 ngày:</strong> Đã đủ 5 ngày kể từ lần thuê cuối cùng — có thể hoàn cọc nếu tài khoản nguyên vẹn.</span>
+                      ) : (
+                        <span><strong>Chính sách 5 ngày:</strong> Chưa đủ 5 ngày kể từ lần thuê cuối cùng của khách (đủ hạn hoàn cọc từ <strong className="tabular-nums">{refundEligibleLabel}</strong>). Bạn vẫn có thể chốt ngay nếu cần phạt cọc vi phạm.</span>
+                      )}
+                    </div>
+                    <div className="bg-[#FEF2F2] border border-[#FECACA] p-3.5 rounded-xl space-y-3">
                     <div>
                       <label htmlFor="rent-penalty-amount" className="text-xs text-[#C81B3A] font-semibold block mb-1.5">
                         Phạt cọc theo giá thị trường (VNĐ, tối đa {new Intl.NumberFormat('vi-VN').format(depositHeld)}đ)
@@ -4068,6 +4115,7 @@ const AdminScreen = ({
                       </span>
                     </div>
                   </div>
+                  </>
                 )}
 
                 <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
@@ -4124,45 +4172,6 @@ const AdminScreen = ({
                 <div>
                   <label htmlFor="user-edit-email" className="text-xs text-[#4B5563] font-medium block mb-1.5">Email</label>
                   <input id="user-edit-email" name="email" defaultValue={editingUser?.email} className={inputCls} required />
-                  <div className="bg-[#F6F7F9] p-3.5 rounded-xl border border-[#E2E6ED] mt-3.5">
-                    <span className="block text-xs font-semibold text-[#4B5563] mb-2.5 flex items-center gap-1.5">
-                      <ShieldCheck size={14} className="text-[#0D8A5E]" aria-hidden="true" /> Ảnh CCCD xác minh
-                    </span>
-
-                    {editingUser?.is_cccd_verified || editingUser?.cccd_number ? (
-                      <div className="flex flex-col items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            showToast('Đang tải ảnh từ máy chủ...', 'info');
-                            const { data } = await supabase.from('users').select('cccd_image').eq('id', editingUser.id).single();
-                            if (data?.cccd_image) setFullScreenImage(data.cccd_image);
-                            else showToast('Khách hàng này chưa tải ảnh CCCD!', 'error');
-                          }}
-                          className="btn-surface-secondary rounded-lg w-full !min-h-[36px] text-xs cursor-pointer"
-                        >
-                          <ImageIcon size={15} aria-hidden="true" /> Xem ảnh CCCD gốc
-                        </button>
-
-                        <label className="flex items-center gap-3 w-full p-2.5 bg-white border border-[#E2E6ED] rounded-lg cursor-pointer">
-                          <input
-                            type="checkbox"
-                            name="is_cccd_verified"
-                            defaultChecked={editingUser.is_cccd_verified || false}
-                            className="w-4 h-4 rounded cursor-pointer accent-[#0D8A5E]"
-                          />
-                          <div className="flex flex-col">
-                            <span className="text-xs text-[#0D1117] font-medium">Đánh dấu đã xác minh CCCD hợp lệ</span>
-                            <span className="text-[11px] text-[#6B7280]">Đã lưu &amp; xác minh số CCCD (vẫn cần đối chiếu ảnh mặt &amp; cọc tối thiểu 1.000.000đ khi thuê).</span>
-                          </div>
-                        </label>
-                      </div>
-                    ) : (
-                      <div className="text-center py-4 border border-dashed border-[#CBD5E1] rounded-lg bg-white">
-                        <p className="text-xs text-[#6B7280]">Người dùng này chưa cập nhật CCCD.</p>
-                      </div>
-                    )}
-                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[#F6F7F9] p-3.5 rounded-xl border border-[#E2E6ED]">
                   <div>
