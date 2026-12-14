@@ -429,7 +429,6 @@ const AdminScreen = ({
       email: e.target.email.value,
       balance: parseInt(e.target.balance.value),
       spins: parseInt(e.target.spins.value || 0),
-      rentFund: parseInt(e.target.rentFund.value || 0),
       role: e.target.role.value,
       is_trusted: e.target.is_trusted.checked,
       is_cccd_verified: e.target.is_cccd_verified ? e.target.is_cccd_verified.checked : (editingUser.is_cccd_verified || false)
@@ -1432,7 +1431,6 @@ const AdminScreen = ({
                           <th className="p-3.5 font-semibold">Khách hàng</th>
                           <th className="p-3.5 font-semibold">Liên hệ</th>
                           <th className="p-3.5 font-semibold">Số dư</th>
-                          <th className="p-3.5 font-semibold">Quỹ thuê</th>
                           <th className="p-3.5 font-semibold">Lượt quay</th>
                           <th className="p-3.5 font-semibold text-center">Hành động</th>
                         </tr>
@@ -1485,9 +1483,6 @@ const AdminScreen = ({
                             </td>
                             <td className="p-3.5 tabular-nums text-[#0D8A5E] font-semibold">
                               {new Intl.NumberFormat('vi-VN').format(u.balance)}đ
-                            </td>
-                            <td className="p-3.5 tabular-nums text-[#D9820B] font-semibold">
-                              {new Intl.NumberFormat('vi-VN').format(u.rentFund || 0)}đ
                             </td>
                             <td className="p-3.5 tabular-nums text-[#0D1117] font-semibold">
                               <div className="flex items-center gap-1.5">
@@ -2266,10 +2261,10 @@ const AdminScreen = ({
                                           safeInfoPre = safeInfoPre || {};
                                           const preTotalRefund = (safeInfoPre.paidFromFund || 0) + (safeInfoPre.paidFromMain || 0) + (safeInfoPre.depositAmount || 0);
                                           setConfirmDialog({
-                                            title: preTotalRefund === 0 ? 'Cảnh báo: Hoàn tiền = 0đ' : 'Từ chối & Hoàn trả nguồn tiền',
+                                            title: preTotalRefund === 0 ? 'Cảnh báo: Hoàn tiền = 0đ' : 'Từ chối & Hoàn tiền',
                                             message: preTotalRefund === 0
                                               ? 'CẢNH BÁO: Đơn này bị lỗi mất dữ liệu nguồn tiền (Hoàn = 0đ). Bạn có chắc vẫn muốn từ chối không?'
-                                              : 'Hệ thống sẽ hoàn Tiền Quỹ và Tiền Ví về đúng túi ban đầu của khách. Bạn chắc chắn chứ?',
+                                              : 'Hệ thống sẽ hoàn toàn bộ tiền thuê và tiền cọc về Ví chính của khách. Bạn chắc chắn chứ?',
                                             onConfirm: async () => {
                                               let safeInfo = r.info;
                                               if (typeof safeInfo === 'string') {
@@ -2277,17 +2272,14 @@ const AdminScreen = ({
                                               }
                                               safeInfo = safeInfo || {};
 
-                                              const refundFromFund = safeInfo.paidFromFund || 0;
-                                              const refundFromMain = (safeInfo.paidFromMain || 0) + (safeInfo.depositAmount || 0);
+                                              const refundFromMain = (safeInfo.paidFromMain || 0) + (safeInfo.paidFromFund || 0) + (safeInfo.depositAmount || 0);
 
-                                              const { data: targetUser } = await supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').eq('id', r.userId).single();
+                                              const { data: targetUser } = await supabase.from('users').select('id, name, phone, email, balance, spins, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').eq('id', r.userId).single();
                                               if (targetUser) {
                                                 const newBalance = targetUser.balance + refundFromMain;
-                                                const newRentFund = (targetUser.rentFund || 0) + refundFromFund;
 
                                                 const { error: userErr } = await supabase.from('users').update({
-                                                  balance: newBalance,
-                                                  rentFund: newRentFund
+                                                  balance: newBalance
                                                 }).eq('id', r.userId);
 
                                                 if (userErr) return alert("Lỗi hoàn tiền: " + userErr.message);
@@ -2299,24 +2291,14 @@ const AdminScreen = ({
                                                     action: `Hoàn tiền thuê Mã ${r.accCode} (bị từ chối)`, amount: -refundFromMain,
                                                     date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
                                                     status: 'Thành công', type: 'refund',
-                                                    accDetails: { balanceAfter: newBalance, fundAfter: newRentFund }
-                                                  });
-                                                }
-                                                if (refundFromFund > 0) {
-                                                  refundTxs.push({
-                                                    id: `TX${Date.now()}_F`, user: targetUser.name,
-                                                    action: `Hoàn Quỹ Bảo Lưu thuê Mã ${r.accCode} (bị từ chối)`,
-                                                    amount: -refundFromFund,
-                                                    date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                                                    status: 'Thành công', type: 'fund_refund',
-                                                    accDetails: { balanceAfter: newBalance, fundAfter: newRentFund }
+                                                    accDetails: { balanceAfter: newBalance }
                                                   });
                                                 }
 
                                                 if (refundTxs.length > 0) await supabase.from('transactions').insert(refundTxs);
 
                                                 setTransactionsDb(prev => [...refundTxs, ...prev]);
-                                                const updatedTargetUser = { ...targetUser, balance: newBalance, rentFund: newRentFund };
+                                                const updatedTargetUser = { ...targetUser, balance: newBalance };
                                                 setUsersDb(prev => prev.map(u => u.id === r.userId ? updatedTargetUser : u));
                                                 if (currentUser?.id === r.userId) setCurrentUser(updatedTargetUser);
                                               }
@@ -2327,13 +2309,13 @@ const AdminScreen = ({
                                               if (currentUser && r.userId) {
                                                 const msg = {
                                                   id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: r.userId,
-                                                  content: `Đơn thuê ${r.accCode} bị từ chối. Đã hoàn ${new Intl.NumberFormat('vi-VN').format(refundFromMain)}đ vào Ví${refundFromFund > 0 ? ` và ${new Intl.NumberFormat('vi-VN').format(refundFromFund)}đ vào Quỹ cũ` : ''}.`,
+                                                  content: `Đơn thuê ${r.accCode} bị từ chối. Đã hoàn ${new Intl.NumberFormat('vi-VN').format(refundFromMain)}đ vào Ví chính.`,
                                                   timestamp: Date.now(), isRead: false
                                                 };
                                                 await supabase.from('messages').insert([msg]);
                                               }
 
-                                              showToast("Đã từ chối & Hoàn tiền về đúng ví!");
+                                              showToast("Đã từ chối & Hoàn tiền về Ví chính!");
                                             }
                                           });
                                         }}
@@ -4182,7 +4164,7 @@ const AdminScreen = ({
                     )}
                   </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[#F6F7F9] p-3.5 rounded-xl border border-[#E2E6ED]">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[#F6F7F9] p-3.5 rounded-xl border border-[#E2E6ED]">
                   <div>
                     <label htmlFor="user-edit-balance" className="text-[11px] text-[#0D8A5E] font-semibold block mb-1">Số dư (VNĐ)</label>
                     <input id="user-edit-balance" name="balance" type="number" defaultValue={editingUser?.balance} className="w-full h-8 px-2 input-light text-[#0D8A5E] tabular-nums font-semibold text-xs" required />
@@ -4192,17 +4174,13 @@ const AdminScreen = ({
                     <input id="user-edit-spins" name="spins" type="number" defaultValue={editingUser?.spins || 0} className="w-full h-8 px-2 input-light text-[#D9820B] tabular-nums font-semibold text-xs" required />
                   </div>
                   <div>
-                    <label htmlFor="user-edit-fund" className="text-[11px] text-[#D9820B] font-semibold block mb-1">Quỹ thuê</label>
-                    <input id="user-edit-fund" name="rentFund" type="number" defaultValue={editingUser?.rentFund || 0} className="w-full h-8 px-2 input-light text-[#D9820B] tabular-nums font-semibold text-xs" required />
-                  </div>
-                  <div>
                     <label htmlFor="user-edit-role" className="text-[11px] text-[#0A58CA] font-semibold block mb-1">Quyền</label>
                     <select id="user-edit-role" name="role" defaultValue={editingUser?.role} className="w-full h-8 px-2 input-light text-[#0A58CA] font-semibold text-xs">
                       <option value="user">User</option>
                       <option value="admin">Admin</option>
                     </select>
                   </div>
-                  <div className="col-span-2 sm:col-span-4 mt-1 border-t border-[#E2E6ED] pt-2.5">
+                  <div className="sm:col-span-3 mt-1 border-t border-[#E2E6ED] pt-2.5">
                     <label className="flex items-center gap-2.5 p-2.5 bg-[#EAF8F2] border border-[#A7F3D0] rounded-lg cursor-pointer hover:bg-[#D1FAE5]/60 transition-colors duration-150">
                       <input type="checkbox" name="is_trusted" defaultChecked={editingUser?.is_trusted} className="w-4 h-4 accent-[#0D8A5E] cursor-pointer" />
                       <span className="text-xs font-semibold text-[#0D8A5E]">Đánh dấu là Khách Quen (Ưu tiên hỗ trợ)</span>
@@ -4816,13 +4794,6 @@ const AdminScreen = ({
                             <div className="inline-flex items-center gap-1.5 mt-1.5 bg-white border border-[#E2E6ED] px-2.5 py-1 rounded-md">
                               <span className="text-[11px] text-[#4B5563]">Số dư:</span>
                               <span className="text-[11px] tabular-nums font-semibold text-[#0D8A5E]">{new Intl.NumberFormat('vi-VN').format(tx.accDetails.balanceAfter)}đ</span>
-                              {tx.accDetails.fundAfter !== undefined && (
-                                <>
-                                  <span className="text-[#CBD5E1]">|</span>
-                                  <span className="text-[11px] text-[#4B5563]">Quỹ:</span>
-                                  <span className="text-[11px] tabular-nums font-semibold text-[#D9820B]">{new Intl.NumberFormat('vi-VN').format(tx.accDetails.fundAfter)}đ</span>
-                                </>
-                              )}
                             </div>
                           )}
                         </div>
@@ -5182,14 +5153,6 @@ const AdminScreen = ({
                         if (form.rate) form.rate.value = '10%';
                         if (form.color) form.color.value = '#10b981';
                       }
-                    } else if (newType === 'fund') {
-                      setAdminWheelImage(null);
-                      if (form && !editingWheel) {
-                        if (form.name) form.name.value = '+20.000đ Quỹ Thuê';
-                        if (form.value) form.value.value = 20000;
-                        if (form.rate) form.rate.value = '10%';
-                        if (form.color) form.color.value = '#06b6d4';
-                      }
                     } else if (newType === 'none') {
                       setAdminWheelImage(null);
                       if (form && !editingWheel) {
@@ -5214,7 +5177,6 @@ const AdminScreen = ({
                   <optgroup label="Tài khoản Web">
                     <option value="spin">Lượt / Vé Quay Web</option>
                     <option value="money">Tiền VNĐ (Cộng Ví Chính)</option>
-                    <option value="fund">Cộng Tiền Quỹ Thuê Acc</option>
                     <option value="none">Trượt (Chúc may mắn lần sau)</option>
                     <option value="other">Vật Phẩm Khác</option>
                   </optgroup>
@@ -5229,7 +5191,6 @@ const AdminScreen = ({
                   {adminWheelRewardType === 'game_shoes_legendary' && `Trang bị Huyền Thoại (+300 Tốc độ). Áp dụng cơ chế Bảo hiểm ${(Number(wheelConfig?.pityTarget) || 120) + 1} lần quay.`}
                   {adminWheelRewardType === 'spin' && 'Tự động cộng thêm lượt quay Vòng Quay cho tài khoản web.'}
                   {adminWheelRewardType === 'money' && 'Tự động cộng tiền VNĐ vào số dư ví chính trên web.'}
-                  {adminWheelRewardType === 'fund' && 'Tự động cộng tiền vào Quỹ Thuê Acc trên web.'}
                   {adminWheelRewardType === 'none' && 'Ô trượt: Người chơi không nhận được phần thưởng khi quay vào ô này.'}
                   {adminWheelRewardType === 'other' && 'Phần thưởng tùy biến khác do Admin tự đặt.'}
                 </p>
@@ -5254,7 +5215,6 @@ const AdminScreen = ({
                     adminWheelRewardType === 'game_shoes_legendary' ? 'Giày Thần Tốc (Huyền Thoại)' :
                     adminWheelRewardType === 'spin' ? '+1 Lượt Quay' :
                     adminWheelRewardType === 'money' ? '+50.000 VNĐ' :
-                    adminWheelRewardType === 'fund' ? '+20.000đ Quỹ Thuê' :
                     adminWheelRewardType === 'none' ? 'Chúc may mắn lần sau' : 'Vật Phẩm May Mắn'
                   )}
                   placeholder="VD: +5 Đá Tinh Hoa, +10 Viên Tinh Thể…"
@@ -5277,7 +5237,6 @@ const AdminScreen = ({
                        adminWheelRewardType === 'game_shoes_legendary' ? 'Số lượng Giày tặng' :
                        adminWheelRewardType === 'money' ? 'Số tiền VNĐ cộng ví' :
                        adminWheelRewardType === 'spin' ? 'Số vé / lượt quay tặng' :
-                       adminWheelRewardType === 'fund' ? 'Số tiền quỹ cộng' :
                        adminWheelRewardType === 'none' ? 'Số lượng (Trượt = 0)' : 'Số lượng quà nhận'}
                     </span>
                     <span className="text-[#C81B3A]">*</span>
@@ -5295,8 +5254,7 @@ const AdminScreen = ({
                       adminWheelRewardType === 'game_coins' ? 20 :
                       adminWheelRewardType === 'game_shoes_legendary' ? 1 :
                       adminWheelRewardType === 'spin' ? 1 :
-                      adminWheelRewardType === 'money' ? 50000 :
-                      adminWheelRewardType === 'fund' ? 20000 : 0
+                      adminWheelRewardType === 'money' ? 50000 : 0
                     )}
                     disabled={adminWheelRewardType === 'none'}
                     placeholder="VD: 5, 3, 20…"

@@ -7103,7 +7103,6 @@ const App = () => {
                   const capturedPhone = (targetForm.phone?.value || '').trim();
                   const capturedContact = (targetForm.contactChannel?.value || '').trim();
                   const capturedCccd = (targetForm.cccd?.value || '').trim();
-                  const useFundCheckbox = targetForm.useFundCheckbox?.checked || false;
 
                   if (!isValidVnPhone(capturedPhone)) {
                     return showToast("Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số!", "error");
@@ -7127,23 +7126,8 @@ const App = () => {
 
                       const { acc, opt } = rentModalData; // Lấy dữ liệu acc và gói thuê
 
-                      let rentCostFromFund = 0;
-                      let rentPartFromMain = 0;
+                      const rentPartFromMain = opt.price;
                       const depositFromMain = depositAmount;
-
-                      // 1. TÍNH TOÁN TRỪ TIỀN
-                      if (useFundCheckbox && (currentUser.rentFund || 0) > 0) {
-                        if (currentUser.rentFund >= opt.price) {
-                          rentCostFromFund = opt.price;
-                          rentPartFromMain = 0;
-                        } else {
-                          rentCostFromFund = currentUser.rentFund;
-                          rentPartFromMain = opt.price - currentUser.rentFund;
-                        }
-                      } else {
-                        rentPartFromMain = opt.price;
-                      }
-
                       const totalCostFromMain = rentPartFromMain + depositFromMain;
 
                       if (currentUser.balance < totalCostFromMain) {
@@ -7152,7 +7136,6 @@ const App = () => {
 
                       // 2. CẬP NHẬT DATABASE (USERS)
                       const newBalance = currentUser.balance - totalCostFromMain;
-                      const newFund = (currentUser.rentFund || 0) - rentCostFromFund;
 
                       // Tự động lưu số CCCD vào profile (chỉ lưu chuỗi số, tuyệt đối không lưu ảnh Base64 vào DB)
                       if (!(currentUser.is_cccd_verified && currentUser.cccd_number) && capturedCccd) {
@@ -7163,33 +7146,17 @@ const App = () => {
                       }
 
                       // 3. TẠO LỊCH SỬ GIAO DỊCH
-                      const txs = [];
-
-                      // A. Lịch sử trừ ví chính
-                      if (rentPartFromMain > 0 || !useFundCheckbox) {
-                        txs.push({
+                      const txs = [
+                        {
                           id: `TX${Date.now()}1`, user: currentUser.name,
                           action: `Thuê nick ${acc.code} (${opt.time})`,
                           amount: rentPartFromMain,
                           date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
                           status: 'Thành công', type: 'rent_acc',
-                          accDetails: { balanceAfter: newBalance, fundAfter: newFund }
-                        });
-                      }
+                          accDetails: { balanceAfter: newBalance }
+                        }
+                      ];
 
-                      // B. Lịch sử trừ Quỹ cũ (nếu user vẫn còn số dư quỹ từ trước)
-                      if (rentCostFromFund > 0) {
-                        txs.push({
-                          id: `TX${Date.now()}2`, user: currentUser.name,
-                          action: `Dùng số dư quỹ thuê Mã ${acc.code}`,
-                          amount: rentCostFromFund,
-                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                          status: 'Thành công', type: 'fund_use',
-                          accDetails: { balanceAfter: newBalance, fundAfter: newFund }
-                        });
-                      }
-
-                      // C. Lịch sử giữ cọc
                       if (depositFromMain > 0) {
                         txs.push({
                           id: `TX${Date.now()}3`, user: currentUser.name,
@@ -7197,14 +7164,14 @@ const App = () => {
                           amount: depositFromMain,
                           date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
                           status: 'Đang giữ cọc', type: 'deposit_hold',
-                          accDetails: { balanceAfter: newBalance, fundAfter: newFund }
+                          accDetails: { balanceAfter: newBalance }
                         });
                       }
 
                       // GỌI RPC TRỪ TIỀN VÀ GHI LỊCH SỬ AN TOÀN
                       const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_client_spend', {
                         p_amount: totalCostFromMain,
-                        p_fund_amount: rentCostFromFund,
+                        p_fund_amount: 0,
                         p_tx_data: txs
                       });
 
@@ -7231,7 +7198,7 @@ const App = () => {
                           phone: capturedPhone,
                           contactChannel: capturedContact,
                           depositAmount: depositFromMain,
-                          paidFromFund: rentCostFromFund,
+                          paidFromFund: 0,
                           paidFromMain: rentPartFromMain
                         }
                       };
@@ -7245,7 +7212,6 @@ const App = () => {
                         const updatedUser = {
                           ...currentUser,
                           balance: newBalance,
-                          rentFund: newFund,
                           cccd_number: resolvedCccdNumber || currentUser.cccd_number
                         };
                         setCurrentUser(updatedUser);
@@ -7270,23 +7236,6 @@ const App = () => {
 
                   processRent();
                 }} className="space-y-4">
-
-                  {/* HỖ TRỢ TRỪ NẾU USER CÒN SỐ DƯ QUỸ CŨ */}
-                  {(currentUser.rentFund || 0) > 0 && rentModalData.opt.price > 0 && (
-                    <label className="bg-[#F6F7F9] border border-[#E2E6ED] hover:border-[#0A58CA]/40 flex items-start gap-3 p-3.5 rounded-xl mb-4 cursor-pointer transition-colors duration-150">
-                      <input type="checkbox" name="useFundCheckbox" className="w-4 h-4 accent-[#0A58CA] cursor-pointer mt-0.5 shrink-0" defaultChecked />
-                      <div>
-                        <p className="text-sm font-semibold text-[#0D1117]">Dùng số dư quỹ hiện có để trừ phí thuê</p>
-                        <p className="text-xs text-[#4B5563] mt-1 leading-relaxed">
-                          Quỹ đang có: <span className="tabular-nums text-[#0D1117] font-bold">{new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ</span>.
-                          <br />
-                          {(currentUser.rentFund || 0) >= rentModalData.opt.price
-                            ? `Hệ thống sẽ trừ ${new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price)}đ tiền thuê từ Quỹ (tiền cọc vẫn trừ từ Ví chính).`
-                            : `Sẽ dùng hết Quỹ, bạn cần trả thêm ${new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price - currentUser.rentFund)}đ tiền thuê + tiền cọc từ Ví chính.`}
-                        </p>
-                      </div>
-                    </label>
-                  )}
 
                   {/* XÁC MINH & TIỀN CỌC BẮT BUỘC */}
                   <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl space-y-3">

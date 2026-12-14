@@ -365,17 +365,11 @@ export const SecurityScreen = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 lg:gap-6 pt-4 lg:pt-0 border-t lg:border-t-0 lg:border-l border-[#E2E6ED] lg:pl-6 shrink-0">
+            <div className="grid grid-cols-3 gap-4 lg:gap-6 pt-4 lg:pt-0 border-t lg:border-t-0 lg:border-l border-[#E2E6ED] lg:pl-6 shrink-0">
               <div>
                 <span className="text-xs text-[#6B7280] block">Số dư ví</span>
                 <span className="tabular-nums text-base font-bold text-[#0D8A5E] mt-0.5 block">
                   {formatCurrency(currentUser?.balance || 0)}
-                </span>
-              </div>
-              <div>
-                <span className="text-xs text-[#6B7280] block">Quỹ bảo lưu</span>
-                <span className="tabular-nums text-base font-semibold text-[#0A58CA] mt-0.5 block">
-                  {formatCurrency(currentUser?.rentFund || 0)}
                 </span>
               </div>
               <div>
@@ -852,7 +846,7 @@ export const SecurityScreen = ({
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B7280] mt-1.5">
                       <span>
-                        Số dư khả dụng: <span className="text-[#0D8A5E] tabular-nums font-semibold">{formatCurrency(currentUser?.balance || 0)}</span> (không tính quỹ bảo lưu)
+                        Số dư khả dụng: <span className="text-[#0D8A5E] tabular-nums font-semibold">{formatCurrency(currentUser?.balance || 0)}</span>
                       </span>
                       {parsedTransfer >= 1000 && (
                         <span className="tabular-nums text-[#0D1117]">
@@ -871,7 +865,6 @@ export const SecurityScreen = ({
 
               <section className="bg-[#EEF1F5] border border-[#E2E6ED] rounded-2xl p-4 text-xs text-[#4B5563] space-y-1.5 leading-relaxed">
                 <p className="text-[#0D1117] font-semibold">Lưu ý giao dịch</p>
-                <p>• Chỉ chuyển được từ Số dư ví chính, không chuyển Quỹ bảo lưu thuê.</p>
                 <p>• Giao dịch không thể hoàn tác — kiểm tra kỹ SĐT người nhận trước khi xác nhận.</p>
               </section>
             </div>
@@ -2252,9 +2245,6 @@ export const LichsuScreen = ({
                       {tx.accDetails && tx.accDetails.balanceAfter !== undefined && (
                         <div className="flex flex-wrap gap-x-3 text-xs text-[#6B7280]">
                           <span>Ví: <span className="tabular-nums font-medium text-[#0D8A5E]">{formatCurrency(tx.accDetails.balanceAfter)}</span></span>
-                          {tx.accDetails.fundAfter !== undefined && (
-                            <span>Quỹ: <span className="tabular-nums font-medium text-[#0D1117]">{formatCurrency(tx.accDetails.fundAfter)}</span></span>
-                          )}
                         </div>
                       )}
                     </div>
