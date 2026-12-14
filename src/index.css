@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  --shop-asset-rev: 2;
   /* Sảnh Giao Dịch Hoàng Gia — Dual-Surface Gaming Commerce */
   --commerce-canvas: #F6F7F9;
   --commerce-surface: #FFFFFF;
