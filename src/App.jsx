@@ -13,6 +13,7 @@ import { supabase } from './supabaseClient';
 import emailjs from '@emailjs/browser';
 import { LEGENDARY_SHOES_IMG, getShoesImage } from './shoesAsset';
 import TurnstileWidget from './components/TurnstileWidget';
+import cayCupPromoImg from './assets/cay_cup_promo.webp';
 import { isTurnstileConfigured } from './utils/turnstileConfig';
 import { APK_CDN_URL } from './utils/cdnAsset';
 import { DISCORD_INVITE_URL, DiscordIcon } from './components/DiscordIcon';
@@ -32,6 +33,14 @@ import {
   buildInstallmentSchedule,
   formatVnd
 } from './utils/installmentHelpers';
+import {
+  DEFAULT_CUP_BOOSTING_ID,
+  resolveCupTiers,
+  buildCupOrderTitle,
+  validateCupOrderInput,
+  formatCupTierInlineSummary
+} from './utils/cupBoostHelpers';
+import { findGamePreset } from './utils/gamePresets';
 
 const WizardCardFlip = lazy(() => import('./components/WizardCardFlip'));
 const MongThienCuuShowcase = lazy(() => import('./components/MongThienCuuShowcase'));
@@ -739,7 +748,15 @@ const App = () => {
     }, 6000);
     return () => clearInterval(timer);
   }, [currentView]);
-  const [activeBoostingTab, setActiveBoostingTab] = useState('rank');
+  const [activeBoostingTab, setActiveBoostingTab] = useState(() => {
+    if (typeof window === 'undefined') return 'rank';
+    try {
+      const tab = (new URLSearchParams(window.location.search).get('tab') || '').trim().toLowerCase();
+      return ['rank', 'event', 'cup'].includes(tab) ? tab : 'rank';
+    } catch {
+      return 'rank';
+    }
+  });
   const [activeBoostingGameClient, setActiveBoostingGameClient] = useState('Tất cả');
   const [adminBoostingCategoryFilter, setAdminBoostingCategoryFilter] = useState('rank');
   const [adminBoostingGameFilter, setAdminBoostingGameFilter] = useState('Tất cả');
@@ -1585,9 +1602,10 @@ const App = () => {
     try {
       const parsed = JSON.parse(gameStr);
       if (parsed && typeof parsed === 'object') {
+        const resolvedName = parsed.name || gameStr;
         return {
-          name: parsed.name || gameStr,
-          avatar: parsed.avatar || null,
+          name: resolvedName,
+          avatar: parsed.avatar || findGamePreset(resolvedName)?.avatar || null,
           isFeatured: parsed.isFeatured || false,
           allowQuantity: parsed.allowQuantity || false,
           maxQuantityPerOrder: parsed.maxQuantityPerOrder || 0,
@@ -1595,7 +1613,14 @@ const App = () => {
         };
       }
     } catch { /* ignore */ }
-    return { name: gameStr, avatar: null, isFeatured: false, allowQuantity: false, maxQuantityPerOrder: 0, installment: null };
+    return {
+      name: gameStr,
+      avatar: findGamePreset(gameStr)?.avatar || null,
+      isFeatured: false,
+      allowQuantity: false,
+      maxQuantityPerOrder: 0,
+      installment: null
+    };
   };
   const [adminBoostingPriceUnit, setAdminBoostingPriceUnit] = useState('');
   const [showWheelModal, setShowWheelModal] = useState(false);
@@ -4124,18 +4149,199 @@ const App = () => {
     </footer>
   );
 
-  const renderBoostingCard = (b, index) => {
-    let gName = b.game || '';
+  const handleToggleBoostingFeatured = async (service) => {
+    if (!service || isGlobalProcessing) return;
+    let parsedGame = {};
     try {
-      const parsed = JSON.parse(b.game);
-      gName = parsed.name || '';
-    } catch { /* ignore */ }
+      parsedGame = service.game ? JSON.parse(service.game) : {};
+    } catch {
+      parsedGame = { name: String(service.game || 'Zingspeed Mobile') };
+    }
+    const nextFeatured = !parsedGame?.isFeatured;
+    const nextGameJson = JSON.stringify({
+      name: parsedGame?.name || 'Zingspeed Mobile',
+      avatar: parsedGame?.avatar || '/game-icons/zingspeed-mobile.jpg',
+      isFeatured: nextFeatured,
+      maxQuantityPerOrder: Number(parsedGame?.maxQuantityPerOrder) || 0
+    });
+
+    setIsGlobalProcessing(true);
+    try {
+      if (service.__isDefaultCupFallback) {
+        const payload = {
+          id: service.id,
+          type: service.type || 'cup',
+          require_login: service.require_login ?? true,
+          allow_quantity: service.allow_quantity ?? false,
+          price: service.price ?? 2000,
+          oldPrice: service.oldPrice ?? null,
+          discountPercent: service.discountPercent ?? 0,
+          priceUnit: service.priceUnit || 'map',
+          rankOptions: service.rankOptions || [],
+          image: service.image || '',
+          game: nextGameJson,
+          title: service.title || 'Cày Cup theo map',
+          desc: service.desc || ''
+        };
+        const { data, error } = await supabase.from('boosting').upsert([payload], { onConflict: 'id' }).select();
+        if (error) {
+          showToast('Lỗi cập nhật nổi bật: ' + error.message, 'error');
+          return;
+        }
+        const savedRow = (data && data.length > 0) ? data[0] : payload;
+        setBoostingDb(prev => {
+          const exists = prev.some(b => b.id === savedRow.id);
+          const next = exists ? prev.map(b => b.id === savedRow.id ? savedRow : b) : [savedRow, ...prev];
+          try { localStorage.setItem('shop_boosting_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
+      } else {
+        const { data, error } = await supabase.from('boosting').update({ game: nextGameJson }).eq('id', service.id).select();
+        if (error) {
+          showToast('Lỗi cập nhật nổi bật: ' + error.message, 'error');
+          return;
+        }
+        const updatedRow = (data && data.length > 0) ? data[0] : { ...service, game: nextGameJson };
+        setBoostingDb(prev => {
+          const next = prev.map(b => b.id === service.id ? updatedRow : b);
+          try { localStorage.setItem('shop_boosting_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
+      }
+      showToast(nextFeatured ? 'Đã bật hiển thị nổi bật ngoài trang chủ!' : 'Đã tắt hiển thị nổi bật ngoài trang chủ.');
+    } finally {
+      setIsGlobalProcessing(false);
+    }
+  };
+
+  const handleSubmitCupBoostingOrder = async ({ counts, loginMethod, username, password, note, cupService }) => {
+    if (!currentUser) {
+      requireAuth('login');
+      return false;
+    }
+    if (!currentUser.is_email_verified) {
+      showToast('Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!', 'error');
+      return false;
+    }
+    if (isGlobalProcessing) return false;
+
+    const tiers = resolveCupTiers(cupService);
+    const validation = validateCupOrderInput({ counts, loginMethod, username, password, tiers });
+    if (!validation.valid) {
+      showToast(validation.error, 'error');
+      return false;
+    }
+
+    const { calc } = validation;
+    const activePrice = calc.totalPrice;
+    if (currentUser.balance < activePrice) {
+      showToast('Số dư không đủ! Vui lòng nạp thêm tiền.', 'error');
+      setCurrentView('naptien');
+      return false;
+    }
+
+    setIsGlobalProcessing(true);
+    try {
+      const reqId = `BST${Date.now()}`;
+      const newBalance = currentUser.balance - activePrice;
+      const packageTitle = buildCupOrderTitle(counts, tiers, cupService?.title || 'Cày Cup theo map');
+      const nowLabel = new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN');
+      const cupMaps = Object.fromEntries(calc.items.map((item) => [item.key, item.count]));
+      const unitPrices = Object.fromEntries(calc.items.map((item) => [item.key, item.unitPrice]));
+
+      const newTx = {
+        id: `TX${Date.now()}`,
+        user: currentUser.name,
+        action: `Đặt cày thuê: ${packageTitle}`,
+        amount: activePrice,
+        date: nowLabel,
+        status: 'Thành công',
+        type: 'boost',
+        accDetails: {
+          balanceAfter: newBalance,
+          fundAfter: currentUser.rentFund || 0
+        }
+      };
+
+      const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_client_spend', {
+        p_amount: activePrice,
+        p_fund_amount: 0,
+        p_tx_data: newTx
+      });
+
+      if (rpcError || !rpcData?.success) {
+        showToast(rpcError?.message || rpcData?.message || 'Lỗi thanh toán cày cup!', 'error');
+        return false;
+      }
+
+      const infoObj = {
+        loginMethod,
+        username,
+        password,
+        note: note || '',
+        amount: activePrice,
+        quantity: calc.totalMaps,
+        serviceType: 'cup',
+        cupMaps,
+        totalMaps: calc.totalMaps,
+        cupSummary: calc.summaryText,
+        unitPrices
+      };
+
+      const dbPayload = {
+        id: reqId,
+        user: currentUser.name,
+        boostingId: Number(cupService?.id) || DEFAULT_CUP_BOOSTING_ID,
+        boostingTitle: packageTitle,
+        date: nowLabel,
+        status: 'Chờ xử lý',
+        info: JSON.stringify(infoObj)
+      };
+
+      const { error: insertErr } = await supabase.from('boosting_requests').insert([dbPayload]);
+      if (insertErr) {
+        showToast('Lỗi Database: ' + insertErr.message, 'error');
+        return false;
+      }
+
+      const newBoostReq = { ...dbPayload, info: infoObj };
+      const updatedUser = { ...currentUser, balance: newBalance };
+      setCurrentUser(updatedUser);
+      try { localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser)); } catch { /* ignore */ }
+      setUsersDb(usersDb.map(u => u.id === currentUser?.id ? updatedUser : u));
+      setTransactionsDb([newTx, ...transactionsDb]);
+      setBoostingRequests([newBoostReq, ...boostingRequests]);
+
+      showToast('Đặt đơn cày cup thành công! Admin sẽ sớm xử lý.');
+      sendAdminAlert('ĐẶT CÀY CUP', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle} (${loginMethod}).`);
+      setHistoryTab('boost');
+      setCurrentView('lichsu');
+      return true;
+    } finally {
+      setIsGlobalProcessing(false);
+    }
+  };
+
+  const renderBoostingCard = (b, index) => {
+    const gInfo = getGameInfo(b.game);
+    const gName = gInfo.name;
+    const gAvatar = gInfo.avatar;
 
     const discountPct = b.oldPrice > b.price
       ? Math.round(((b.oldPrice - b.price) / b.oldPrice) * 100)
       : (b.discountPercent || 0);
 
+    const isCupService = (b.type || 'rank') === 'cup';
+    const cupTiers = isCupService ? resolveCupTiers(b) : [];
+    const cupMinPrice = isCupService ? Math.min(...cupTiers.map(t => t.price)) : 0;
+
     const openBoostingModal = () => {
+      if (isCupService) {
+        setActiveBoostingTab('cup');
+        setCurrentView('caythue');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       if (!currentUser) return requireAuth('login');
       setSelectedBoostRank(0);
       const firstOpt = b.rankOptions?.[0];
@@ -4166,6 +4372,7 @@ const App = () => {
     const parsedImages = typeof b.image === 'string'
       ? b.image.split(',').map((s) => s.trim()).filter(Boolean)
       : [];
+    const effectiveImages = parsedImages.length > 0 ? parsedImages : (isCupService ? [cayCupPromoImg] : []);
 
     return (
       <div key={b.id} className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
@@ -4178,9 +4385,9 @@ const App = () => {
             </div>
           )}
 
-          {parsedImages.length > 0 ? (
+          {effectiveImages.length > 0 ? (
             <ImageCarousel
-              images={parsedImages}
+              images={effectiveImages}
               title={b.title}
               setFullScreenImage={setFullScreenImage}
               index={index}
@@ -4194,11 +4401,23 @@ const App = () => {
         </div>
 
         <div className="px-1.5 pt-3 pb-1 flex flex-col flex-1 gap-1.5">
-          <p className="text-xs font-medium text-[#6B7280] truncate">{gName || 'Cày thuê'}</p>
+          <div className="flex items-center gap-1.5 min-w-0 text-xs font-medium text-[#6B7280]">
+            {gAvatar && <img src={gAvatar} alt="" className="w-4 h-4 rounded object-cover shrink-0" />}
+            <span className="truncate">{gName || 'Cày thuê'}</span>
+          </div>
           <h4 className="text-[14.5px] font-bold text-[#0D1117] line-clamp-2 cursor-pointer group-hover:text-[#0A58CA] transition-colors duration-150 leading-snug whitespace-pre-line" title={b.title} onClick={openBoostingModal}>{b.title}</h4>
           <p className="text-xs text-[#4B5563] line-clamp-2 leading-relaxed">{b.desc}</p>
           <div className="mt-auto pt-2 flex flex-col gap-2.5">
-            {isCumulative ? (
+            {isCupService ? (
+              <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2 flex flex-col gap-0.5">
+                <span className="tabular-nums text-sm sm:text-[15px] font-bold text-[#C83717]">
+                  Từ {new Intl.NumberFormat('vi-VN').format(cupMinPrice)}đ<span className="text-xs font-semibold text-[#4B5563]">/map</span>
+                </span>
+                <span className="tabular-nums text-[11px] font-medium text-[#4B5563]">
+                  {formatCupTierInlineSummary(cupTiers)}
+                </span>
+              </div>
+            ) : isCumulative ? (
               <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2 flex items-baseline justify-between gap-2 flex-wrap">
                 {minPositiveOptionPrice > 0 ? (
                   <span className="tabular-nums text-sm sm:text-[15px] font-bold text-[#C83717]">
@@ -4898,6 +5117,12 @@ const App = () => {
     availableAccounts.forEach(acc => {
       const info = getGameInfo(acc.game);
       if (!uniqueGamesMap.has(info.name)) uniqueGamesMap.set(info.name, info.avatar);
+    });
+    boostingDb.forEach(b => {
+      const info = getGameInfo(b.game);
+      if (info.isFeatured && info.name && !uniqueGamesMap.has(info.name)) {
+        uniqueGamesMap.set(info.name, info.avatar);
+      }
     });
     const gameTabs = ['Tất cả', ...uniqueGamesMap.keys()];
     const baseAccounts = activeTab === 'Tất cả' ? availableAccounts : availableAccounts.filter(acc => getGameInfo(acc.game).name === activeTab);
@@ -5688,6 +5913,7 @@ const App = () => {
               handleCheckBossPlayer={handleCheckBossPlayer} getGameInfo={getGameInfo}
               copyToClipboard={copyToClipboard} sendDepositSuccessEmail={sendDepositSuccessEmail}
               handleUndoTransaction={handleUndoTransaction} isProcessingActionRef={isProcessingActionRef}
+              handleToggleBoostingFeatured={handleToggleBoostingFeatured}
             />
           )}
           {currentView === 'naptien' && (
@@ -5730,6 +5956,10 @@ const App = () => {
               activeBoostingGameClient={activeBoostingGameClient}
               setActiveBoostingGameClient={setActiveBoostingGameClient}
               renderBoostingCard={renderBoostingCard}
+              onSubmitCupOrder={handleSubmitCupBoostingOrder}
+              isGlobalProcessing={isGlobalProcessing}
+              requireAuth={requireAuth}
+              onGoDeposit={() => requireAuth('naptien')}
             />
           )}
           {currentView === 'vongquay' && (

@@ -5,10 +5,12 @@ import {
   Image as ImageIcon, History, Target, Gift, Save, Upload, Plus, Unlock,
   QrCode, Copy, AlertCircle, RefreshCw, Sparkles, Ticket,
   Settings2, MessageCircle, Send, Eye, EyeOff, RotateCcw, ArrowLeft, Loader2,
-  Zap, Shield, Bell, Globe, Calendar
+  Zap, Shield, Bell, Globe, Calendar, Star
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
+import cayCupPromoImg from '../assets/cay_cup_promo.webp';
+import { createDefaultCupService, resolveCupTiers } from '../utils/cupBoostHelpers';
 const WizardAdminPanel = lazy(() => import('../components/WizardAdminPanel'));
 import {
   compressImageFile, uploadToImgBB, getWheelNotifyFallback, saveWheelNotifyFallback,
@@ -107,13 +109,14 @@ const AdminScreen = ({
   isGlobalProcessing, setIsGlobalProcessing, setGlobalProgressText,
   setConfirmDialog, setFullScreenImage, setShowBossProfileModal, setShowBossStatModal,
   handleCheckBossPlayer, getGameInfo, copyToClipboard, sendDepositSuccessEmail,
-  handleUndoTransaction, isProcessingActionRef
+  handleUndoTransaction, isProcessingActionRef, handleToggleBoostingFeatured
 }) => {
   const [accGameSelection, setAccGameSelection] = useState('');
   const [accCustomGameName, setAccCustomGameName] = useState('');
   const [adminInstallment, setAdminInstallment] = useState(DEFAULT_INSTALLMENT_FORM);
   const [adminBasePriceInput, setAdminBasePriceInput] = useState('');
   const [adminDiscountedPriceInput, setAdminDiscountedPriceInput] = useState('');
+  const [adminCupPrices, setAdminCupPrices] = useState({ easy: '2000', normal: '4000', hard: '6000' });
 
   const regularRentRequests = useMemo(
     () => (rentRequests || []).filter((r) => getOrderInfo(r.info)?.orderType !== 'installment'),
@@ -504,7 +507,13 @@ const AdminScreen = ({
         }
         return parseInt(str) || 0;
       };
-      if (adminConfigType === 'points_cumulative') {
+      if (type === 'cup') {
+        validOptions = [
+          { key: 'easy', label: 'Map Dễ', price: Math.max(0, parseInt(adminCupPrices.easy, 10) || 2000) },
+          { key: 'normal', label: 'Map Thường', price: Math.max(0, parseInt(adminCupPrices.normal, 10) || 4000) },
+          { key: 'hard', label: 'Map Khó', price: Math.max(0, parseInt(adminCupPrices.hard, 10) || 6000) }
+        ];
+      } else if (adminConfigType === 'points_cumulative') {
         validOptions = crossfireText.split('\n').filter(line => line.trim() !== '').map((line, idx) => {
           const parts = line.split('|').map(s => s.trim());
           let name = parts[0];
@@ -522,7 +531,7 @@ const AdminScreen = ({
       } else {
         validOptions = adminRankOptions.filter(opt => opt.rank.trim() !== '' && opt.price !== '').map(opt => ({ rank: opt.rank, price: parseInt(opt.price), comboPrice: parseInt(opt.comboPrice) || 0, inputType: opt.inputType || 'bac', maxPoints: parseInt(opt.maxPoints) || 0, basePoints: parseInt(opt.basePoints) || 0, tierCount: parseInt(opt.tierCount) || 1 }));
       }
-      const isMulti = type === 'rank' || (type === 'event' && isEventMultiPackage);
+      const isMulti = type === 'rank' || type === 'cup' || (type === 'event' && isEventMultiPackage);
 
       const boostData = {
         id: editingBoosting ? editingBoosting.id : Date.now(),
@@ -531,22 +540,31 @@ const AdminScreen = ({
         allow_quantity: type === 'event' && !isEventMultiPackage ? (e.target.allowQuantity?.checked || false) : false,
         price: isMulti && validOptions.length > 0 ? Math.min(...validOptions.map(o => o.price)) : (e.target.discountedPrice?.value ? parseInt(e.target.discountedPrice.value) : (parseInt(e.target.basePrice?.value) || 0)),
         oldPrice: isMulti && validOptions.length > 0 ? null : (e.target.discountedPrice?.value ? parseInt(e.target.basePrice.value) : null),
-        discountPercent: isMulti ? (parseInt(e.target.discountPercent?.value) || 0) : 0,
-        priceUnit: adminBoostingPriceUnit.trim() || '',
+        discountPercent: type === 'cup' ? 0 : (isMulti ? (parseInt(e.target.discountPercent?.value) || 0) : 0),
+        priceUnit: type === 'cup' ? (adminBoostingPriceUnit.trim() || 'map') : (adminBoostingPriceUnit.trim() || ''),
         rankOptions: isMulti ? validOptions : [],
         image: finalImage,
         game: JSON.stringify({ name: e.target.game?.value || '', avatar: finalGameAvatarUrl, isFeatured: e.target.isFeatured?.checked || false, maxQuantityPerOrder: parseInt(e.target.maxQuantityPerOrder?.value) || 0 }),
-        title: type === 'rank' ? (e.target.title?.value || '') : (e.target.eventName?.value || ''),
-        desc: type === 'rank' ? (e.target.desc?.value || '') : (e.target.amount?.value || '')
+        title: (type === 'rank' || type === 'cup') ? (e.target.title?.value || '') : (e.target.eventName?.value || ''),
+        desc: (type === 'rank' || type === 'cup') ? (e.target.desc?.value || '') : (e.target.amount?.value || '')
       };
       if (editingBoosting) {
-        const { data, error } = await supabase.from('boosting').update(boostData).eq('id', editingBoosting.id).select();
+        const isDefaultFallback = Boolean(editingBoosting.__isDefaultCupFallback);
+        const { data, error } = isDefaultFallback
+          ? await supabase.from('boosting').upsert([boostData], { onConflict: 'id' }).select()
+          : await supabase.from('boosting').update(boostData).eq('id', editingBoosting.id).select();
         if (error) {
           showToast("Lỗi cập nhật: " + error.message, 'error');
           setShowBoostingModal(true);
           return;
         }
-        if (data && data.length > 0) setBoostingDb(boostingDb.map(b => b.id === editingBoosting.id ? data[0] : b));
+        const savedRow = (data && data.length > 0) ? data[0] : boostData;
+        setBoostingDb(prev => {
+          const exists = prev.some(b => b.id === savedRow.id);
+          const next = exists ? prev.map(b => b.id === savedRow.id ? savedRow : b) : [savedRow, ...prev];
+          try { localStorage.setItem('shop_boosting_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
         showToast("Sửa dịch vụ thành công!");
       } else {
         const { data, error } = await supabase.from('boosting').insert([boostData]).select();
@@ -2528,7 +2546,7 @@ const AdminScreen = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => { setEditingBoosting(null); setAdminBoostingImage([]); setAdminBoostType('rank'); setAdminRankOptions([{ rank: '', price: '', comboPrice: '', inputType: 'diem', maxPoints: '', basePoints: '', tierCount: 1 }]); setAdminGame(''); setAdminGameAvatar(null); setCrossfireText(''); setAdminConfigType('points_cumulative'); setIsEventMultiPackage(false); setAdminBoostingPriceUnit(''); setShowBoostingModal(true); }}
+                      onClick={() => { setEditingBoosting(null); setAdminBoostingImage([]); setAdminBoostType('rank'); setAdminRankOptions([{ rank: '', price: '', comboPrice: '', inputType: 'diem', maxPoints: '', basePoints: '', tierCount: 1 }]); setAdminGame(''); setAdminGameAvatar(null); setCrossfireText(''); setAdminConfigType('points_cumulative'); setIsEventMultiPackage(false); setAdminBoostingPriceUnit(''); setAdminCupPrices({ easy: '2000', normal: '4000', hard: '6000' }); setShowBoostingModal(true); }}
                       className="btn-royal-primary rounded-lg !min-h-[36px] text-xs sm:text-sm cursor-pointer"
                     >
                       <PlusCircle size={15} aria-hidden="true" /> Thêm dịch vụ Cày Thuê
@@ -2585,6 +2603,11 @@ const AdminScreen = ({
                                     <>Nền tảng: <span className="text-[#0D1117] font-semibold">{req.info.loginMethod}</span> | TK: <span className="text-[#0D1117] font-medium">{req.info.username}</span> | MK: <span className="text-[#0D1117] font-medium">{req.info.password}</span></>
                                   )}
                                 </p>
+                                {req.info.cupMaps && (
+                                  <p className="text-xs text-[#0A58CA] font-medium mt-1 tabular-nums">
+                                    Chi tiết map: {req.info.cupMaps.easy || 0} Dễ · {req.info.cupMaps.normal || 0} Thường · {req.info.cupMaps.hard || 0} Khó ({req.info.totalMaps || 0} map · {new Intl.NumberFormat('vi-VN').format(req.info.amount || 0)}đ)
+                                  </p>
+                                )}
                                 {req.info.note && <p className="text-xs text-[#8A4B00] font-medium mt-1">Ghi chú: {req.info.note}</p>}
                               </div>
                             </div>
@@ -2695,106 +2718,180 @@ const AdminScreen = ({
                     </div>
                   )}
 
-                  {/* ADMIN FILTER CHO DANH SÁCH CÀY THUÊ */}
-                  <div className="flex flex-col md:flex-row gap-3 justify-between items-start md:items-center border-b border-[#E2E6ED] pb-4">
-                    <div className="flex gap-2 w-full md:w-auto">
-                      <button
-                        type="button"
-                        onClick={() => { setAdminBoostingCategoryFilter('rank'); setAdminBoostingGameFilter('Tất cả'); }}
-                        className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
-                          adminBoostingCategoryFilter === 'rank'
-                            ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
-                            : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
-                        }`}
-                      >
-                        Cày Rank
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setAdminBoostingCategoryFilter('event'); setAdminBoostingGameFilter('Tất cả'); }}
-                        className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
-                          adminBoostingCategoryFilter === 'event'
-                            ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
-                            : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
-                        }`}
-                      >
-                        Cày Sự Kiện
-                      </button>
-                    </div>
-                    <div className="flex gap-1.5 overflow-x-auto max-w-full scrollbar-hide">
-                      {['Tất cả', ...new Set(boostingDb.filter(b => (b.type || 'rank') === adminBoostingCategoryFilter).map(b => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } }))].map(game => (
-                        <button
-                          type="button"
-                          key={game}
-                          onClick={() => setAdminBoostingGameFilter(game)}
-                          className={`h-8 px-3 whitespace-nowrap text-xs rounded-lg shrink-0 transition-colors duration-150 border cursor-pointer ${
-                            adminBoostingGameFilter === game
-                              ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
-                              : 'bg-white text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:bg-[#F6F7F9] font-medium'
-                          }`}
-                        >
-                          {game === 'Tất cả' ? 'Tất cả Game' : game}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {(() => {
+                    const hasCupInDb = boostingDb.some(b => (b.type || 'rank') === 'cup');
+                    const adminBoostingSource = hasCupInDb
+                      ? boostingDb
+                      : [...boostingDb, createDefaultCupService({ __isDefaultCupFallback: true })];
+                    const filteredAdminBoosting = adminBoostingSource.filter(b => {
+                      const gn = (() => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } })();
+                      return (b.type || 'rank') === adminBoostingCategoryFilter && (adminBoostingGameFilter === 'Tất cả' || gn === adminBoostingGameFilter);
+                    });
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {boostingDb.filter(b => { const gn = (() => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } })(); return (b.type || 'rank') === adminBoostingCategoryFilter && (adminBoostingGameFilter === 'Tất cả' || gn === adminBoostingGameFilter); }).map(b => {
-                      const adminGN = (() => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } })();
-                      let isFeatured = false;
-                      try { isFeatured = JSON.parse(b.game).isFeatured; } catch { /* ignore */ }
-                      return (
-                        <div key={b.id} className="bg-white border border-[#E2E6ED] hover:border-[#CBD5E1] shadow-sm p-4 rounded-xl flex flex-col transition-[border-color] duration-150">
-                          <div className="flex justify-between items-start gap-2 mb-2">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-semibold text-[#0A58CA] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded-md">
-                                {adminGN}
-                              </span>
-                              {isFeatured && (
-                                <span className="text-[11px] font-semibold text-[#8A4B00] bg-[#FEF6E6] border border-[#FDE68A] px-2 py-0.5 rounded-md">
-                                  Nổi bật
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[#0D1117] tabular-nums font-bold text-sm shrink-0">
-                              {new Intl.NumberFormat('vi-VN').format(b.price)}đ
-                              {b.priceUnit && <span className="text-[#6B7280] font-sans font-normal text-xs">/{b.priceUnit}</span>}
-                            </span>
+                    return (
+                      <>
+                        {/* ADMIN FILTER CHO DANH SÁCH CÀY THUÊ */}
+                        <div className="flex flex-col md:flex-row gap-3 justify-between items-start md:items-center border-b border-[#E2E6ED] pb-4">
+                          <div className="flex gap-2 w-full md:w-auto">
+                            <button
+                              type="button"
+                              onClick={() => { setAdminBoostingCategoryFilter('rank'); setAdminBoostingGameFilter('Tất cả'); }}
+                              className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
+                                adminBoostingCategoryFilter === 'rank'
+                                  ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
+                                  : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
+                              }`}
+                            >
+                              Cày Rank
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setAdminBoostingCategoryFilter('event'); setAdminBoostingGameFilter('Tất cả'); }}
+                              className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
+                                adminBoostingCategoryFilter === 'event'
+                                  ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
+                                  : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
+                              }`}
+                            >
+                              Cày Sự Kiện
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setAdminBoostingCategoryFilter('cup'); setAdminBoostingGameFilter('Tất cả'); }}
+                              className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
+                                adminBoostingCategoryFilter === 'cup'
+                                  ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
+                                  : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
+                              }`}
+                            >
+                              Cày Cup
+                            </button>
                           </div>
-                          <span className="text-[#0D1117] font-semibold text-sm mb-1.5 line-clamp-2">{b.title}</span>
-                          <p className="text-xs text-[#4B5563] mb-4 line-clamp-2">{b.desc}</p>
-                          <div className="flex gap-2 border-t border-[#EEF1F5] pt-3 mt-auto">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                let gName = b.game || '';
-                                let gAvatar = null;
-                                try { const p = JSON.parse(b.game); gName = p.name || ''; gAvatar = p.avatar || null; } catch { /* ignore */ }
-                                setEditingBoosting(b); setAdminBoostingImage(b.image ? b.image.split(',') : []); setAdminBoostType(b.type || 'rank'); setAdminRankOptions(b.rankOptions?.length > 0 ? b.rankOptions.map(o => ({ rank: o.rank || '', price: o.price || '', comboPrice: o.comboPrice || '', inputType: 'diem', maxPoints: o.maxPoints || '', basePoints: o.basePoints || '', tierCount: o.tierCount || 1 })) : [{ rank: '', price: '', comboPrice: '', inputType: 'diem', maxPoints: '', basePoints: '', tierCount: 1 }]); setAdminGame(gName); setAdminGameAvatar(gAvatar); setCrossfireText(b.rankOptions?.map(opt => `${opt.name || opt.rank} | ${opt.points || 0} | ${opt.price || 0}`).join('\n') || ''); setAdminConfigType('points_cumulative'); setIsEventMultiPackage(b.type === 'event' && b.rankOptions?.length > 0); setAdminBoostingPriceUnit(b.priceUnit || ''); setShowBoostingModal(true);
-                              }}
-                              className="flex-1 h-8 bg-white text-[#4B5563] hover:text-[#0D1117] border border-[#E2E6ED] rounded-lg hover:bg-[#F6F7F9] transition-colors duration-150 text-xs font-medium flex justify-center items-center gap-1 cursor-pointer"
-                            >
-                              <Edit size={13} aria-hidden="true" /> Sửa
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDialog({
-                                title: 'Xoá dịch vụ', message: 'Xoá dịch vụ cày thuê này?', onConfirm: async () => {
-                                  await supabase.from('boosting').delete().eq('id', b.id);
-                                  setBoostingDb(boostingDb.filter(x => x.id !== b.id));
-                                  showToast("Đã xóa dịch vụ vĩnh viễn!");
-                                }
-                              })}
-                              className="flex-1 h-8 bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 text-xs font-medium flex justify-center items-center gap-1 cursor-pointer"
-                            >
-                              <Trash2 size={13} aria-hidden="true" /> Xoá
-                            </button>
+                          <div className="flex gap-1.5 overflow-x-auto max-w-full scrollbar-hide">
+                            {['Tất cả', ...new Set(adminBoostingSource.filter(b => (b.type || 'rank') === adminBoostingCategoryFilter).map(b => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } }))].map(game => (
+                              <button
+                                type="button"
+                                key={game}
+                                onClick={() => setAdminBoostingGameFilter(game)}
+                                className={`h-8 px-3 whitespace-nowrap text-xs rounded-lg shrink-0 transition-colors duration-150 border cursor-pointer ${
+                                  adminBoostingGameFilter === game
+                                    ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
+                                    : 'bg-white text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:bg-[#F6F7F9] font-medium'
+                                }`}
+                              >
+                                {game === 'Tất cả' ? 'Tất cả Game' : game}
+                              </button>
+                            ))}
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                          {filteredAdminBoosting.map(b => {
+                            const adminGN = (() => { try { return JSON.parse(b.game).name || b.game; } catch { return b.game; } })();
+                            const adminGAvatar = (() => { try { return JSON.parse(b.game).avatar || findGamePreset(adminGN)?.avatar || null; } catch { return findGamePreset(adminGN)?.avatar || null; } })();
+                            let isFeatured = false;
+                            try { isFeatured = JSON.parse(b.game).isFeatured; } catch { /* ignore */ }
+                            const isCupItem = (b.type || 'rank') === 'cup';
+                            const parsedImages = typeof b.image === 'string'
+                              ? b.image.split(',').map(s => s.trim()).filter(Boolean)
+                              : [];
+                            const thumbSrc = parsedImages[0] || (isCupItem ? cayCupPromoImg : '');
+                            const cupTiers = isCupItem ? resolveCupTiers(b) : [];
+
+                            return (
+                              <div key={b.id} className="bg-white border border-[#E2E6ED] hover:border-[#CBD5E1] shadow-sm p-4 rounded-xl flex flex-col transition-[border-color] duration-150">
+                                {isCupItem && thumbSrc && (
+                                  <div className="mb-3 rounded-lg overflow-hidden border border-[#E2E6ED] bg-[#191532]">
+                                    <img src={thumbSrc} alt={b.title} className="aspect-[4/3] w-full object-cover" />
+                                  </div>
+                                )}
+                                <div className="flex justify-between items-start gap-2 mb-2">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A58CA] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded-md">
+                                      {adminGAvatar && <img src={adminGAvatar} alt="" className="w-3.5 h-3.5 rounded object-cover shrink-0" />}
+                                      <span>{adminGN}</span>
+                                    </span>
+                                    {b.__isDefaultCupFallback && (
+                                      <span className="text-[11px] font-medium text-[#4B5563] bg-[#F6F7F9] border border-[#E2E6ED] px-2 py-0.5 rounded-md">
+                                        Mặc định
+                                      </span>
+                                    )}
+                                    {isFeatured && (
+                                      <span className="text-[11px] font-semibold text-[#8A4B00] bg-[#FEF6E6] border border-[#FDE68A] px-2 py-0.5 rounded-md">
+                                        Nổi bật
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[#0D1117] tabular-nums font-bold text-sm shrink-0">
+                                    {new Intl.NumberFormat('vi-VN').format(b.price)}đ
+                                    {b.priceUnit && <span className="text-[#6B7280] font-sans font-normal text-xs">/{b.priceUnit}</span>}
+                                  </span>
+                                </div>
+                                <span className="text-[#0D1117] font-semibold text-sm mb-1.5 line-clamp-2">{b.title}</span>
+                                <p className="text-xs text-[#4B5563] mb-3 line-clamp-2">{b.desc}</p>
+                                {isCupItem && (
+                                  <div className="mb-3 px-2.5 py-2 rounded-lg bg-[#F6F7F9] border border-[#E2E6ED] text-[11px] text-[#4B5563] tabular-nums flex flex-wrap gap-x-2.5 gap-y-1">
+                                    {cupTiers.map(t => (
+                                      <span key={t.key}>
+                                        {t.shortLabel}: <strong className="text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(t.price)}đ</strong>
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                <div className="flex flex-wrap gap-2 border-t border-[#EEF1F5] pt-3 mt-auto">
+                                  {typeof handleToggleBoostingFeatured === 'function' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleBoostingFeatured(b)}
+                                      disabled={isGlobalProcessing}
+                                      className={`w-full h-8 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-50 ${
+                                        isFeatured
+                                          ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                                          : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:bg-[#EEF1F5]'
+                                      }`}
+                                    >
+                                      <Star size={12} className={isFeatured ? 'fill-current' : ''} aria-hidden="true" />
+                                      <span>{isFeatured ? 'Đang nổi bật trang chủ' : 'Nổi bật trang chủ'}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      let gName = b.game || '';
+                                      let gAvatar = null;
+                                      try { const p = JSON.parse(b.game); gName = p.name || ''; gAvatar = p.avatar || null; } catch { /* ignore */ }
+                                      setEditingBoosting(b); setAdminBoostingImage(b.image ? b.image.split(',').filter(Boolean) : []); setAdminBoostType(b.type || 'rank'); setAdminRankOptions(b.rankOptions?.length > 0 ? b.rankOptions.map(o => ({ rank: o.rank || '', price: o.price || '', comboPrice: o.comboPrice || '', inputType: 'diem', maxPoints: o.maxPoints || '', basePoints: o.basePoints || '', tierCount: o.tierCount || 1 })) : [{ rank: '', price: '', comboPrice: '', inputType: 'diem', maxPoints: '', basePoints: '', tierCount: 1 }]); setAdminGame(gName); setAdminGameAvatar(gAvatar); setCrossfireText(b.rankOptions?.map(opt => `${opt.name || opt.rank} | ${opt.points || 0} | ${opt.price || 0}`).join('\n') || ''); setAdminConfigType('points_cumulative'); setIsEventMultiPackage(b.type === 'event' && b.rankOptions?.length > 0); setAdminBoostingPriceUnit(b.priceUnit || '');
+                                      const findCupPrice = (k, fallback) => String(b.rankOptions?.find(o => o.key === k)?.price || fallback);
+                                      setAdminCupPrices({ easy: findCupPrice('easy', 2000), normal: findCupPrice('normal', 4000), hard: findCupPrice('hard', 6000) });
+                                      setShowBoostingModal(true);
+                                    }}
+                                    className="flex-1 h-8 bg-white text-[#4B5563] hover:text-[#0D1117] border border-[#E2E6ED] rounded-lg hover:bg-[#F6F7F9] transition-colors duration-150 text-xs font-medium flex justify-center items-center gap-1 cursor-pointer"
+                                  >
+                                    <Edit size={13} aria-hidden="true" /> Sửa
+                                  </button>
+                                  {!b.__isDefaultCupFallback && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDialog({
+                                        title: 'Xoá dịch vụ', message: 'Xoá dịch vụ cày thuê này?', onConfirm: async () => {
+                                          await supabase.from('boosting').delete().eq('id', b.id);
+                                          setBoostingDb(boostingDb.filter(x => x.id !== b.id));
+                                          showToast("Đã xóa dịch vụ vĩnh viễn!");
+                                        }
+                                      })}
+                                      className="flex-1 h-8 bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 text-xs font-medium flex justify-center items-center gap-1 cursor-pointer"
+                                    >
+                                      <Trash2 size={13} aria-hidden="true" /> Xoá
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -4647,6 +4744,11 @@ const AdminScreen = ({
                             </div>
                           ))}
                         </div>
+                      ) : adminBoostType === 'cup' ? (
+                        <div className="space-y-2">
+                          <img src={cayCupPromoImg} className="mx-auto h-32 aspect-[4/3] object-cover rounded-lg border border-[#E2E6ED]" alt="Ảnh mặc định Cày Cup" />
+                          <span className="text-[11px] text-[#6B7280] block">Ảnh mặc định Cày Cup (bấm để tải ảnh khác thay thế)</span>
+                        </div>
                       ) : (
                         <div className="text-[#6B7280] flex flex-col items-center">
                           <ImageIcon size={24} className="mb-1.5" aria-hidden="true" />
@@ -4662,6 +4764,7 @@ const AdminScreen = ({
                       <select id="boost-type" name="boostType" value={adminBoostType} onChange={(e) => setAdminBoostType(e.target.value)} className={inputCls}>
                         <option value="rank">Cày Rank</option>
                         <option value="event">Cày Sự Kiện</option>
+                        <option value="cup">Cày Cup (theo map)</option>
                       </select>
                     </div>
                     <div>
@@ -4726,19 +4829,19 @@ const AdminScreen = ({
                     </>
                   )}
 
-                  {adminBoostType === 'rank' ? (
+                  {(adminBoostType === 'rank' || adminBoostType === 'cup') ? (
                     <>
                       <div>
                         <label htmlFor="boost-title" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tiêu đề gói</label>
-                        <input id="boost-title" name="title" defaultValue={editingBoosting?.title} className={inputCls} required />
+                        <input id="boost-title" name="title" defaultValue={editingBoosting?.title || (adminBoostType === 'cup' ? 'Cày Cup theo map' : '')} className={inputCls} required />
                       </div>
                       <div>
                         <label htmlFor="boost-desc" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mô tả chi tiết</label>
-                        <textarea id="boost-desc" name="desc" defaultValue={editingBoosting?.desc} rows="3" className={textareaCls} required></textarea>
+                        <textarea id="boost-desc" name="desc" defaultValue={editingBoosting?.desc || (adminBoostType === 'cup' ? 'Tính tiền theo số lượng map đang thiếu cup trên nick, không tính theo số cup lẻ.' : '')} rows="3" className={textareaCls} required></textarea>
                       </div>
                       <div>
-                        <label htmlFor="boost-price-unit" className="text-xs text-[#4B5563] font-medium block mb-1.5">Đơn vị hiển thị sau giá <span className="text-[#6B7280]">(VD: điểm, bậc, gói…)</span></label>
-                        <input id="boost-price-unit" name="priceUnit" value={adminBoostingPriceUnit} onChange={e => setAdminBoostingPriceUnit(e.target.value)} placeholder="Để trống nếu không cần" className={inputCls} />
+                        <label htmlFor="boost-price-unit" className="text-xs text-[#4B5563] font-medium block mb-1.5">Đơn vị hiển thị sau giá <span className="text-[#6B7280]">(VD: điểm, bậc, map…)</span></label>
+                        <input id="boost-price-unit" name="priceUnit" value={adminBoostingPriceUnit} onChange={e => setAdminBoostingPriceUnit(e.target.value)} placeholder={adminBoostType === 'cup' ? 'map' : 'Để trống nếu không cần'} className={inputCls} />
                       </div>
                     </>
                   ) : (
@@ -4761,7 +4864,47 @@ const AdminScreen = ({
 
                 {/* === CỘT PHẢI: Chỉ chứa Bảng giá mốc === */}
                 <div className="space-y-4 mt-4 md:mt-0">
-                  {(adminBoostType === 'rank' || (adminBoostType === 'event' && isEventMultiPackage)) ? (
+                  {adminBoostType === 'cup' ? (
+                    <div className="bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED] space-y-3">
+                      <p className="text-xs text-[#0A58CA] font-semibold">Đơn giá mỗi map thiếu cup (VNĐ / map)</p>
+                      <div>
+                        <label htmlFor="boost-cup-easy" className="text-xs text-[#4B5563] font-medium block mb-1">Map Dễ (VNĐ)</label>
+                        <input
+                          id="boost-cup-easy"
+                          type="number"
+                          min="0"
+                          value={adminCupPrices.easy}
+                          onChange={(e) => setAdminCupPrices(prev => ({ ...prev, easy: e.target.value }))}
+                          className={`${inputCls} tabular-nums font-semibold`}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="boost-cup-normal" className="text-xs text-[#4B5563] font-medium block mb-1">Map Thường (VNĐ)</label>
+                        <input
+                          id="boost-cup-normal"
+                          type="number"
+                          min="0"
+                          value={adminCupPrices.normal}
+                          onChange={(e) => setAdminCupPrices(prev => ({ ...prev, normal: e.target.value }))}
+                          className={`${inputCls} tabular-nums font-semibold`}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="boost-cup-hard" className="text-xs text-[#4B5563] font-medium block mb-1">Map Khó (VNĐ)</label>
+                        <input
+                          id="boost-cup-hard"
+                          type="number"
+                          min="0"
+                          value={adminCupPrices.hard}
+                          onChange={(e) => setAdminCupPrices(prev => ({ ...prev, hard: e.target.value }))}
+                          className={`${inputCls} tabular-nums font-semibold`}
+                          required
+                        />
+                      </div>
+                    </div>
+                  ) : (adminBoostType === 'rank' || (adminBoostType === 'event' && isEventMultiPackage)) ? (
                     <div className="space-y-4">
                       <div className="bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED]">
                         <label htmlFor="boost-disc-pct" className="text-xs text-[#C81B3A] font-semibold block mb-1.5">Giảm giá chung (%) (Tùy chọn)</label>

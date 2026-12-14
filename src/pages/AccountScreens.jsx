@@ -16,6 +16,8 @@ import {
   uploadToImgBB
 } from '../utils/shopHelpers';
 import { formatVnd } from '../utils/installmentHelpers';
+import { findGamePreset } from '../utils/gamePresets';
+import CupBoostingSection from '../components/CupBoostingSection';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
 
@@ -2483,12 +2485,17 @@ export const LichsuScreen = ({
 export const CayThueScreen = ({
   renderNavbar, renderFooter, boostingDb, boostingRequests, currentUser,
   activeBoostingTab, setActiveBoostingTab, activeBoostingGameClient,
-  setActiveBoostingGameClient, renderBoostingCard
+  setActiveBoostingGameClient, renderBoostingCard,
+  onSubmitCupOrder, isGlobalProcessing, requireAuth, onGoDeposit
 }) => {
   const boostingTabs = [
     { id: 'rank', label: 'Cày Rank' },
-    { id: 'event', label: 'Cày Sự Kiện' }
+    { id: 'event', label: 'Cày Sự Kiện' },
+    { id: 'cup', label: 'Cày Cup' }
   ];
+
+  const isCupTab = activeBoostingTab === 'cup';
+  const cupService = boostingDb.find(b => (b.type || 'rank') === 'cup') || null;
 
   const getGameName = (gameStr) => {
     if (!gameStr) return '';
@@ -2523,11 +2530,15 @@ export const CayThueScreen = ({
               Dịch vụ cày thuê
             </h1>
             <p className="text-sm text-[#4B5563] mt-1">
-              Chọn gói cày rank hoặc sự kiện theo game và theo dõi tiến độ từng đơn.
+              Chọn gói cày rank, sự kiện hoặc cày cup theo map và theo dõi tiến độ từng đơn.
             </p>
           </div>
           <span className="px-3.5 py-1.5 rounded-full bg-[#FFFFFF] border border-[#E2E6ED] tabular-nums text-xs text-[#4B5563] shrink-0 shadow-[0_1px_2px_rgba(13,17,23,0.04)] self-start sm:self-auto">
-            <strong className="text-[#0A58CA] font-semibold">{filteredBoosting.length}</strong> gói dịch vụ
+            {isCupTab ? (
+              <><strong className="text-[#0A58CA] font-semibold">3</strong> mức map · 2k – 6k</>
+            ) : (
+              <><strong className="text-[#0A58CA] font-semibold">{filteredBoosting.length}</strong> gói dịch vụ</>
+            )}
           </span>
         </header>
 
@@ -2586,44 +2597,58 @@ export const CayThueScreen = ({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {currentTabGames.map(game => {
-              let gAvatar = null;
-              if (game !== 'Tất cả') {
-                const matchedItem = boostingDb.find(b => getGameName(b.game) === game);
-                if (matchedItem) {
-                  try { gAvatar = JSON.parse(matchedItem.game).avatar; } catch { /* ignore */ }
+          {!isCupTab && (
+            <div className="flex flex-wrap items-center gap-2">
+              {currentTabGames.map(game => {
+                let gAvatar = null;
+                if (game !== 'Tất cả') {
+                  const matchedItem = boostingDb.find(b => getGameName(b.game) === game);
+                  if (matchedItem) {
+                    try { gAvatar = JSON.parse(matchedItem.game).avatar || null; } catch { /* ignore */ }
+                  }
+                  if (!gAvatar) gAvatar = findGamePreset(game)?.avatar || null;
                 }
-              }
-              const isSelected = activeBoostingGameClient === game;
-              return (
-                <button
-                  key={game}
-                  type="button"
-                  onClick={() => setActiveBoostingGameClient(game)}
-                  className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border inline-flex items-center gap-2 active:scale-[0.96] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ${
-                    isSelected
-                      ? 'bg-[#0D1117] text-white border-[#0D1117] dark:bg-[#0A58CA] dark:border-[#0A58CA] shadow-sm font-semibold'
-                      : 'bg-[#FFFFFF] text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:border-[#CBD5E1] hover:bg-[#EEF1F5]'
-                  }`}
-                >
-                  {gAvatar && <img src={gAvatar} alt={game} width={16} height={16} className="w-4 h-4 rounded-full object-cover shrink-0 img-outline-light" />}
-                  <span>{game === 'Tất cả' ? 'Tất cả Game' : game}</span>
-                </button>
-              );
-            })}
-          </div>
+                const isSelected = activeBoostingGameClient === game;
+                return (
+                  <button
+                    key={game}
+                    type="button"
+                    onClick={() => setActiveBoostingGameClient(game)}
+                    className={`min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border inline-flex items-center gap-2 active:scale-[0.96] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ${
+                      isSelected
+                        ? 'bg-[#0D1117] text-white border-[#0D1117] dark:bg-[#0A58CA] dark:border-[#0A58CA] shadow-sm font-semibold'
+                        : 'bg-[#FFFFFF] text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:border-[#CBD5E1] hover:bg-[#EEF1F5]'
+                    }`}
+                  >
+                    {gAvatar && <img src={gAvatar} alt={game} width={16} height={16} className="w-4 h-4 rounded-full object-cover shrink-0 img-outline-light" />}
+                    <span>{game === 'Tất cả' ? 'Tất cả Game' : game}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* SERVICE GRID */}
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-          {filteredBoosting.length === 0 ? (
-            <div className="col-span-full py-12 px-4 text-center border border-dashed border-[#CBD5E1] rounded-2xl bg-[#FFFFFF]">
-              <p className="text-sm font-semibold text-[#0D1117]">Chưa có gói dịch vụ nào ở mục này.</p>
-              <p className="text-xs text-[#6B7280] mt-1">Vui lòng chọn danh mục hoặc game khác.</p>
-            </div>
-          ) : filteredBoosting.map((b, index) => renderBoostingCard(b, index))}
-        </div>
+        {/* SERVICE GRID OR CUP BOOSTING */}
+        {isCupTab ? (
+          <CupBoostingSection
+            cupService={cupService}
+            currentUser={currentUser}
+            isSubmitting={isGlobalProcessing}
+            onSubmitOrder={onSubmitCupOrder}
+            onRequireLogin={() => (typeof requireAuth === 'function' ? requireAuth('login') : null)}
+            onGoDeposit={onGoDeposit}
+          />
+        ) : (
+          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+            {filteredBoosting.length === 0 ? (
+              <div className="col-span-full py-12 px-4 text-center border border-dashed border-[#CBD5E1] rounded-2xl bg-[#FFFFFF]">
+                <p className="text-sm font-semibold text-[#0D1117]">Chưa có gói dịch vụ nào ở mục này.</p>
+                <p className="text-xs text-[#6B7280] mt-1">Vui lòng chọn danh mục hoặc game khác.</p>
+              </div>
+            ) : filteredBoosting.map((b, index) => renderBoostingCard(b, index))}
+          </div>
+        )}
 
         {/* ORDER TRACKER */}
         <section className="mt-12 pt-8 border-t border-[#E2E6ED]">
