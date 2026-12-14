@@ -117,6 +117,8 @@ const AdminScreen = ({
   const [adminBasePriceInput, setAdminBasePriceInput] = useState('');
   const [adminDiscountedPriceInput, setAdminDiscountedPriceInput] = useState('');
   const [adminCupPrices, setAdminCupPrices] = useState({ easy: '2000', normal: '4000', hard: '6000' });
+  const [rentModalAction, setRentModalAction] = useState('stop');
+  const [rentPenaltyInput, setRentPenaltyInput] = useState('0');
 
   const regularRentRequests = useMemo(
     () => (rentRequests || []).filter((r) => getOrderInfo(r.info)?.orderType !== 'installment'),
@@ -354,10 +356,13 @@ const AdminScreen = ({
           monthlyInterestRate: toFiniteNumber(adminInstallment.monthlyInterestRate),
         };
       }
-      const finalGameStr = JSON.stringify(gamePayload);
-
       const tagsString = e.target.tags.value;
       const validRentOptions = adminRentOptions.filter(opt => opt.time.trim() !== '' && opt.price !== '').map(opt => ({ time: opt.time, bonusTime: opt.bonusTime || '', price: parseInt(opt.price) }));
+      const rawRentDeposit = parseInt(e.target.rentDeposit?.value || '0', 10) || 0;
+      if (validRentOptions.length > 0) {
+        gamePayload.rentDeposit = Math.max(1000000, rawRentDeposit || 1000000);
+      }
+      const finalGameStr = JSON.stringify(gamePayload);
       const accData = {
         code: e.target.code.value,
         stock: e.target.stock?.value !== undefined ? parseInt(e.target.stock.value) : 1,
@@ -1964,7 +1969,7 @@ const AdminScreen = ({
                 <>
                   <div className="flex items-start sm:items-center gap-2.5 text-[#4B5563] bg-white border border-[#E2E6ED] shadow-sm px-4 py-3 rounded-xl text-xs sm:text-sm">
                     <AlertCircle size={16} className="shrink-0 text-[#D9820B] mt-0.5 sm:mt-0" aria-hidden="true" />
-                    <span>Hướng dẫn: Mở app điều khiển trên máy tính, nhập ID App &amp; Mật khẩu của khách để điều khiển máy khách và đăng nhập nick game.</span>
+                    <span>Hướng dẫn: Kiểm tra tiền cọc (tối thiểu 1.000.000đ) và đối chiếu CCCD + ảnh mặt người thuê qua Zalo/Facebook/Hộp thư trước khi giao tài khoản. Hết phiên kiểm tra tài nguyên acc nguyên vẹn rồi hoàn cọc.</span>
                   </div>
                   {regularRentRequests.length === 0 ? (
                     <div className={`${panelCls} text-center text-[#6B7280] p-10 text-sm`}>
@@ -1984,7 +1989,7 @@ const AdminScreen = ({
                             <th className="p-3.5 font-semibold">Trạng thái / Xác minh</th>
                             <th className="p-3.5 font-semibold">Khách hàng / Thời gian</th>
                             <th className="p-3.5 font-semibold">Nick &amp; Gói thuê</th>
-                            <th className="p-3.5 font-semibold">App điều khiển (ID / MK)</th>
+                            <th className="p-3.5 font-semibold">Liên hệ &amp; Xác minh</th>
                             <th className="p-3.5 font-semibold text-center">Hành động</th>
                           </tr>
                         </thead>
@@ -2008,9 +2013,19 @@ const AdminScreen = ({
                                       </span>
                                     )}
                                     {r.status === 'Đã trả acc' && (
-                                      <span className="inline-block bg-[#EEF1F5] border border-[#E2E6ED] text-[#4B5563] text-[11px] font-semibold px-2 py-0.5 rounded-md">
-                                        Đã trả acc
-                                      </span>
+                                      <div className="space-y-1">
+                                        <span className="inline-block bg-[#EEF1F5] border border-[#E2E6ED] text-[#4B5563] text-[11px] font-semibold px-2 py-0.5 rounded-md">
+                                          Đã trả acc
+                                        </span>
+                                        {Number(r.info?.penaltyAmount) > 0 && (
+                                          <span
+                                            title={r.info?.penaltyReason || ''}
+                                            className="inline-block bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] text-[11px] font-semibold px-2 py-0.5 rounded-md tabular-nums"
+                                          >
+                                            Phạt cọc {new Intl.NumberFormat('vi-VN').format(Number(r.info.penaltyAmount))}đ
+                                          </span>
+                                        )}
+                                      </div>
                                     )}
                                     {r.status === 'Từ chối' && (
                                       <span className="inline-block bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] text-[11px] font-semibold px-2 py-0.5 rounded-md">
@@ -2024,7 +2039,16 @@ const AdminScreen = ({
                                     )}
 
                                     <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-lg p-2">
-                                      {r.info?.kycMethod === 'vip' ? (
+                                      {(r.info?.kycMethod === 'deposit_cccd_face' || (r.info?.depositAmount > 0 && (r.info?.cccdNumber || r.info?.cccd_number))) ? (
+                                        <div className="space-y-0.5">
+                                          <p className="font-semibold text-[11px] text-[#8A4B00] flex items-center gap-1 tabular-nums">
+                                            <Wallet size={11} aria-hidden="true" /> Đã cọc {new Intl.NumberFormat('vi-VN').format(r.info?.depositAmount || 1000000)}đ
+                                          </p>
+                                          <span className="text-[10px] text-[#6B7280] block">Số CCCD:</span>
+                                          <span className="text-xs font-semibold text-[#0D1117] tabular-nums block">{r.info?.cccdNumber || r.info?.cccd_number || 'Đã xác minh'}</span>
+                                          <span className="text-[10px] text-[#0A58CA] font-medium block">Đối chiếu CCCD &amp; ảnh mặt</span>
+                                        </div>
+                                      ) : r.info?.kycMethod === 'vip' ? (
                                         <div className="text-[#8A4B00]">
                                           <p className="font-semibold text-[11px] flex items-center gap-1"><Sparkles size={11} aria-hidden="true" /> Khách VIP</p>
                                           <p className="text-[10px] text-[#6B7280] mt-0.5">Miễn CCCD &amp; Cọc</p>
@@ -2036,7 +2060,7 @@ const AdminScreen = ({
                                         </div>
                                       ) : (r.info?.kycMethod === 'deposit' || r.info?.kycMethod === 'coc') ? (
                                         <div className="text-[#C81B3A]">
-                                          <p className="font-semibold text-[11px] flex items-center gap-1"><Wallet size={11} aria-hidden="true" /> Đã cọc 500k</p>
+                                          <p className="font-semibold text-[11px] flex items-center gap-1 tabular-nums"><Wallet size={11} aria-hidden="true" /> Đã cọc {new Intl.NumberFormat('vi-VN').format(r.info?.depositAmount || 500000)}đ</p>
                                           <p className="text-[10px] text-[#6B7280] mt-0.5">Hoàn khi trả nick</p>
                                         </div>
                                       ) : (r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd' || r.info?.cccdNumber || r.info?.cccd_number) ? (
@@ -2098,28 +2122,53 @@ const AdminScreen = ({
                                 </td>
 
                                 <td className="p-3.5">
-                                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-lg flex items-center justify-between gap-2 max-w-[260px]">
-                                    <div className="min-w-0 flex-1 space-y-1">
-                                      <p className="text-[#0A58CA] font-semibold text-[11px] flex items-center gap-1">
-                                        <Gamepad2 size={12} aria-hidden="true" /> App khách
-                                      </p>
-                                      <p className="text-xs tabular-nums text-[#4B5563] break-all">
-                                        ID: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.awesunId}</span>
-                                      </p>
-                                      <p className="text-xs tabular-nums text-[#4B5563] break-all">
-                                        MK: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.awesunPass}</span>
-                                      </p>
+                                  {(r.info?.awesunId || r.info?.awesunPass) ? (
+                                    <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-lg flex items-center justify-between gap-2 max-w-[260px]">
+                                      <div className="min-w-0 flex-1 space-y-1">
+                                        <p className="text-[#6B7280] font-semibold text-[11px] flex items-center gap-1">
+                                          <Gamepad2 size={12} aria-hidden="true" /> Đơn cũ (App từ xa)
+                                        </p>
+                                        <p className="text-xs tabular-nums text-[#4B5563] break-all">
+                                          ID: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.awesunId}</span>
+                                        </p>
+                                        <p className="text-xs tabular-nums text-[#4B5563] break-all">
+                                          MK: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.awesunPass}</span>
+                                        </p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        aria-label="Copy ID và Mật khẩu"
+                                        onClick={() => copyToClipboard(`${r.info?.awesunId || ''} ${r.info?.awesunPass || ''}`.trim())}
+                                        className="p-2 bg-white border border-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 shrink-0 cursor-pointer"
+                                        title="Copy ID & Mật khẩu"
+                                      >
+                                        <Copy size={14} />
+                                      </button>
                                     </div>
-                                    <button
-                                      type="button"
-                                      aria-label="Copy ID App và Mật khẩu"
-                                      onClick={() => copyToClipboard(`${r.info?.awesunId} ${r.info?.awesunPass}`)}
-                                      className="p-2 bg-white border border-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 shrink-0 cursor-pointer"
-                                      title="Copy cả ID App & Mật khẩu"
-                                    >
-                                      <Copy size={14} />
-                                    </button>
-                                  </div>
+                                  ) : (
+                                    <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-lg flex items-center justify-between gap-2 max-w-[260px]">
+                                      <div className="min-w-0 flex-1 space-y-1">
+                                        <p className="text-[#0A58CA] font-semibold text-[11px] flex items-center gap-1">
+                                          <Phone size={12} aria-hidden="true" /> Liên hệ nhận acc
+                                        </p>
+                                        <p className="text-xs tabular-nums text-[#4B5563] break-all">
+                                          SĐT: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.phone || '—'}</span>
+                                        </p>
+                                        <p className="text-xs text-[#4B5563] break-all">
+                                          Zalo/FB: <span className="bg-white text-[#0D1117] font-semibold px-1.5 py-0.5 rounded border border-[#E2E6ED]">{r.info?.contactChannel || '—'}</span>
+                                        </p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        aria-label="Copy SĐT và Zalo/Facebook"
+                                        onClick={() => copyToClipboard(`${r.info?.phone || ''} ${r.info?.contactChannel || ''}`.trim())}
+                                        className="p-2 bg-white border border-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 shrink-0 cursor-pointer"
+                                        title="Copy SĐT & Zalo/Facebook"
+                                      >
+                                        <Copy size={14} />
+                                      </button>
+                                    </div>
+                                  )}
                                 </td>
 
                                 <td className="p-3.5">
@@ -2129,7 +2178,7 @@ const AdminScreen = ({
                                         type="button"
                                         onClick={() => {
                                           setConfirmDialog({
-                                            title: 'Xác nhận giao', message: 'Bạn đã đăng nhập thành công vào máy khách?', onConfirm: async () => {
+                                            title: 'Xác nhận giao tài khoản', message: 'Bạn đã xác minh CCCD + ảnh mặt và giao tài khoản cho khách?', onConfirm: async () => {
                                               const parseTimeStr = (str) => {
                                                 if (!str) return 0;
                                                 const s = str.toLowerCase();
@@ -2203,7 +2252,7 @@ const AdminScreen = ({
                                         }}
                                         className="btn-royal-primary rounded-lg w-full !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer"
                                       >
-                                        Đã đăng nhập xong
+                                        Đã giao tài khoản
                                       </button>
                                     )}
                                     {r.status === 'Chờ xử lý' && (
@@ -2278,7 +2327,7 @@ const AdminScreen = ({
                                               if (currentUser && r.userId) {
                                                 const msg = {
                                                   id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: r.userId,
-                                                  content: `Đơn thuê ${r.accCode} bị từ chối. Đã hoàn ${new Intl.NumberFormat('vi-VN').format(refundFromMain)}đ vào Ví và ${new Intl.NumberFormat('vi-VN').format(refundFromFund)}đ vào Quỹ thuê.`,
+                                                  content: `Đơn thuê ${r.accCode} bị từ chối. Đã hoàn ${new Intl.NumberFormat('vi-VN').format(refundFromMain)}đ vào Ví${refundFromFund > 0 ? ` và ${new Intl.NumberFormat('vi-VN').format(refundFromFund)}đ vào Quỹ cũ` : ''}.`,
                                                   timestamp: Date.now(), isRead: false
                                                 };
                                                 await supabase.from('messages').insert([msg]);
@@ -2293,7 +2342,7 @@ const AdminScreen = ({
                                         Từ chối đơn
                                       </button>
                                     )}
-                                    {(r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd') && (() => {
+                                    {(r.info?.kycMethod === 'deposit_cccd_face' || r.info?.kycMethod === 'cccd' || r.info?.kycMethod === 'verified_cccd') && (() => {
                                       const targetUser = usersDb.find(u => u.id === r.userId);
                                       return !targetUser?.is_cccd_verified ? (
                                         <button
@@ -2315,19 +2364,36 @@ const AdminScreen = ({
                                       );
                                     })()}
                                     <div className="flex gap-1.5">
-                                      {r.status === 'Đã giao acc' && isStillRented && (
+                                      {r.status === 'Đã giao acc' && (
                                         <button
                                           type="button"
-                                          onClick={() => setEditRentModal({ req: r, acc: accObj })}
-                                          className="flex-1 btn-surface-secondary rounded-lg !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer"
+                                          onClick={() => {
+                                            setRentModalAction(isStillRented && accObj?.id ? 'add' : 'stop');
+                                            setRentPenaltyInput('0');
+                                            setEditRentModal({ req: r, acc: accObj, isStillRented });
+                                          }}
+                                          className={`flex-1 rounded-lg !min-h-[32px] !px-2.5 !py-1 text-xs cursor-pointer ${isStillRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
                                         >
-                                          <Edit size={12} aria-hidden="true" /> Sửa giờ
+                                          <Edit size={12} aria-hidden="true" /> {isStillRented ? 'Sửa giờ / Chốt cọc' : 'Chốt & Hoàn/Phạt cọc'}
                                         </button>
                                       )}
                                       <button
                                         type="button"
                                         aria-label={`Xóa yêu cầu thuê ${r.accCode}`}
-                                        onClick={() => setConfirmDialog({ title: 'Xoá yêu cầu', message: 'Xoá yêu cầu thuê này?', onConfirm: () => setRentRequests(rentRequests.filter(x => x.id !== r.id)) })}
+                                        onClick={() => setConfirmDialog({
+                                          title: 'Xoá yêu cầu',
+                                          message: 'Xoá yêu cầu thuê này khỏi hệ thống?',
+                                          onConfirm: async () => {
+                                            const { error } = await supabase.from('rent_requests').delete().eq('id', r.id);
+                                            if (error) return showToast('Lỗi xóa yêu cầu: ' + error.message, 'error');
+                                            setRentRequests(prev => {
+                                              const next = prev.filter(x => x.id !== r.id);
+                                              try { localStorage.setItem('shop_rent_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                              return next;
+                                            });
+                                            showToast('Đã xóa yêu cầu thuê nick!');
+                                          }
+                                        })}
                                         className="px-2.5 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white transition-colors duration-150 flex items-center justify-center cursor-pointer"
                                         title="Xóa yêu cầu"
                                       >
@@ -3819,13 +3885,19 @@ const AdminScreen = ({
         </div>
       )}
 
-      {/* 2. MODAL SỬA THỜI GIAN THUÊ */}
-      {editRentModal && (
+      {/* 2. MODAL SỬA THỜI GIAN & CHỐT CỌC THUÊ */}
+      {editRentModal && (() => {
+        const depositHeld = Number(editRentModal.req?.info?.depositAmount) || 0;
+        const parsedPenaltyInput = parseInt(rentPenaltyInput || '0', 10) || 0;
+        const previewPenalty = Math.min(depositHeld, Math.max(0, parsedPenaltyInput));
+        const previewRefund = Math.max(0, depositHeld - previewPenalty);
+
+        return (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-[#0D1117]/60">
-          <div className={`${modalShellCls} w-full max-w-sm`}>
+          <div className={`${modalShellCls} w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar`}>
             <div className={modalHeaderCls}>
               <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
-                <Clock size={16} className="text-[#0A58CA]" aria-hidden="true" /> Sửa thời gian thuê
+                <Clock size={16} className="text-[#0A58CA]" aria-hidden="true" /> Quản lý phiên thuê &amp; Tiền cọc
               </h3>
               <button type="button" aria-label="Đóng" onClick={() => setEditRentModal(null)} className={modalCloseBtnCls}>
                 <X size={18} />
@@ -3834,61 +3906,72 @@ const AdminScreen = ({
             <div className="p-5 space-y-4">
               <div className="text-xs sm:text-sm bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl space-y-1">
                 <p className="text-[#4B5563]">Khách thuê: <strong className="text-[#0D1117]">{editRentModal.req.user}</strong></p>
-                <p className="text-[#4B5563]">Nick mã: <strong className="text-[#0D1117] tabular-nums">{editRentModal.req.accCode}</strong></p>
+                <p className="text-[#4B5563]">Nick mã: <strong className="text-[#0D1117] tabular-nums">#{editRentModal.req.accCode}</strong></p>
+                <p className="text-[#4B5563]">Tiền cọc đang giữ: <strong className="text-[#8A4B00] tabular-nums">{new Intl.NumberFormat('vi-VN').format(depositHeld)}đ</strong></p>
               </div>
               <form onSubmit={async (e) => {
                 e.preventDefault();
                 if (isProcessingActionRef.current) return;
                 isProcessingActionRef.current = true;
                 try {
-                  const action = e.target.actionType.value;
+                  const action = rentModalAction;
                   const targetModal = editRentModal;
+                  const rawPenalty = parseInt(e.target.penaltyAmount?.value || rentPenaltyInput || '0', 10) || 0;
+                  const penaltyReason = (e.target.penaltyReason?.value || '').trim();
+                  const addHours = parseInt(e.target.addHours?.value || '0', 10) || 0;
+                  const addMins = parseInt(e.target.addMins?.value || '0', 10) || 0;
                   setEditRentModal(null);
+
                   if (action === 'stop') {
                     const acc = targetModal.acc;
                     const currentReq = targetModal.req;
 
                     const { data: targetUser } = await supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').eq('id', currentReq.userId).single();
-                    if (!targetUser) return showToast("Lỗi: Không tìm thấy data khách hàng để hoàn tiền!", "error");
+                    if (!targetUser) return showToast("Lỗi: Không tìm thấy data khách hàng để hoàn/trừ cọc!", "error");
 
-                    const nowTime = Date.now();
-                    const startTime = acc.rentStartedAt || nowTime;
-                    const endTime = acc.rentedUntil;
+                    const rawInfo = typeof currentReq.info === 'string'
+                      ? (() => { try { return JSON.parse(currentReq.info); } catch { return {}; } })()
+                      : (currentReq.info || {});
+                    const reqDeposit = Number(rawInfo.depositAmount) || 0;
+                    const penaltyAmount = Math.min(reqDeposit, Math.max(0, rawPenalty));
+                    const refundAmount = Math.max(0, reqDeposit - penaltyAmount);
+                    const updatedInfo = {
+                      ...rawInfo,
+                      penaltyAmount,
+                      penaltyReason,
+                      refundedDeposit: refundAmount,
+                      settledAt: Date.now()
+                    };
 
-                    const totalHours = (endTime - startTime) / 3600000;
-                    const usedHours = (nowTime - startTime) / 3600000;
-                    const deducted = Math.max(2, usedHours);
-                    let savedHours = totalHours - deducted;
-                    if (savedHours < 0) savedHours = 0;
+                    if (acc?.id) {
+                      await supabase.from('accounts').update({ rentedUntil: null, rentStartedAt: null, currentRenterId: null }).eq('id', acc.id);
+                    }
+                    await supabase.from('rent_requests').update({ status: 'Đã trả acc', info: updatedInfo }).eq('id', currentReq.id);
 
-                    const refundAmount = currentReq.info?.depositAmount || 0;
-                    const selectedOption = acc.rentOptions?.find(opt => opt.time === currentReq.time);
-                    const paidPrice = selectedOption ? selectedOption.price : (acc.rentPricePerHour * totalHours);
-                    const effectiveHourlyRate = totalHours > 0 ? (paidPrice / totalHours) : 0;
-                    const savedMoney = Math.floor(savedHours * effectiveHourlyRate);
-
-                    await supabase.from('accounts').update({ rentedUntil: null, rentStartedAt: null, currentRenterId: null }).eq('id', acc.id);
-                    await supabase.from('rent_requests').update({ status: 'Đã trả acc' }).eq('id', currentReq.id);
-                    const newFund = (targetUser.rentFund || 0) + savedMoney;
                     const newBalance = targetUser.balance + refundAmount;
-                    await supabase.from('users').update({ rentFund: newFund, balance: newBalance }).eq('id', targetUser.id);
+                    if (refundAmount > 0) {
+                      await supabase.from('users').update({ balance: newBalance }).eq('id', targetUser.id);
+                    }
 
                     const newTxs = [];
                     if (refundAmount > 0) {
                       newTxs.push({
                         id: `TX${Date.now()}1`, user: targetUser.name,
-                        action: `Admin thu hồi & Hoàn cọc nick ${acc.code}`, amount: -refundAmount,
+                        action: `Hoàn cọc thuê nick #${currentReq.accCode}${penaltyAmount > 0 ? ' (sau trừ phạt)' : ''}`,
+                        amount: -refundAmount,
                         date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                        status: 'Thành công', type: 'deposit_refund'
+                        status: 'Thành công', type: 'deposit_refund',
+                        accDetails: { balanceAfter: newBalance, fundAfter: targetUser.rentFund || 0, penaltyAmount, penaltyReason }
                       });
                     }
-                    if (savedMoney > 0) {
+                    if (penaltyAmount > 0) {
                       newTxs.push({
                         id: `TX${Date.now()}2`, user: targetUser.name,
-                        action: `Admin quy đổi ${savedHours.toFixed(1)}h dư (Nick ${acc.code}) vào Quỹ Thuê`, amount: -savedMoney,
+                        action: `Phạt cọc thuê nick #${currentReq.accCode}${penaltyReason ? ` (${penaltyReason})` : ''}`,
+                        amount: penaltyAmount,
                         date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                        status: 'Thành công', type: 'fund_add',
-                        accDetails: { balanceAfter: newBalance, fundAfter: newFund }
+                        status: 'Đã trừ cọc', type: 'deposit_penalty',
+                        accDetails: { balanceAfter: newBalance, fundAfter: targetUser.rentFund || 0, depositHeld: reqDeposit, penaltyReason }
                       });
                     }
                     if (newTxs.length > 0) {
@@ -3896,18 +3979,36 @@ const AdminScreen = ({
                       setTransactionsDb(prev => [...newTxs, ...prev]);
                     }
 
-                    setAccountsDb(accountsDb.map(a => a.id === acc.id ? { ...a, rentedUntil: null, currentRenterId: null, rentStartedAt: null } : a));
-                    setRentRequests(rentRequests.map(r => r.id === currentReq.id ? { ...r, status: 'Đã trả acc' } : r));
-                    setUsersDb(usersDb.map(u => u.id === targetUser.id ? { ...u, rentFund: newFund, balance: newBalance } : u));
-
-                    if (currentUser.id === targetUser.id) {
-                      setCurrentUser({ ...currentUser, rentFund: newFund, balance: newBalance });
+                    if (currentUser?.id && targetUser.id) {
+                      const summaryMsg = penaltyAmount > 0
+                        ? `Phiên thuê nick #${currentReq.accCode} đã kết thúc. Phạt cọc ${new Intl.NumberFormat('vi-VN').format(penaltyAmount)}đ${penaltyReason ? ` (Lý do: ${penaltyReason})` : ''}, hoàn lại ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ vào ví.`
+                        : `Phiên thuê nick #${currentReq.accCode} đã kết thúc. Tài khoản nguyên vẹn, đã hoàn đủ ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ tiền cọc vào ví của bạn.`;
+                      await supabase.from('messages').insert([{
+                        id: `MSG${Date.now()}`,
+                        senderId: currentUser.id,
+                        receiverId: targetUser.id,
+                        content: summaryMsg,
+                        timestamp: Date.now(),
+                        isRead: false
+                      }]);
                     }
 
-                    showToast(`Đã thu hồi & Hoàn ${new Intl.NumberFormat('vi-VN').format(savedMoney)}đ vào quỹ cho khách!`);
-                  } else {
-                    const addHours = parseInt(e.target.addHours.value) || 0;
-                    const addMins = parseInt(e.target.addMins.value) || 0;
+                    if (acc?.id) {
+                      setAccountsDb(accountsDb.map(a => a.id === acc.id ? { ...a, rentedUntil: null, currentRenterId: null, rentStartedAt: null } : a));
+                    }
+                    setRentRequests(rentRequests.map(r => r.id === currentReq.id ? { ...r, status: 'Đã trả acc', info: updatedInfo } : r));
+                    setUsersDb(usersDb.map(u => u.id === targetUser.id ? { ...u, balance: newBalance } : u));
+
+                    if (currentUser.id === targetUser.id) {
+                      setCurrentUser({ ...currentUser, balance: newBalance });
+                    }
+
+                    showToast(
+                      penaltyAmount > 0
+                        ? `Đã chốt phiên! Phạt cọc ${new Intl.NumberFormat('vi-VN').format(penaltyAmount)}đ, hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ.`
+                        : `Đã kết thúc phiên thuê${refundAmount > 0 ? ` & hoàn đủ ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ tiền cọc` : ''}!`
+                    );
+                  } else if (targetModal.acc?.id) {
                     const extraMs = (addHours * 3600000) + (addMins * 60000);
                     const newRentedUntil = (targetModal.acc.rentedUntil || Date.now()) + extraMs;
 
@@ -3923,32 +4024,80 @@ const AdminScreen = ({
                   <select
                     id="rent-action-type"
                     name="actionType"
+                    value={rentModalAction}
+                    onChange={(e) => setRentModalAction(e.target.value)}
                     className={`${inputCls} font-medium`}
-                    onChange={(e) => { document.getElementById('timeInputGroup').style.display = e.target.value === 'add' ? 'flex' : 'none'; }}
                   >
-                    <option value="add">Thuê tiếp (Cộng thêm thời gian)</option>
-                    <option value="stop">Ngừng thuê (Kết thúc ngay lập tức)</option>
+                    {editRentModal.acc?.id && (
+                      <option value="add">Thuê tiếp (Cộng thêm thời gian)</option>
+                    )}
+                    <option value="stop">Kết thúc phiên thuê &amp; Hoàn/Phạt cọc</option>
                   </select>
                 </div>
-                <div id="timeInputGroup" className="flex gap-3">
-                  <div className="flex-1">
-                    <label htmlFor="rent-add-hours" className="text-xs text-[#4B5563] font-medium block mb-1.5">Cộng thêm giờ</label>
-                    <input id="rent-add-hours" name="addHours" type="number" defaultValue="0" min="-24" max="24" className={`${inputCls} tabular-nums`} />
+
+                {rentModalAction === 'add' && editRentModal.acc?.id && (
+                  <div id="timeInputGroup" className="flex gap-3">
+                    <div className="flex-1">
+                      <label htmlFor="rent-add-hours" className="text-xs text-[#4B5563] font-medium block mb-1.5">Cộng thêm giờ</label>
+                      <input id="rent-add-hours" name="addHours" type="number" defaultValue="0" min="-24" max="24" className={`${inputCls} tabular-nums`} />
+                    </div>
+                    <div className="flex-1">
+                      <label htmlFor="rent-add-mins" className="text-xs text-[#4B5563] font-medium block mb-1.5">Cộng thêm phút</label>
+                      <input id="rent-add-mins" name="addMins" type="number" defaultValue="0" min="-60" max="60" className={`${inputCls} tabular-nums`} />
+                    </div>
                   </div>
-                  <div className="flex-1">
-                    <label htmlFor="rent-add-mins" className="text-xs text-[#4B5563] font-medium block mb-1.5">Cộng thêm phút</label>
-                    <input id="rent-add-mins" name="addMins" type="number" defaultValue="0" min="-60" max="60" className={`${inputCls} tabular-nums`} />
+                )}
+
+                {rentModalAction === 'stop' && depositHeld > 0 && (
+                  <div className="bg-[#FEF2F2] border border-[#FECACA] p-3.5 rounded-xl space-y-3">
+                    <div>
+                      <label htmlFor="rent-penalty-amount" className="text-xs text-[#C81B3A] font-semibold block mb-1.5">
+                        Phạt cọc theo giá thị trường (VNĐ, tối đa {new Intl.NumberFormat('vi-VN').format(depositHeld)}đ)
+                      </label>
+                      <input
+                        id="rent-penalty-amount"
+                        name="penaltyAmount"
+                        type="number"
+                        min="0"
+                        max={depositHeld}
+                        step="10000"
+                        value={rentPenaltyInput}
+                        onChange={(e) => setRentPenaltyInput(e.target.value)}
+                        className={`${inputCls} text-[#C81B3A] tabular-nums font-semibold`}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="rent-penalty-reason" className="text-xs text-[#4B5563] font-medium block mb-1.5">
+                        Lý do phạt cọc (bỏ trống nếu hoàn đủ)
+                      </label>
+                      <input
+                        id="rent-penalty-reason"
+                        name="penaltyReason"
+                        placeholder="VD: Dùng hack PMT3 hoặc làm mất tài nguyên acc…"
+                        className={inputCls}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#FECACA] text-xs tabular-nums">
+                      <span className="text-[#C81B3A] font-semibold">
+                        Phạt giữ lại: {new Intl.NumberFormat('vi-VN').format(previewPenalty)}đ
+                      </span>
+                      <span className="text-[#065F46] font-semibold">
+                        Hoàn ví khách: {new Intl.NumberFormat('vi-VN').format(previewRefund)}đ
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )}
+
                 <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
                   <button type="button" onClick={() => setEditRentModal(null)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-sm cursor-pointer">Hủy</button>
-                  <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-sm cursor-pointer">Lưu thay đổi</button>
+                  <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-sm cursor-pointer">Xác nhận lưu</button>
                 </div>
               </form>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* 3. MODAL SỬA KHÁCH HÀNG */}
       {showUserModal && (
@@ -4022,7 +4171,7 @@ const AdminScreen = ({
                           />
                           <div className="flex flex-col">
                             <span className="text-xs text-[#0D1117] font-medium">Đánh dấu đã xác minh CCCD hợp lệ</span>
-                            <span className="text-[11px] text-[#6B7280]">Khách không phải tải ảnh ở các lần thuê sau.</span>
+                            <span className="text-[11px] text-[#6B7280]">Đã lưu &amp; xác minh số CCCD (vẫn cần đối chiếu ảnh mặt &amp; cọc tối thiểu 1.000.000đ khi thuê).</span>
                           </div>
                         </label>
                       </div>
@@ -4056,7 +4205,7 @@ const AdminScreen = ({
                   <div className="col-span-2 sm:col-span-4 mt-1 border-t border-[#E2E6ED] pt-2.5">
                     <label className="flex items-center gap-2.5 p-2.5 bg-[#EAF8F2] border border-[#A7F3D0] rounded-lg cursor-pointer hover:bg-[#D1FAE5]/60 transition-colors duration-150">
                       <input type="checkbox" name="is_trusted" defaultChecked={editingUser?.is_trusted} className="w-4 h-4 accent-[#0D8A5E] cursor-pointer" />
-                      <span className="text-xs font-semibold text-[#0D8A5E]">Đánh dấu là Khách Quen (Miễn nạp cọc &amp; CCCD)</span>
+                      <span className="text-xs font-semibold text-[#0D8A5E]">Đánh dấu là Khách Quen (Ưu tiên hỗ trợ)</span>
                     </label>
                   </div>
                 </div>
@@ -4283,6 +4432,22 @@ const AdminScreen = ({
                           }
                         }
                       }} />
+                    </div>
+                    <div className="col-span-2 border-t border-[#E2E6ED] my-0.5" />
+                    <div className="col-span-2">
+                      <label htmlFor="rentDepositInput" className="text-[11px] text-[#8A4B00] font-semibold mb-1.5 flex items-center gap-1">
+                        <ShieldCheck size={12} aria-hidden="true" /> Tiền cọc thuê bắt buộc (VNĐ, tối thiểu 1.000.000đ)
+                      </label>
+                      <input
+                        id="rentDepositInput"
+                        name="rentDeposit"
+                        type="number"
+                        min="1000000"
+                        step="100000"
+                        defaultValue={editingAccount ? (getGameInfo(editingAccount.game).rentDeposit || 1000000) : 1000000}
+                        placeholder="1000000"
+                        className={`${inputCls} text-[#8A4B00] tabular-nums font-semibold`}
+                      />
                     </div>
                   </div>
                   <div className="bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED]">

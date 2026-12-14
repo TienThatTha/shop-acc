@@ -396,7 +396,7 @@ export const SecurityScreen = ({
           <div className="mt-4 pt-3.5 border-t border-[#EEF1F5]">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
               <span className="text-[#4B5563]">
-                Tiến trình lên VIP (miễn CCCD, miễn cọc, miễn phí chuyển tiền)
+                Tiến trình lên VIP (miễn phí chuyển tiền nội bộ &amp; ưu tiên hỗ trợ)
               </span>
               <span className="tabular-nums text-[#0D1117] font-semibold">
                 {formatCurrency(totalRecharged)} / 3.000.000đ
@@ -885,7 +885,7 @@ export const SecurityScreen = ({
                 <div>
                   <h2 className="text-base font-semibold text-[#0D1117]">Hạng thành viên VIP</h2>
                   <p className="text-xs text-[#4B5563] mt-0.5">
-                    Miễn CCCD, miễn cọc thuê nick và miễn phí chuyển tiền nội bộ.
+                    Miễn phí chuyển tiền nội bộ và ưu tiên hỗ trợ từ Admin.
                   </p>
                 </div>
                 <span
@@ -945,15 +945,15 @@ export const SecurityScreen = ({
                 <ul className="space-y-2.5 text-xs text-[#4B5563] leading-relaxed">
                   <li className="flex items-start gap-2">
                     <ShieldCheck size={14} className="text-[#0D8A5E] mt-0.5 shrink-0" aria-hidden="true" />
-                    <span><strong className="text-[#0D1117]">Miễn CCCD:</strong> Thuê nick không cần chụp giấy tờ.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <Wallet size={14} className="text-[#0A58CA] mt-0.5 shrink-0" aria-hidden="true" />
-                    <span><strong className="text-[#0D1117]">Miễn cọc:</strong> Không giữ <span className="tabular-nums">500.000đ</span> tiền cọc an toàn.</span>
+                    <span><strong className="text-[#0D1117]">Ưu tiên hỗ trợ:</strong> Xử lý giao dịch và hỗ trợ nhanh qua kênh Admin.</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <ArrowLeftRight size={14} className="text-[#D9820B] mt-0.5 shrink-0" aria-hidden="true" />
-                    <span><strong className="text-[#0D1117]">Miễn phí chuyển tiền:</strong> Không mất phí <span className="tabular-nums">2.5%</span>.</span>
+                    <span><strong className="text-[#0D1117]">Miễn phí chuyển tiền:</strong> Không mất phí <span className="tabular-nums">2.5%</span> khi chuyển tiền nội bộ.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <Wallet size={14} className="text-[#0A58CA] mt-0.5 shrink-0" aria-hidden="true" />
+                    <span><strong className="text-[#0D1117]">Lưu ý thuê nick:</strong> Vẫn áp dụng cọc tối thiểu <span className="tabular-nums">1.000.000đ</span> + CCCD &amp; ảnh mặt theo quy định chung.</span>
                   </li>
                 </ul>
               </section>
@@ -1906,7 +1906,7 @@ export const NaptienScreen = ({
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Crown size={14} className="text-[#D9820B] mt-0.5 shrink-0" aria-hidden="true" />
-                  <span>Tích lũy đủ <strong className="text-[#0D1117] tabular-nums">3.000.000đ</strong> tự động lên VIP (miễn CCCD, miễn cọc, miễn phí chuyển tiền).</span>
+                  <span>Tích lũy đủ <strong className="text-[#0D1117] tabular-nums">3.000.000đ</strong> tự động lên VIP (miễn phí chuyển tiền nội bộ &amp; ưu tiên hỗ trợ).</span>
                 </li>
               </ul>
             </section>
@@ -1927,7 +1927,7 @@ export const LichsuScreen = ({
 
   const historyBuy = myTransactions.filter(t => t.type === 'buy_acc' && !t.action.includes('Cày thuê') && !t.action.includes('cày thuê'));
   const historyBossGame = myTransactions.filter(t => t.type === 'boss_game_topup');
-  const historyRent = myTransactions.filter(t => t.type?.includes('rent') || t.type?.includes('fund') || t.type === 'deposit_refund' || t.action?.toLowerCase().includes('thuê nick') || t.action?.toLowerCase().includes('quy đổi') || t.action?.toLowerCase().includes('hoàn cọc'));
+  const historyRent = myTransactions.filter(t => t.type?.includes('rent') || t.type?.includes('fund') || t.type === 'deposit_hold' || t.type === 'deposit_refund' || t.type === 'deposit_penalty' || t.action?.toLowerCase().includes('thuê nick') || t.action?.toLowerCase().includes('quy đổi') || t.action?.toLowerCase().includes('hoàn cọc') || t.action?.toLowerCase().includes('phạt cọc'));
   const historyInstallment = (rentRequests || []).filter(
     r => r.info?.orderType === 'installment' && (!currentUser?.id || r.userId === currentUser.id)
   );

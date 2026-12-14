@@ -4,9 +4,9 @@ import {
   LogOut, Key, Wallet, Search, Gamepad2, X, Menu, Clock, Flame,
   Settings, Edit, Trash2, PlusCircle, Image as ImageIcon,
   History, Target, Gift, Save, Upload, Plus, Unlock, QrCode,
-  Download, Copy, Check, AlertCircle, RefreshCw, ChevronDown, ChevronUp, ZoomIn, ChevronLeft, ChevronRight,
+  Copy, Check, AlertCircle, RefreshCw, ChevronDown, ChevronUp, ZoomIn, ChevronLeft, ChevronRight,
   Sparkles, TrendingUp, Users, Ticket, Settings2, MessageCircle, Send, Eye, EyeOff,
-  ArrowLeftRight, RotateCcw, MoreVertical, AlertTriangle, ArrowLeft, Loader2, Swords, Crown, Zap, Shield, Package, Link, BarChart2,
+  ArrowLeftRight, MoreVertical, AlertTriangle, ArrowLeft, Loader2, Swords, Crown, Zap, Shield, Package, Link, BarChart2,
   ShoppingCart, Bell, BellOff, Globe, Sun, Moon, Calendar
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
@@ -912,14 +912,12 @@ const App = () => {
   const [buyModalData, setBuyModalData] = useState(null);
   const [buyQuantity, setBuyQuantity] = useState(1);
   const [rentModalData, setRentModalData] = useState(null);
-  const [rentKycMethod, setRentKycMethod] = useState('cccd'); // State quản lý chọn CCCD hay Cọc tiền
   // STATE MỚI CHO BẢNG QUY ĐỊNH THUÊ NICK
   const [showRentRules, setShowRentRules] = useState(null);
   const [isRulesAccepted, setIsRulesAccepted] = useState(false);
   const [successTxData, setSuccessTxData] = useState(null);
   const [boostingModalData, setBoostingModalData] = useState(null);
   const [copiedText, setCopiedText] = useState('');
-  const [awesunGuideType, setAwesunGuideType] = useState(null); // 'inside' or 'outside'
   // State cho Hộp quà vòng quay x1 & x10
   const [giftModalData, setGiftModalData] = useState(null);
   const [isGiftOpened, setIsGiftOpened] = useState(false);
@@ -1598,18 +1596,20 @@ const App = () => {
   const [adminAccGameAvatar, setAdminAccGameAvatar] = useState(null);
 
   const getGameInfo = (gameStr) => {
-    if (!gameStr) return { name: '', avatar: null, isFeatured: false, allowQuantity: false, maxQuantityPerOrder: 0, installment: null };
+    if (!gameStr) return { name: '', avatar: null, isFeatured: false, allowQuantity: false, maxQuantityPerOrder: 0, installment: null, rentDeposit: 1000000 };
     try {
       const parsed = JSON.parse(gameStr);
       if (parsed && typeof parsed === 'object') {
         const resolvedName = parsed.name || gameStr;
+        const parsedRentDeposit = Number(parsed.rentDeposit);
         return {
           name: resolvedName,
           avatar: parsed.avatar || findGamePreset(resolvedName)?.avatar || null,
           isFeatured: parsed.isFeatured || false,
           allowQuantity: parsed.allowQuantity || false,
           maxQuantityPerOrder: parsed.maxQuantityPerOrder || 0,
-          installment: parsed.installment || null
+          installment: parsed.installment || null,
+          rentDeposit: Number.isFinite(parsedRentDeposit) && parsedRentDeposit >= 1000000 ? parsedRentDeposit : 1000000
         };
       }
     } catch { /* ignore */ }
@@ -1619,7 +1619,8 @@ const App = () => {
       isFeatured: false,
       allowQuantity: false,
       maxQuantityPerOrder: 0,
-      installment: null
+      installment: null,
+      rentDeposit: 1000000
     };
   };
   const [adminBoostingPriceUnit, setAdminBoostingPriceUnit] = useState('');
@@ -1633,9 +1634,6 @@ const App = () => {
   const [editRentModal, setEditRentModal] = useState(null);
   const [activeChatUser, setActiveChatUser] = useState(null);
   const chatMessagesEndRef = useRef(null);
-
-  // CCCD Preview cho form thuê
-  const [, setKycImagePreview] = useState(null);
   // --- ĐOẠN NÀY ĐỂ HÚT DỮ LIỆU TỪ MÁY CHỦ SUPABASE ---
   // Tự động kiểm tra mỗi khi khách chuyển trang
   // STATE: Ghi nhớ việc khách bấm "Không hiển thị lại" (Lưu trên RAM, F5 là tự reset về false)
@@ -3040,14 +3038,9 @@ const App = () => {
   const initiateRent = (acc, opt) => {
     if (!currentUser) return requireAuth('login');
 
-    // KIỂM TRA THIẾT BỊ: Chỉ hỗ trợ PC
-    if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) {
-      return showToast("Hệ thống chỉ hỗ trợ thuê nick trên máy tính. Vui lòng thực hiện trên máy tính!", "error");
-    }
-
-    // THAY VÌ MỞ BẢNG THANH TOÁN, CHÚNG TA MỞ BẢNG QUY ĐỊNH TRƯỚC
-    setIsRulesAccepted(false); // Reset lại ô checkbox về rỗng
-    setShowRentRules({ acc, opt }); // Mở bảng quy định và lưu lại thông tin gói khách chọn
+    // MỞ BẢNG QUY ĐỊNH THUÊ NICK TRƯỚC KHI THANH TOÁN
+    setIsRulesAccepted(false);
+    setShowRentRules({ acc, opt });
   };
   const handleSendVerification = async () => {
     if (verifyCooldown > 0) return; // Đang đếm ngược thì cấm bấm
@@ -3098,120 +3091,7 @@ const App = () => {
     setOtpCode('');
     showToast("Xác thực Email thành công!", 'success');
   };
-  // HÀM XỬ LÝ NGƯNG THUÊ & QUY ĐỔI GIỜ DƯ
-  // HÀM XỬ LÝ NGƯNG THUÊ, QUY ĐỔI GIỜ DƯ & TỰ ĐỘNG HOÀN CỌC
-  // HÀM XỬ LÝ NGƯNG THUÊ, QUY ĐỔI TIỀN QUỸ & TỰ ĐỘNG HOÀN CỌC
-  // HÀM XỬ LÝ NGƯNG THUÊ, QUY ĐỔI TIỀN QUỸ & TỰ ĐỘNG HOÀN CỌC (CÔNG THỨC CHỐNG LỖ)
-  const handleStopRent = async (acc) => {
-    setConfirmDialog({
-      title: 'Xác nhận Ngưng thuê',
-      message: 'Hệ thống sẽ tính toán quy đổi giờ dư thành TIỀN QUỸ (dựa trên giá trị thực tế của gói thuê) và hoàn lại tiền cọc (nếu có). Bạn chắc chắn chứ?',
-      onConfirm: async () => {
-        const nowTime = Date.now();
-        const startTime = acc.rentStartedAt || nowTime;
-        const endTime = acc.rentedUntil;
-
-        // 1. Tính tổng giờ (Bao gồm cả khuyến mãi) và giờ đã dùng
-        const totalHours = (endTime - startTime) / 3600000;
-        const usedHours = (nowTime - startTime) / 3600000;
-
-        // Khấu trừ tối thiểu 2 giờ chơi (quy định của shop)
-        const deducted = Math.max(2, usedHours);
-        let savedHours = totalHours - deducted;
-        if (savedHours < 0) savedHours = 0;
-
-        // 2. TÌM ĐƠN THUÊ ĐỂ LẤY GIÁ TRỊ GÓI & HOÀN CỌC
-        const { data: activeRentReqs } = await supabase
-          .from('rent_requests')
-          .select('*')
-          .eq('accCode', acc.code)
-          .eq('userId', currentUser.id)
-          .eq('status', 'Đã giao acc');
-
-        let refundAmount = 0;
-        let paidPrice = 0;
-
-        const regularActiveReqs = (activeRentReqs || []).filter(r => r.info?.orderType !== 'installment');
-        if (regularActiveReqs.length > 0) {
-          const currentReq = regularActiveReqs[0];
-          refundAmount = currentReq.info?.depositAmount || 0;
-
-          // Dò tìm lại gói thuê khách đã chọn để lấy số tiền thực tế khách đã trả (VD: 50.000đ)
-          const selectedOption = acc.rentOptions?.find(opt => opt.time === currentReq.time);
-
-          // Lấy giá của gói đó. Nếu không tìm thấy, dự phòng bằng giá giờ gốc * thời gian
-          paidPrice = selectedOption ? selectedOption.price : (acc.rentPricePerHour * totalHours);
-
-          // Đổi trạng thái đơn thành Đã trả
-          await supabase.from('rent_requests').update({ status: 'Đã trả acc' }).eq('id', currentReq.id);
-          setRentRequests(rentRequests.map(r => r.id === currentReq.id ? { ...r, status: 'Đã trả acc' } : r));
-        } else {
-          // Back-up nếu mạng lỗi không tìm được hóa đơn
-          paidPrice = acc.rentPricePerHour * totalHours;
-        }
-
-        // 3. CÔNG THỨC QUY ĐỔI GIỜ DƯ (CHỐNG LỖ CỦA TIẾN)
-        // Giá trị 1 giờ thực tế = Tổng tiền / Tổng số giờ (gốc + km)
-        // VD: 50.000đ / 6h = 8.333đ/h
-        const effectiveHourlyRate = totalHours > 0 ? (paidPrice / totalHours) : 0;
-
-        // Số tiền được cộng vào Quỹ = Giờ dư * Giá trị 1 giờ thực tế
-        // VD: 4h * 8.333đ = 33.333đ
-        const savedMoney = Math.floor(savedHours * effectiveHourlyRate);
-
-        // 4. Cập nhật Supabase: Trả Acc về trạng thái trống
-        await supabase.from('accounts').update({
-          rentedUntil: null,
-          rentStartedAt: null,
-          currentRenterId: null
-        }).eq('id', acc.id);
-
-        // 5. Cập nhật Tiền Quỹ và Tiền Hoàn Cọc vào User
-        const newFund = (currentUser.rentFund || 0) + savedMoney;
-        const newBalance = currentUser.balance + refundAmount;
-
-        await supabase.from('users').update({
-          rentFund: newFund,
-          balance: newBalance
-        }).eq('id', currentUser.id);
-
-        // 6. Ghi Lịch sử Giao dịch
-        const newTxs = [];
-        if (refundAmount > 0) {
-          newTxs.push({
-            id: `TX${Date.now()}1`, user: currentUser.name,
-            action: `Hoàn cọc thuê Mã ${acc.code}`, amount: -refundAmount,
-            date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-            status: 'Thành công', type: 'deposit_refund', isSpinCost: false
-          });
-        }
-        if (savedMoney > 0) {
-          newTxs.push({
-            id: `TX${Date.now()}2`, user: currentUser.name,
-            action: `Quy đổi ${savedHours.toFixed(1)}h dư (Mã ${acc.code}) vào Quỹ Bảo Lưu`, amount: -savedMoney,
-            date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-            status: 'Thành công', type: 'fund_add', isSpinCost: false,
-            accDetails: { balanceAfter: newBalance, fundAfter: newFund }
-          });
-        }
-
-        if (newTxs.length > 0) {
-          await supabase.from('transactions').insert(newTxs);
-          setTransactionsDb([...newTxs, ...transactionsDb]);
-        }
-
-        // 7. Cập nhật giao diện Web
-        const updatedUser = { ...currentUser, rentFund: newFund, balance: newBalance };
-        setCurrentUser(updatedUser);
-        localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser));
-        setUsersDb(usersDb.map(u => u.id === currentUser.id ? updatedUser : u));
-        setAccountsDb(accountsDb.map(a => a.id === acc.id ? { ...a, rentedUntil: null, currentRenterId: null } : a));
-        setViewingAcc(null);
-
-        showToast(`Ngưng thuê thành công! Quỹ Thuê của bạn được cộng thêm ${new Intl.NumberFormat('vi-VN').format(savedMoney)}đ.`);
-      }
-    });
-  }; const handleUndoTransaction = async (tx, userObj) => {
+  const handleUndoTransaction = async (tx, userObj) => {
     if (tx.status.includes('Hoàn tác') || tx.status.includes('Từ chối')) {
       return showToast("Giao dịch này đã bị hủy/hoàn tác từ trước rồi!", "error");
     }
@@ -5709,34 +5589,17 @@ const App = () => {
                         )}
 
                         <div className="w-full">
-                          {isRented && currentUser?.id === acc.currentRenterId ? (
-                            (() => {
-                              const activeReq = rentRequests.find(r => r.accCode === acc.code && r.status === 'Đã giao acc' && r.info?.orderType !== 'installment');
-                              const isCombo = activeReq && (activeReq.time.toLowerCase().includes('combo đêm') || activeReq.time.toLowerCase().includes('combo ngày'));
-
-                              return isCombo ? (
-                                <button type="button" disabled className="w-full btn-surface-secondary rounded-full text-xs sm:text-sm py-2.5 px-3 opacity-60 cursor-not-allowed">
-                                  Đang thuê Combo
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={(e) => { e.stopPropagation(); handleStopRent(acc); }}
-                                  className="w-full btn-crimson-danger rounded-full text-xs sm:text-sm py-2.5 px-3"
-                                >
-                                  <Clock size={13} aria-hidden="true" /> Ngừng thuê
-                                </button>
-                              );
-                            })()
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}
-                              className={`w-full rounded-full text-xs sm:text-sm py-2.5 px-3 ${isRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
-                            >
-                              {isRented ? 'Đang thuê' : 'Xem chi tiết'}
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}
+                            className={`w-full rounded-full text-xs sm:text-sm py-2.5 px-3 ${isRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
+                          >
+                            {isRented && currentUser?.id === acc.currentRenterId
+                              ? 'Đang thuê (của bạn)'
+                              : isRented
+                                ? 'Đang thuê'
+                                : 'Xem chi tiết'}
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -6103,7 +5966,7 @@ const App = () => {
                   <Crown size={24} aria-hidden="true" />
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold text-[#0D1117] tracking-[-0.01em] mb-2 text-balance">Hệ thống khách hàng VIP</h2>
-                <p className="text-[#4B5563] text-sm sm:text-base">Nâng tầm trải nghiệm với đặc quyền miễn cọc và miễn CCCD</p>
+                <p className="text-[#4B5563] text-sm sm:text-base">Ưu đãi miễn phí chuyển tiền nội bộ và ưu tiên hỗ trợ từ Admin</p>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="bg-white border border-[#E2E6ED] p-6 rounded-2xl shadow-sm">
@@ -6125,11 +5988,15 @@ const App = () => {
                   <ul className="space-y-3 text-sm text-[#4B5563]">
                     <li className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 flex items-center gap-3">
                       <ShieldCheck size={17} className="text-[#0D8A5E] shrink-0" aria-hidden="true" />
-                      <span><strong className="text-[#0D1117]">Miễn CCCD:</strong> Thuê acc không cần cung cấp giấy tờ định danh.</span>
+                      <span><strong className="text-[#0D1117]">Ưu tiên hỗ trợ:</strong> Xử lý giao dịch và hỗ trợ nhanh qua kênh Admin.</span>
+                    </li>
+                    <li className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 flex items-center gap-3">
+                      <ArrowLeftRight size={17} className="text-[#D9820B] shrink-0" aria-hidden="true" />
+                      <span><strong className="text-[#0D1117]">Miễn phí chuyển tiền:</strong> Không mất phí <span className="tabular-nums">2.5%</span> khi chuyển tiền nội bộ.</span>
                     </li>
                     <li className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-3.5 flex items-center gap-3">
                       <Wallet size={17} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                      <span><strong className="text-[#0D1117]">Miễn cọc <span className="tabular-nums">500.000đ</span>:</strong> Không bị giữ tiền cọc an toàn khi thuê.</span>
+                      <span><strong className="text-[#0D1117]">Lưu ý thuê nick:</strong> Vẫn áp dụng cọc tối thiểu <span className="tabular-nums">1.000.000đ</span> + CCCD &amp; ảnh mặt theo quy định chung.</span>
                     </li>
                   </ul>
                 </div>
@@ -6182,71 +6049,6 @@ const App = () => {
               >
                 <X size={15} aria-hidden="true" />
               </button>
-            </div>
-          </div>
-        )}
-        {/* Modal Hướng dẫn cài App điều khiển  */}
-        {awesunGuideType && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
-            <div className="w-full max-w-md md:max-w-3xl bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[85vh] md:max-h-[90vh] flex flex-col shadow-2xl text-[#0D1117]">
-              <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
-                <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Download size={16} className="text-[#0A58CA] shrink-0" aria-hidden="true" /> Hướng dẫn cài đặt &amp; lấy mã điều khiển</h3>
-                <button type="button" onClick={() => setAwesunGuideType(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center text-[#4B5563] hover:text-[#0D1117] bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
-              </div>
-
-              <div className="p-5 sm:p-6 text-sm text-[#4B5563] overflow-y-auto custom-scrollbar flex-1">
-                <div className="bg-[#EAF8F2] border border-[#A7F3D0] rounded-xl p-3.5 text-center mb-5">
-                  <p className="text-[#065F46] font-semibold text-sm">Trình duyệt đang tải phần mềm xuống. Hãy làm theo 3 bước sau:</p>
-                </div>
-
-                <div className="flex flex-col md:flex-row gap-6">
-                  {/* CỘT TRÁI: Bước 1 */}
-                  <div className="flex-1 space-y-5">
-                    <div className="flex gap-3 items-start">
-                      <span className="w-6 h-6 rounded-full bg-[#0A58CA] flex items-center justify-center text-white tabular-nums text-xs font-bold shrink-0 mt-0.5">1</span>
-                      <div className="w-full">
-                        <p className="leading-relaxed font-medium mb-3 text-[#0D1117]">Bấm tổ hợp phím <strong className="text-[#0A58CA] bg-[#EFF6FF] border border-[#BFDBFE] px-2 py-0.5 rounded-md whitespace-nowrap">Ctrl + J</strong> trên trình duyệt và mở ứng dụng như hình bên dưới:</p>
-                        <img src="/appdieukhien.png" alt="App điều khiển" className="w-24 rounded-xl img-outline-light" />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* ĐƯỜNG CHIA CỘT (chỉ desktop) */}
-                  <div className="hidden md:block w-[1px] bg-[#E2E6ED] self-stretch shrink-0"></div>
-
-                  {/* CỘT PHẢI: Bước 2-3 */}
-                  <div className="flex-1 space-y-5">
-                    <div className="flex gap-3 items-start">
-                      <span className="w-6 h-6 rounded-full bg-[#0A58CA] flex items-center justify-center text-white tabular-nums text-xs font-bold shrink-0 mt-0.5">2</span>
-                      <div className="w-full">
-                        <p className="leading-relaxed font-medium mb-3 text-[#0D1117]">Bấm <strong className="text-[#0D1117] bg-[#EEF1F5] border border-[#E2E6ED] px-2 py-0.5 rounded-md">Install Now</strong> hoặc Cài đặt ngay như hình:</p>
-                        <div className="relative cursor-pointer group" onClick={() => setFullScreenImage('/installnow.png')}>
-                          <img src="/installnow.png" alt="Install Now" className="w-full rounded-xl img-outline-light" />
-                          <div className="absolute inset-0 bg-[#0D1117]/35 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-150 rounded-xl">
-                            <span className="bg-white border border-[#E2E6ED] text-[#0D1117] text-xs font-semibold px-3 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm"><ZoomIn size={14} className="text-[#0A58CA]" aria-hidden="true" /> Bấm để phóng to</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex gap-3 items-start">
-                      <span className="w-6 h-6 rounded-full bg-[#C81B3A] flex items-center justify-center text-white tabular-nums text-xs font-bold shrink-0 mt-0.5">3</span>
-                      <div className="w-full bg-[#FEF2F2] border border-[#FECACA] p-4 rounded-xl">
-                        <p className="text-[#0D1117] mb-3 font-medium text-sm">Chụp hoặc ghi lại <strong className="text-[#C81B3A] font-semibold bg-white border border-[#FECACA] px-1.5 py-0.5 rounded-md whitespace-nowrap">ID và Mật khẩu</strong> của app như hình bên dưới:</p>
-                        <img src="/guide-hoptodesk.png" alt="Hướng dẫn HopToDesk" className="w-full rounded-lg img-outline-light" />
-                      </div>
-                    </div>
-
-                    {awesunGuideType === 'inside' && (
-                      <div className="flex gap-3 items-start pt-4 border-t border-[#E2E6ED]">
-                        <span className="w-6 h-6 rounded-full bg-[#EAF8F2] border border-[#A7F3D0] flex items-center justify-center text-[#065F46] shrink-0"><CheckCircle2 size={15} aria-hidden="true" /></span>
-                        <p className="text-[#065F46] font-medium text-sm">Quay lại đây, điền Mã ID và Mật khẩu vào ô trống yêu cầu để hoàn tất.</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <button type="button" onClick={() => setAwesunGuideType(null)} className="w-full btn-royal-primary rounded-full mt-6 text-sm">Đã hiểu &amp; đóng lại</button>
-              </div>
             </div>
           </div>
         )}
@@ -6648,105 +6450,27 @@ const App = () => {
           const hasInstallmentPanel = Boolean(installmentAvailable && installmentPlan?.valid);
           const hasLeftSecondary = hasInstallmentPanel || hasRentOptions;
 
+          const accMinRentDeposit = Math.max(1000000, Number(getGameInfo(viewingAcc.game).rentDeposit) || 1000000);
           const rentOptionsSection = hasRentOptions ? (
             <div className={hasInstallmentPanel ? 'pt-3 mt-1 mb-4 border-t border-[#E2E6ED]' : 'pt-3 mt-1 border-t border-[#E2E6ED]'}>
-              <div className="bg-[#EAF8F2] border border-[#A7F3D0] rounded-xl p-3.5 mb-3 text-center">
-                <p className="text-[#065F46] font-semibold text-sm leading-relaxed flex items-center justify-center gap-2">
-                  <Gift size={15} className="shrink-0" aria-hidden="true" />
-                  <span>Tất cả gói thuê từ 2H đều được bảo lưu giờ dư khi chơi không hết</span>
+              <div className="bg-[#FEF6E6] border border-[#FDE68A] rounded-xl p-3.5 mb-3 text-center">
+                <p className="text-[#8A4B00] font-semibold text-sm leading-relaxed flex items-center justify-center gap-2">
+                  <ShieldCheck size={15} className="shrink-0" aria-hidden="true" />
+                  <span>Bắt buộc cọc tối thiểu <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(accMinRentDeposit)}đ</span> + CCCD &amp; ảnh mặt người thuê</span>
                 </p>
-                <p className="text-[#4B5563] text-xs mt-1">Ngừng thuê bất cứ lúc nào - Giờ dư được lưu lại cho lần sau.</p>
+                <p className="text-[#4B5563] text-xs mt-1">Gói thuê không bảo lưu giờ dư · Hoàn cọc sau khi kiểm tra tài khoản nguyên vẹn.</p>
               </div>
-              {currentUser && (currentUser.rentFund || 0) > 0 && (
-                <div className="bg-white border border-[#E2E6ED] p-3.5 rounded-xl mb-3">
-                  <div className="flex justify-between items-center mb-1">
-                    <p className="text-xs text-[#8A4B00] font-semibold flex items-center gap-1.5"><Clock size={14} aria-hidden="true" /> Quỹ thuê bảo lưu</p>
-                    <p className="tabular-nums text-base font-bold text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ</p>
-                  </div>
-                  <p className="text-[11px] text-[#6B7280]">Hệ thống ưu tiên trừ tiền từ Quỹ này trước khi trừ Ví chính.</p>
-                </div>
-              )}
               <p className="text-xs text-[#4B5563] font-semibold mb-2.5 flex items-center gap-1.5"><Clock size={13} className="text-[#0A58CA]" aria-hidden="true" /> Các gói thuê trải nghiệm</p>
               {isCurrentlyRented && <div className="text-xs text-[#8A4B00] mb-3 bg-[#FEF6E6] p-2.5 rounded-xl border border-[#FDE68A]">Nick đang được thuê bởi khách khác, tạm thời không thể thuê. Bạn vẫn có thể mua đứt ngay.</div>}
               {isCurrentlyRented && currentUser?.id === viewingAcc.currentRenterId && (
-                <div className="bg-[#FEF2F2] border border-[#FECACA] p-3.5 rounded-xl mb-3">
-                  <div className="flex items-center gap-2 text-[#C81B3A] mb-2">
+                <div className="bg-[#EAF8F2] border border-[#A7F3D0] p-3.5 rounded-xl mb-3">
+                  <div className="flex items-center gap-2 text-[#065F46]">
                     <Clock size={15} aria-hidden="true" />
-                    <span className="font-semibold text-xs">Bạn đang trong phiên thuê</span>
+                    <span className="font-semibold text-xs">Bạn đang thuê tài khoản này</span>
                   </div>
-
-                  {(() => {
-                    const activeReqLeft = rentRequests.find(r => r.accCode === viewingAcc.code && r.status === 'Đã giao acc' && r.info?.orderType !== 'installment');
-                    const isComboLeft = activeReqLeft && (activeReqLeft.time.toLowerCase().includes('combo đêm') || activeReqLeft.time.toLowerCase().includes('combo ngày'));
-
-                    return isComboLeft ? (
-                      <p className="text-[11px] text-[#4B5563]">Gói Combo không hỗ trợ ngừng thuê. Acc sẽ hết hạn tự động.</p>
-                    ) : (
-                      <button type="button" onClick={async () => {
-                        const activeReq = rentRequests.find(r => r.accCode === viewingAcc.code && r.status === 'Đã giao acc' && r.info?.orderType !== 'installment');
-                        if (!activeReq) return showToast('Không tìm thấy phiên thuê đang hoạt động!', 'error');
-                        setConfirmDialog({
-                          title: 'Ngừng thuê nick', message: `Bạn muốn ngừng thuê nick ${viewingAcc.code}? Thời gian thuê dư sẽ được quy đổi thành tiền vào Quỹ thuê.`, onConfirm: async () => {
-                            setIsGlobalProcessing(true);
-                            try {
-                              const { data: currentReq } = await supabase.from('rent_requests').select('*').eq('id', activeReq.id).single();
-                              const { data: acc } = await supabase.from('accounts').select('*').eq('id', viewingAcc.id).single();
-                              if (!currentReq || currentReq.status !== 'Đã giao acc' || !acc || acc.currentRenterId !== currentUser.id) {
-                                return showToast('Phiên thuê không hợp lệ hoặc đã kết thúc!', 'error');
-                              }
-
-                              const timeStr = currentReq.time.toLowerCase();
-                              const match = timeStr.match(/(\d+)\s*giờ/);
-                              const totalHours = match ? parseInt(match[1]) : 0;
-
-                              const rentStartTime = new Date(currentReq.created_at).getTime();
-                              const diffHours = (Date.now() - rentStartTime) / (1000 * 60 * 60);
-                              const usedHours = Math.ceil(diffHours);
-
-                              const deducted = Math.max(2, usedHours); // Khấu trừ tối thiểu 2h
-                              let savedHours = totalHours - deducted;
-                              if (savedHours < 0) savedHours = 0;
-
-                              const refundAmount = currentReq.info?.depositAmount || 0;
-                              const selectedOption = acc.rentOptions?.find(opt => opt.time === currentReq.time);
-                              const paidPrice = selectedOption ? selectedOption.price : (acc.rentPricePerHour * totalHours);
-                              const effectiveHourlyRate = totalHours > 0 ? (paidPrice / totalHours) : 0;
-                              const savedMoney = Math.floor(savedHours * effectiveHourlyRate);
-
-                              await supabase.from('accounts').update({ rentedUntil: null, rentStartedAt: null, currentRenterId: null }).eq('id', acc.id);
-                              await supabase.from('rent_requests').update({ status: 'Đã trả acc' }).eq('id', currentReq.id);
-
-                              const { data: liveUser } = await supabase.from('users').select('balance, rentFund').eq('id', currentUser.id).single();
-                              const newFund = (liveUser?.rentFund || 0) + savedMoney;
-                              const newBalance = (liveUser?.balance || 0) + refundAmount;
-                              await supabase.from('users').update({ rentFund: newFund, balance: newBalance }).eq('id', currentUser.id);
-
-                              const newTxs = [];
-                              if (refundAmount > 0) {
-                                newTxs.push({ id: `TX${Date.now()}1`, user: currentUser.name, action: `Hoàn cọc nick ${acc.code}`, amount: refundAmount, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'), status: 'Thành công', type: 'deposit_refund' });
-                              }
-                              if (savedMoney > 0) {
-                                newTxs.push({ id: `TX${Date.now()}2`, user: currentUser.name, action: `Quy đổi ${savedHours.toFixed(1)}h dư (Nick ${acc.code}) vào Quỹ Thuê`, amount: savedMoney, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'), status: 'Thành công', type: 'fund_add' });
-                              }
-                              if (newTxs.length > 0) {
-                                await supabase.from('transactions').insert(newTxs);
-                              }
-
-                              showToast(`Đã ngừng thuê! ${savedMoney > 0 ? `Được hoàn ${new Intl.NumberFormat('vi-VN').format(savedMoney)}đ vào Quỹ Thuê.` : ''}`);
-                              const u = { ...currentUser, balance: newBalance, rentFund: newFund };
-                              setCurrentUser(u);
-                              localStorage.setItem('shop_cached_user', JSON.stringify(u));
-                              setViewingAcc(null);
-                            } catch (err) {
-                              showToast('Lỗi: ' + err.message, 'error');
-                            } finally {
-                              setIsGlobalProcessing(false);
-                            }
-                          }
-                        });
-                      }} className="w-full btn-crimson-danger rounded-full text-xs py-2"><RotateCcw size={14} aria-hidden="true" /> Ngừng thuê ngay</button>
-                    );
-                  })()}
+                  <p className="text-[11px] text-[#4B5563] mt-1">
+                    Phiên thuê tự động kết thúc khi hết giờ (không bảo lưu giờ dư). Cần hỗ trợ vui lòng liên hệ Admin.
+                  </p>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-2.5">
@@ -7310,16 +7034,16 @@ const App = () => {
 
                 <div className="space-y-3 text-sm text-[#4B5563] mb-5 bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl">
                   <div className="flex gap-3 items-start">
-                    <span className="w-6 h-6 rounded-full bg-[#C81B3A] text-white flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">1</span>
-                    <p><strong className="text-[#0D1117]">Hệ thống tính tối thiểu 2 giờ/lần thuê</strong><span className="text-[#6B7280] text-xs mt-0.5 block">(Nghỉ sớm vẫn tính tối thiểu 2 giờ chơi)</span></p>
+                    <span className="w-6 h-6 rounded-full bg-[#D9820B] text-white flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">1</span>
+                    <p><strong className="text-[#0D1117]">Bắt buộc cọc tối thiểu <span className="tabular-nums">1.000.000đ</span> + CCCD &amp; ảnh mặt người thuê</strong><span className="text-[#6B7280] text-xs mt-0.5 block">Gói thuê không bảo lưu giờ dư khi nghỉ sớm. Tiền cọc được hoàn lại đầy đủ sau khi hết phiên và kiểm tra tài khoản nguyên vẹn.</span></p>
                   </div>
                   <div className="flex gap-3 items-start">
                     <span className="w-6 h-6 rounded-full bg-[#C81B3A] text-white flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">2</span>
-                    <p><strong className="text-[#C81B3A]">Tuyệt đối không tắt App điều khiển</strong><span className="text-[#6B7280] text-xs mt-0.5 block">(Phát hiện tắt: hủy phiên thuê và thu hồi acc)</span></p>
+                    <p><strong className="text-[#C81B3A]">Tuyệt đối không sử dụng Hack / Phần mềm thứ 3 (PMT3)</strong><span className="text-[#6B7280] text-xs mt-0.5 block">Nghiêm cấm mọi hành vi gian lận, dùng mod, tool hoặc phần mềm can thiệp game. Phát hiện vi phạm sẽ thu hồi acc ngay lập tức và xử lý phạt cọc.</span></p>
                   </div>
                   <div className="flex gap-3 items-start">
-                    <span className="w-6 h-6 rounded-full bg-white border border-[#E2E6ED] text-[#0D1117] flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">3</span>
-                    <p><strong className="text-[#0D1117]">Muốn ngừng thuê vui lòng vào website bấm Ngừng thuê</strong><span className="text-[#6B7280] text-xs mt-0.5 block">Hệ thống tự động lưu lại giờ dư vào Quỹ thuê (nếu có).</span></p>
+                    <span className="w-6 h-6 rounded-full bg-[#C81B3A] text-white flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">3</span>
+                    <p><strong className="text-[#C81B3A]">Không gây mất tài nguyên trong tài khoản</strong><span className="text-[#6B7280] text-xs mt-0.5 block">Mọi hành vi tiêu xài, xóa, chuyển hoặc làm thất thoát tài nguyên acc sẽ căn cứ phạt cọc theo giá thị trường.</span></p>
                   </div>
                   <div className="flex gap-3 items-start">
                     <span className="w-6 h-6 rounded-full bg-[#0D8A5E] text-white flex items-center justify-center tabular-nums font-bold shrink-0 text-xs mt-0.5">4</span>
@@ -7336,9 +7060,7 @@ const App = () => {
                   type="button"
                   disabled={!isRulesAccepted}
                   onClick={() => {
-                    setRentKycMethod('cccd');
                     setRentModalData({ acc: showRentRules.acc, opt: showRentRules.opt });
-                    setKycImagePreview(null);
                     setShowRentRules(null);
                   }}
                   className="w-full btn-royal-primary rounded-full text-sm"
@@ -7349,16 +7071,12 @@ const App = () => {
             </div>
           </div>
         )}
-        {/* Modal KYC Thuê (Đã chia rõ logic VIP và Khách Thường) */}
+        {/* Modal Thủ tục Thuê (Bắt buộc cọc tối thiểu 1tr + CCCD & ảnh mặt, không bảo lưu giờ dư) */}
         {rentModalData && (() => {
-          const totalRecharged = calculateTotalRecharged(currentUser?.id);
-          const isVIP = totalRecharged >= 3000000; // Khách VIP (Nạp trên 3tr)
-          const isTrusted = currentUser?.is_trusted; // Nhận diện Khách quen
-          const skipKyc = isVIP || isTrusted; // Lệnh tối cao: Gặp 1 trong 2 là cho qua hết
-
-          // Cọc chỉ áp dụng nếu KHÔNG được skipKyc
-          const needsDeposit = !skipKyc && rentKycMethod === 'deposit';
-          const totalRentCost = rentModalData.opt.price + (needsDeposit ? 500000 : 0);
+          const MIN_RENT_DEPOSIT = 1000000;
+          const configuredRentDeposit = Number(getGameInfo(rentModalData.acc?.game).rentDeposit) || Number(rentModalData.acc?.rentDeposit) || MIN_RENT_DEPOSIT;
+          const depositAmount = Math.max(MIN_RENT_DEPOSIT, configuredRentDeposit);
+          const totalRentCost = rentModalData.opt.price + depositAmount;
 
           return (
             <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
@@ -7372,41 +7090,46 @@ const App = () => {
                   <div className="text-sm text-[#4B5563] mb-4 bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl leading-relaxed">
                     Đang thuê nick <strong className="tabular-nums text-[#0D1117]">#{rentModalData.acc.code}</strong> gói <strong className="text-[#0D1117]">{rentModalData.opt.time}</strong>
                     {rentModalData.opt.bonusTime && <strong className="text-[#065F46] ml-1">(+ Tặng {rentModalData.opt.bonusTime})</strong>}<br />
-                    Phí thuê: <strong className="tabular-nums text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price)}đ</strong>
-                    {needsDeposit && <><br />Tiền cọc an toàn (sẽ hoàn trả): <strong className="tabular-nums text-[#8A4B00]">+500.000đ</strong></>}
+                    Phí thuê (không bảo lưu giờ dư): <strong className="tabular-nums text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price)}đ</strong><br />
+                    Tiền cọc bắt buộc (hoàn khi trả nick nguyên vẹn): <strong className="tabular-nums text-[#8A4B00]">+{new Intl.NumberFormat('vi-VN').format(depositAmount)}đ</strong>
                   </div>
 
                 <form onSubmit={(e) => {
                   e.preventDefault();
                   if (!currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
                   if (isProcessingActionRef.current) return;
-                  isProcessingActionRef.current = true;
 
                   const targetForm = e.target;
-                  // Bắt thẳng giá trị từ DOM để chống React làm mất dữ liệu
-                  const capturedPhone = targetForm.phone?.value || '';
-                  const capturedAwesunId = targetForm.awesunId?.value || '';
-                  const capturedAwesunPass = targetForm.awesunPass?.value || '';
-                  const capturedCccd = targetForm.cccd?.value || '';
+                  const capturedPhone = (targetForm.phone?.value || '').trim();
+                  const capturedContact = (targetForm.contactChannel?.value || '').trim();
+                  const capturedCccd = (targetForm.cccd?.value || '').trim();
                   const useFundCheckbox = targetForm.useFundCheckbox?.checked || false;
+
+                  if (!isValidVnPhone(capturedPhone)) {
+                    return showToast("Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số!", "error");
+                  }
+                  if (!(currentUser.is_cccd_verified && currentUser.cccd_number) && !/^[0-9]{12}$/.test(capturedCccd)) {
+                    return showToast("Vui lòng nhập chính xác số CCCD gồm 12 chữ số!", "error");
+                  }
+                  if (!capturedContact) {
+                    return showToast("Vui lòng nhập Link Facebook hoặc SĐT Zalo để gửi ảnh CCCD & ảnh mặt cho Admin!", "error");
+                  }
+
+                  isProcessingActionRef.current = true;
 
                   const processRent = async () => {
                     try {
-                      // ĐÃ XÓA logic đẩy CCCD lên ImgBB ở đây để bảo mật tuyệt đối dữ liệu cá nhân của khách hàng.
-                      // Toàn bộ ảnh CCCD (Base64) được lưu thẳng vào Supabase Database như cũ thay vì sang Server bên thứ 3.
-
                       // KIỂM TRA: Mỗi tài khoản chỉ được thuê 1 nick trong 1 lúc
                       const alreadyRenting = accountsDb.find(a => a.currentRenterId === currentUser.id && a.rentedUntil && a.rentedUntil > Date.now());
                       if (alreadyRenting) {
-                        isProcessingActionRef.current = false;
-                        return showToast(`Bạn đang thuê nick mã #${alreadyRenting.code} rồi! Vui lòng ngưng thuê nick cũ trước khi thuê nick mới.`, 'error');
+                        return showToast(`Bạn đang thuê nick mã #${alreadyRenting.code} rồi! Vui lòng đợi hết phiên thuê hiện tại trước khi thuê nick mới.`, 'error');
                       }
 
                       const { acc, opt } = rentModalData; // Lấy dữ liệu acc và gói thuê
 
                       let rentCostFromFund = 0;
                       let rentPartFromMain = 0;
-                      let depositFromMain = needsDeposit ? 500000 : 0;
+                      const depositFromMain = depositAmount;
 
                       // 1. TÍNH TOÁN TRỪ TIỀN
                       if (useFundCheckbox && (currentUser.rentFund || 0) > 0) {
@@ -7424,22 +7147,22 @@ const App = () => {
                       const totalCostFromMain = rentPartFromMain + depositFromMain;
 
                       if (currentUser.balance < totalCostFromMain) {
-                        return showToast(`Số dư không đủ! Cần ${new Intl.NumberFormat('vi-VN').format(totalCostFromMain)}đ.`, 'error');
+                        return showToast(`Số dư không đủ! Cần ${new Intl.NumberFormat('vi-VN').format(totalCostFromMain)}đ (gồm tiền thuê + cọc ${new Intl.NumberFormat('vi-VN').format(depositFromMain)}đ).`, 'error');
                       }
 
                       // 2. CẬP NHẬT DATABASE (USERS)
                       const newBalance = currentUser.balance - totalCostFromMain;
                       const newFund = (currentUser.rentFund || 0) - rentCostFromFund;
 
-                      // Tự động lưu số CCCD vào profile (chỉ lưu chuỗi số, tuyệt đối không lưu ảnh Base64 nặng để bảo vệ Supabase Free Tier)
-                      if (!skipKyc && rentKycMethod === 'cccd' && capturedCccd) {
+                      // Tự động lưu số CCCD vào profile (chỉ lưu chuỗi số, tuyệt đối không lưu ảnh Base64 vào DB)
+                      if (!(currentUser.is_cccd_verified && currentUser.cccd_number) && capturedCccd) {
                         const { error: cccdErr } = await supabase.from('users').update({
                           cccd_number: capturedCccd
                         }).eq('id', currentUser.id);
                         if (cccdErr) console.error("Lỗi cập nhật CCCD:", cccdErr);
                       }
 
-                      // 3. TẠO LỊCH SỬ GIAO DỊCH (Đã thêm Quỹ và Số dư cuối)
+                      // 3. TẠO LỊCH SỬ GIAO DỊCH
                       const txs = [];
 
                       // A. Lịch sử trừ ví chính
@@ -7450,19 +7173,19 @@ const App = () => {
                           amount: rentPartFromMain,
                           date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
                           status: 'Thành công', type: 'rent_acc',
-                          accDetails: { balanceAfter: newBalance, fundAfter: newFund } // <--- LƯU SỐ DƯ VÀO ĐÂY
+                          accDetails: { balanceAfter: newBalance, fundAfter: newFund }
                         });
                       }
 
-                      // B. Lịch sử trừ Quỹ bảo lưu (Sửa lỗi sót hôm trước)
+                      // B. Lịch sử trừ Quỹ cũ (nếu user vẫn còn số dư quỹ từ trước)
                       if (rentCostFromFund > 0) {
                         txs.push({
                           id: `TX${Date.now()}2`, user: currentUser.name,
-                          action: `Dùng Quỹ Bảo Lưu thuê Mã ${acc.code}`,
+                          action: `Dùng số dư quỹ thuê Mã ${acc.code}`,
                           amount: rentCostFromFund,
                           date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
                           status: 'Thành công', type: 'fund_use',
-                          accDetails: { balanceAfter: newBalance, fundAfter: newFund } // <--- LƯU SỐ DƯ VÀO ĐÂY
+                          accDetails: { balanceAfter: newBalance, fundAfter: newFund }
                         });
                       }
 
@@ -7470,11 +7193,11 @@ const App = () => {
                       if (depositFromMain > 0) {
                         txs.push({
                           id: `TX${Date.now()}3`, user: currentUser.name,
-                          action: `Cọc an toàn nick ${acc.code}`,
-                          amount: 500000,
+                          action: `Cọc thuê nick ${acc.code}`,
+                          amount: depositFromMain,
                           date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
                           status: 'Đang giữ cọc', type: 'deposit_hold',
-                          accDetails: { balanceAfter: newBalance, fundAfter: newFund } // <--- LƯU SỐ DƯ VÀO ĐÂY
+                          accDetails: { balanceAfter: newBalance, fundAfter: newFund }
                         });
                       }
 
@@ -7489,6 +7212,8 @@ const App = () => {
                         return showToast(rpcError?.message || rpcData?.message || 'Lỗi thanh toán thuê nick!', 'error');
                       }
 
+                      const resolvedCccdNumber = (currentUser.is_cccd_verified && currentUser.cccd_number) ? currentUser.cccd_number : capturedCccd;
+
                       // 4. GỬI ĐƠN THUÊ LÊN HỆ THỐNG
                       const newRentReq = {
                         id: `RNT${Date.now()}`,
@@ -7500,13 +7225,11 @@ const App = () => {
                         date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
                         info: {
                           bonusTime: opt.bonusTime || '',
-                          kycMethod: skipKyc ? (isVIP ? 'vip' : 'khach_quen') : (currentUser.is_email_verified && rentKycMethod === 'cccd' ? 'verified_cccd' : rentKycMethod),
-                          // Không lưu trực tiếp Base64 vào rent_requests nữa để tiết kiệm 95% Payload tải về của Admin
-                          // Admin giờ sẽ bấm nút để tự động kéo ảnh từ bảng users xuống xem (Fetch On-Demand)
-                          cccdNumber: (!skipKyc && rentKycMethod === 'cccd') ? (currentUser.is_cccd_verified ? currentUser.cccd_number : capturedCccd) : '',
+                          kycMethod: 'deposit_cccd_face',
+                          cccdNumber: resolvedCccdNumber,
+                          requiresFaceVerification: true,
                           phone: capturedPhone,
-                          awesunId: capturedAwesunId,
-                          awesunPass: capturedAwesunPass,
+                          contactChannel: capturedContact,
                           depositAmount: depositFromMain,
                           paidFromFund: rentCostFromFund,
                           paidFromMain: rentPartFromMain
@@ -7519,7 +7242,12 @@ const App = () => {
 
                       // 5. CẬP NHẬT GIAO DIỆN & ĐÓNG CỬA SỔ
                       if (rentData) {
-                        const updatedUser = { ...currentUser, balance: newBalance, rentFund: newFund };
+                        const updatedUser = {
+                          ...currentUser,
+                          balance: newBalance,
+                          rentFund: newFund,
+                          cccd_number: resolvedCccdNumber || currentUser.cccd_number
+                        };
                         setCurrentUser(updatedUser);
                         localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser));
 
@@ -7529,10 +7257,9 @@ const App = () => {
                         // QUAN TRỌNG: Đóng tất cả Modal
                         setRentModalData(null);
                         setViewingAcc(null);
-                        setKycImagePreview(null);
 
-                        showToast("Thuê thành công! Đang chuyển hướng...", "success");
-                        sendAdminAlert('THUÊ NICK', `Khách ${currentUser.name} thuê nick #${acc.code}`);
+                        showToast("Đặt thuê thành công! Vui lòng gửi ảnh CCCD & ảnh mặt cho Admin để nhận acc.", "success");
+                        sendAdminAlert('THUÊ NICK', `Khách ${currentUser.name} (${capturedPhone}) thuê nick #${acc.code} · Cọc ${new Intl.NumberFormat('vi-VN').format(depositFromMain)}đ · Chờ đối chiếu CCCD & ảnh mặt (${capturedContact})`);
 
                         setTimeout(() => {
                           setCurrentView('lichsu');
@@ -7541,125 +7268,109 @@ const App = () => {
                     } finally { isProcessingActionRef.current = false; }
                   };
 
-                  // Hoàn tất: Bỏ khâu file ảnh Base64 nặng để bảo vệ tuyệt đối dung lượng Supabase Cloud
                   processRent();
                 }} className="space-y-4">
 
-                  {/* PHẦN HIỂN THỊ ĐIỀU KIỆN */}
-                  {/* LỰA CHỌN NGUỒN TIỀN THANH TOÁN (HỖ TRỢ TRỪ HỖN HỢP) */}
+                  {/* HỖ TRỢ TRỪ NẾU USER CÒN SỐ DƯ QUỸ CŨ */}
                   {(currentUser.rentFund || 0) > 0 && rentModalData.opt.price > 0 && (
                     <label className="bg-[#F6F7F9] border border-[#E2E6ED] hover:border-[#0A58CA]/40 flex items-start gap-3 p-3.5 rounded-xl mb-4 cursor-pointer transition-colors duration-150">
                       <input type="checkbox" name="useFundCheckbox" className="w-4 h-4 accent-[#0A58CA] cursor-pointer mt-0.5 shrink-0" defaultChecked />
                       <div>
-                        <p className="text-sm font-semibold text-[#0D1117]">Dùng Quỹ Bảo Lưu để thanh toán</p>
+                        <p className="text-sm font-semibold text-[#0D1117]">Dùng số dư quỹ hiện có để trừ phí thuê</p>
                         <p className="text-xs text-[#4B5563] mt-1 leading-relaxed">
                           Quỹ đang có: <span className="tabular-nums text-[#0D1117] font-bold">{new Intl.NumberFormat('vi-VN').format(currentUser.rentFund || 0)}đ</span>.
                           <br />
                           {(currentUser.rentFund || 0) >= rentModalData.opt.price
-                            ? `Hệ thống sẽ trừ ${new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price)}đ từ Quỹ.`
-                            : `Sẽ dùng hết Quỹ, bạn cần trả thêm ${new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price - currentUser.rentFund)}đ từ Ví chính.`}
+                            ? `Hệ thống sẽ trừ ${new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price)}đ tiền thuê từ Quỹ (tiền cọc vẫn trừ từ Ví chính).`
+                            : `Sẽ dùng hết Quỹ, bạn cần trả thêm ${new Intl.NumberFormat('vi-VN').format(rentModalData.opt.price - currentUser.rentFund)}đ tiền thuê + tiền cọc từ Ví chính.`}
                         </p>
                       </div>
                     </label>
                   )}
-                  {isVIP ? (
-                    <div className="bg-[#FEF6E6] p-4 rounded-xl border border-[#FDE68A] mb-4 text-center">
-                      <Crown size={20} className="text-[#D9820B] mx-auto mb-1.5" aria-hidden="true" />
-                      <p className="text-[#8A4B00] font-bold text-sm">Đặc quyền khách VIP</p>
-                      <p className="text-xs sm:text-sm text-[#4B5563] mt-1">Bạn được <span className="text-[#065F46] font-semibold">miễn CCCD</span> và <span className="text-[#065F46] font-semibold">miễn cọc 500k</span> khi thuê nick.</p>
+
+                  {/* XÁC MINH & TIỀN CỌC BẮT BUỘC */}
+                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl space-y-3">
+                    <h4 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
+                      <ShieldCheck size={15} className="text-[#D9820B] shrink-0" aria-hidden="true" />
+                      <span>Cọc bắt buộc &amp; Xác minh danh tính</span>
+                    </h4>
+
+                    <div className="text-xs text-[#8A4B00] bg-[#FEF6E6] p-3 rounded-xl border border-[#FDE68A] leading-relaxed space-y-1">
+                      <p>
+                        • Hệ thống tạm giữ tiền cọc tối thiểu <strong className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(depositAmount)}đ</strong> từ số dư ví (hoàn lại khi hết phiên và acc nguyên vẹn).
+                      </p>
+                      <p>
+                        • Sau khi thanh toán, bạn vui lòng gửi <strong>ảnh CCCD + ảnh khuôn mặt rõ nét</strong> trực tiếp cho Admin qua Zalo/Facebook/Hộp thư để nhận tài khoản (không tải ảnh nhạy cảm lên máy chủ công cộng).
+                      </p>
                     </div>
-                  ) : isTrusted ? (
-                    <div className="bg-[#EAF8F2] p-4 rounded-xl border border-[#A7F3D0] mb-4 text-center">
-                      <CheckCircle2 size={20} className="text-[#0D8A5E] mx-auto mb-1.5" aria-hidden="true" />
-                      <p className="text-[#065F46] font-bold text-sm">Khách quen uy tín</p>
-                      <p className="text-xs sm:text-sm text-[#4B5563] mt-1">Hệ thống đã nhận diện. Bạn được <span className="text-[#065F46] font-semibold">miễn CCCD</span> và <span className="text-[#065F46] font-semibold">miễn cọc 500k</span>.</p>
-                    </div>
-                  ) : (
-                    <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl mb-4">
-                      <label className="text-xs font-semibold text-[#0D1117] mb-2.5 block">Chọn 1 trong 2 thủ tục xác minh:</label>
-                      <div className="flex gap-2.5 mb-3.5">
-                        <button type="button" onClick={() => setRentKycMethod('cccd')} className={`flex-1 p-3 rounded-xl border cursor-pointer transition-colors duration-150 flex flex-col justify-center items-center text-center ${rentKycMethod === 'cccd' ? 'bg-[#EFF6FF] border-[#0A58CA] text-[#0A58CA]' : 'bg-white border-[#E2E6ED] text-[#4B5563] hover:border-[#CBD5E1]'}`}>
-                          <p className="font-semibold text-sm">Cung cấp CCCD</p>
-                          <p className="text-[11px] opacity-80 mt-0.5">(Miễn phí cọc)</p>
-                        </button>
-                        <button type="button" onClick={() => setRentKycMethod('deposit')} className={`flex-1 p-3 rounded-xl border cursor-pointer transition-colors duration-150 flex flex-col justify-center items-center text-center ${rentKycMethod === 'deposit' ? 'bg-[#EFF6FF] border-[#0A58CA] text-[#0A58CA]' : 'bg-white border-[#E2E6ED] text-[#4B5563] hover:border-[#CBD5E1]'}`}>
-                          <p className="font-semibold text-sm tabular-nums">Cọc 500.000đ</p>
-                          <p className="text-[11px] opacity-80 mt-0.5">(Hoàn lại khi trả nick)</p>
-                        </button>
+
+                    {currentUser?.is_cccd_verified && currentUser?.cccd_number ? (
+                      <div className="bg-[#EAF8F2] p-3.5 rounded-xl border border-[#A7F3D0] text-center">
+                        <CheckCircle2 size={20} className="text-[#0D8A5E] mx-auto mb-1" aria-hidden="true" />
+                        <p className="text-[#065F46] font-bold text-xs sm:text-sm">
+                          Số CCCD đã lưu: <span className="tabular-nums">{currentUser.cccd_number}</span>
+                        </p>
+                        <p className="text-[11px] text-[#4B5563] mt-0.5">Vẫn cần đối chiếu ảnh mặt với Admin qua Zalo/Facebook khi nhận acc.</p>
                       </div>
-
-                      {rentKycMethod === 'cccd' && (
-                        currentUser?.is_cccd_verified ? (
-                          <div className="bg-[#EAF8F2] p-4 rounded-xl border border-[#A7F3D0] text-center">
-                            <CheckCircle2 size={24} className="text-[#0D8A5E] mx-auto mb-1.5" aria-hidden="true" />
-                            <p className="text-[#065F46] font-bold text-sm">CCCD của bạn đã được Admin phê duyệt!</p>
-                            <p className="text-xs text-[#4B5563] mt-1">Hệ thống đã lưu lại số CCCD, bạn có thể bấm thanh toán ngay.</p>
-                          </div>
-                        ) : (
-                          <div>
-                            <label htmlFor="rent-cccd-input" className="text-xs text-[#0D1117] block mb-1.5 font-semibold">Số Căn Cước Công Dân (12 số)</label>
-                            <input id="rent-cccd-input" name="cccd" placeholder="Nhập chính xác số CCCD…" maxLength="12" inputMode="numeric" className="input-light w-full p-2.5 text-sm tabular-nums" required />
-                            <p className="text-[11px] text-[#6B7280] mt-1.5 leading-relaxed">Hệ thống chỉ lưu số định danh, không yêu cầu tải ảnh chụp.</p>
-                          </div>
-                        )
-                      )}
-
-                      {rentKycMethod === 'deposit' && (
-                        <div className="text-sm text-[#8A4B00] bg-[#FEF6E6] p-3 rounded-xl border border-[#FDE68A] text-center">
-                          Hệ thống sẽ tạm giữ <strong className="tabular-nums">500.000đ</strong> từ số dư của bạn làm tiền cọc.
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl">
-                    <div className="flex flex-wrap justify-between items-center gap-2 mb-3 border-b border-[#E2E6ED] pb-2.5">
-                      <h4 className="text-sm font-bold text-[#0D1117] flex items-center gap-2"><Gamepad2 size={15} className="text-[#0A58CA]" aria-hidden="true" /> App điều khiển &amp; SĐT</h4>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          window.open('https://down.aweray.com/awesun/windows/Aweray_Remote_2.0.0.45399_x64.exe', '_blank');
-                          setAwesunGuideType('inside');
-                        }}
-                        className="btn-surface-secondary rounded-full px-3 py-1.5 min-h-[32px] text-xs"
-                      >
-                        <Download size={13} aria-hidden="true" /> Tải App Điều Khiển
-                      </button>
-                    </div>
-
-                    <div className="bg-white border border-[#E2E6ED] p-3 rounded-xl mb-3.5">
-                      <p className="text-[#0D1117] font-semibold text-xs mb-1">Chưa có app điều khiển?</p>
-                      <p className="text-xs text-[#4B5563] mb-2.5">Tải phần mềm điều khiển từ xa để chuẩn bị sẵn sàng trước khi thuê nick.</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          window.open('https://down.aweray.com/awesun/windows/Aweray_Remote_2.0.0.45399_x64.exe', '_blank');
-                          setAwesunGuideType('inside');
-                        }}
-                        className="w-full btn-surface-secondary rounded-full text-xs py-1.5 min-h-[36px]"
-                      >
-                        <Download size={14} aria-hidden="true" /> Tải xuống ngay
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
+                    ) : (
                       <div>
-                        <label htmlFor="rent-awesun-id" className="block text-xs font-semibold text-[#0D1117] mb-1">ID App (9 số)</label>
-                        <input id="rent-awesun-id" name="awesunId" placeholder="9 chữ số…" pattern="[0-9]{9}" maxLength="9" inputMode="numeric" onInput={enforceNumberInput} title="Vui lòng nhập đúng 9 số" className="input-light w-full p-2.5 text-sm tabular-nums" required />
+                        <label htmlFor="rent-cccd-input" className="text-xs text-[#0D1117] block mb-1.5 font-semibold">Số Căn Cước Công Dân (12 số) *</label>
+                        <input
+                          id="rent-cccd-input"
+                          name="cccd"
+                          placeholder="Nhập chính xác 12 số CCCD…"
+                          pattern="[0-9]{12}"
+                          maxLength="12"
+                          inputMode="numeric"
+                          onInput={enforceNumberInput}
+                          defaultValue={currentUser?.cccd_number || ''}
+                          title="Vui lòng nhập đúng 12 chữ số CCCD"
+                          className="input-light w-full p-2.5 text-sm tabular-nums"
+                          required
+                        />
                       </div>
-                      <div>
-                        <label htmlFor="rent-awesun-pass" className="block text-xs font-semibold text-[#0D1117] mb-1">Mật khẩu App</label>
-                        <input id="rent-awesun-pass" name="awesunPass" placeholder="Mật khẩu…" className="input-light w-full p-2.5 text-sm" required />
-                      </div>
-                      <div className="col-span-2">
-                        <label htmlFor="rent-phone" className="block text-xs font-semibold text-[#0D1117] mb-1">SĐT liên hệ</label>
-                        <input id="rent-phone" name="phone" type="tel" inputMode="tel" pattern="0[0-9]{9,10}" maxLength="11" onInput={enforcePhoneZeroInput} placeholder="0912345678…" title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số" className="input-light w-full p-2.5 text-sm tabular-nums" required />
-                      </div>
+                    )}
+                  </div>
+
+                  {/* THÔNG TIN LIÊN HỆ NHẬN NICK */}
+                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl space-y-3">
+                    <h4 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
+                      <Phone size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                      <span>Thông tin liên hệ nhận nick</span>
+                    </h4>
+
+                    <div>
+                      <label htmlFor="rent-phone" className="block text-xs font-semibold text-[#0D1117] mb-1">SĐT liên hệ *</label>
+                      <input
+                        id="rent-phone"
+                        name="phone"
+                        type="tel"
+                        inputMode="tel"
+                        pattern="0[0-9]{9,10}"
+                        maxLength="11"
+                        onInput={enforcePhoneZeroInput}
+                        defaultValue={currentUser?.phone || ''}
+                        placeholder="0912345678…"
+                        title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số"
+                        className="input-light w-full p-2.5 text-sm tabular-nums"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="rent-contact-channel" className="block text-xs font-semibold text-[#0D1117] mb-1">Link Facebook / Zalo gửi ảnh CCCD &amp; ảnh mặt *</label>
+                      <input
+                        id="rent-contact-channel"
+                        name="contactChannel"
+                        placeholder="Link Facebook hoặc SĐT Zalo để gửi ảnh xác minh…"
+                        className="input-light w-full p-2.5 text-sm"
+                        required
+                      />
                     </div>
                   </div>
 
                   <button type="submit" className="w-full btn-royal-primary rounded-full mt-2 text-sm">
-                    Thanh toán <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(totalRentCost)}đ</span>
+                    Thanh toán &amp; Đặt cọc <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(totalRentCost)}đ</span>
                   </button>
                 </form>
                 </div>
