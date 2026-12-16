@@ -5317,7 +5317,7 @@ const App = () => {
           <div className="w-full bg-white border-b border-[#E2E6ED]">
             <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col gap-4">
               {/* 4-Tile Service Quick-Bar */}
-              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-4 gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -5388,7 +5388,7 @@ const App = () => {
               </div>
 
               {/* Tiêu đề, Tìm kiếm & Sắp xếp */}
-              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pt-1">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 md:pt-1">
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <h2 className="text-xl sm:text-2xl font-bold text-[#0D1117] tracking-[-0.01em] text-balance">
                     {activeTab === 'Tất cả' ? 'Kho Tài Khoản & Dịch Vụ' : `Tài khoản ${activeTab}`}
