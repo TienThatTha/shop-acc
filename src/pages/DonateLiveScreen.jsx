@@ -946,26 +946,22 @@ const DonateLiveScreen = ({
                 </div>
 
                 {/* 3b. Mở nhạc YouTube theo yêu cầu */}
-                <div className="yt-request-card rounded-2xl p-4 sm:p-5 space-y-3 transition-colors duration-150">
-                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="pt-0.5">
-                        <YouTubeLogo className="w-8 h-[22px] drop-shadow-[0_2px_6px_rgba(255,0,0,0.35)]" />
-                      </div>
-                      <div className="min-w-0">
-                        <label htmlFor="donate-youtube-url" className="text-sm font-bold text-[#0D1117] inline-flex items-center gap-1.5 flex-wrap cursor-pointer">
-                          <span>Mở nhạc YouTube theo yêu cầu</span>
-                          <span className="text-xs text-[#6B7280] font-normal">(tùy chọn)</span>
-                        </label>
-                        <p className="text-xs text-[#4B5563] mt-0.5">
-                          Dán link bài hát bạn thích — tự phát trực tiếp trên Live sau khi chuyển khoản.
-                        </p>
-                      </div>
+                <div className="yt-request-card rounded-2xl p-4 sm:p-5 space-y-2.5 transition-colors duration-150">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <YouTubeLogo className="w-7 h-5 drop-shadow-[0_2px_6px_rgba(255,0,0,0.35)]" />
+                      <label htmlFor="donate-youtube-url" className="text-sm font-bold text-[#0D1117] inline-flex items-center gap-1.5 cursor-pointer">
+                        <span>Mở nhạc YouTube theo yêu cầu</span>
+                        <span className="text-xs text-[#6B7280] font-normal">(tùy chọn)</span>
+                      </label>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums border border-[#FECACA] bg-[#FEF2F2] text-[#C81B3A] shrink-0">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#FECACA] bg-[#FEF2F2] text-[#C81B3A] shrink-0">
                       Từ 5K • Tối đa {Math.floor(YOUTUBE_SONG_MAX_DURATION_SEC / 60)} phút
                     </span>
                   </div>
+                  <p className="text-xs text-[#4B5563]">
+                    Dán link bài hát bạn thích — tự phát trực tiếp trên Live sau khi chuyển khoản.
+                  </p>
 
                   <div className="relative">
                     <input
