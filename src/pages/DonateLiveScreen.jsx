@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  QrCode, CheckCircle2, AlertCircle, Copy, Music,
+  QrCode, CheckCircle2, AlertCircle, Copy,
   ShieldCheck, Clock, Link as LinkIcon, RefreshCw, X, Sparkles, Volume2, Square, Lock, Unlock, Check, ChevronDown, Award
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
@@ -122,6 +122,22 @@ const BANK_NAMES = {
 };
 
 const formatVND = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
+
+const YouTubeLogo = ({ className = 'w-8 h-[22px]' }) => (
+  <svg
+    viewBox="0 0 28 20"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    className={`shrink-0 ${className}`}
+  >
+    <path
+      d="M27.42 3.12a3.52 3.52 0 0 0-2.48-2.49C22.75 0 14 0 14 0S5.25 0 3.06.63A3.52 3.52 0 0 0 .58 3.12C0 5.33 0 10 0 10s0 4.67.58 6.88a3.52 3.52 0 0 0 2.48 2.49C5.25 20 14 20 14 20s8.75 0 10.94-.63a3.52 3.52 0 0 0 2.48-2.49C28 14.67 28 10 28 10s0-4.67-.58-6.88Z"
+      fill="#FF0000"
+    />
+    <path d="M11.2 14.28 18.48 10 11.2 5.72v8.56Z" fill="#FFFFFF" />
+  </svg>
+);
 
 const fallbackAvatarSvg = (seed) =>
   `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(seed || 'donor')}`;
@@ -930,14 +946,23 @@ const DonateLiveScreen = ({
                 </div>
 
                 {/* 3b. Mở nhạc YouTube theo yêu cầu */}
-                <div className="rounded-xl border border-[#E2E6ED] bg-[#FFFFFF] p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label htmlFor="donate-youtube-url" className="text-xs font-medium text-[#0D1117] inline-flex items-center gap-1.5">
-                      <Music size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                      <span>Mở nhạc YouTube theo yêu cầu</span>
-                      <span className="text-[#6B7280] font-normal">(tùy chọn)</span>
-                    </label>
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#BFDBFE] bg-[#EFF6FF] text-[#0A58CA]">
+                <div className="yt-request-card rounded-2xl p-4 sm:p-5 space-y-3 transition-colors duration-150">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="pt-0.5">
+                        <YouTubeLogo className="w-8 h-[22px] drop-shadow-[0_2px_6px_rgba(255,0,0,0.35)]" />
+                      </div>
+                      <div className="min-w-0">
+                        <label htmlFor="donate-youtube-url" className="text-sm font-bold text-[#0D1117] inline-flex items-center gap-1.5 flex-wrap cursor-pointer">
+                          <span>Mở nhạc YouTube theo yêu cầu</span>
+                          <span className="text-xs text-[#6B7280] font-normal">(tùy chọn)</span>
+                        </label>
+                        <p className="text-xs text-[#4B5563] mt-0.5">
+                          Dán link bài hát bạn thích — tự phát trực tiếp trên Live sau khi chuyển khoản.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums border border-[#FECACA] bg-[#FEF2F2] text-[#C81B3A] shrink-0">
                       Từ 5K • Tối đa {Math.floor(YOUTUBE_SONG_MAX_DURATION_SEC / 60)} phút
                     </span>
                   </div>

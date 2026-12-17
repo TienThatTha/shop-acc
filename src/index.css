@@ -1340,3 +1340,23 @@ html.dark .qr-preserve-light {
   background-color: #FFFFFF;
   border-color: rgba(255, 255, 255, 0.22);
 }
+
+/* YouTube Song Request prominent highlight card (Light + Dark) */
+.yt-request-card {
+  background: linear-gradient(135deg, #FFF5F5 0%, #FFFFFF 65%);
+  border: 1.5px solid #FCA5A5;
+  box-shadow: 0 4px 16px rgba(255, 0, 0, 0.07);
+}
+html.dark .yt-request-card {
+  background: linear-gradient(135deg, rgba(255, 0, 0, 0.14) 0%, rgba(19, 23, 32, 0.96) 58%);
+  border: 1.5px solid rgba(255, 68, 68, 0.45);
+  box-shadow: 0 6px 22px rgba(255, 0, 0, 0.12);
+}
+.yt-request-card .input-light:focus {
+  border-color: #EF4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18);
+}
+html.dark .yt-request-card .input-light:focus {
+  border-color: #F87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.22);
+}
