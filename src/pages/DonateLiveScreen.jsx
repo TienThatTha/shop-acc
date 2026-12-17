@@ -179,6 +179,7 @@ const DonateLiveScreen = ({
 
   const [amountInput, setAmountInput] = useState('50000');
   const [messageInput, setMessageInput] = useState('');
+  const [isYoutubeEnabled, setIsYoutubeEnabled] = useState(false);
   const [youtubeInput, setYoutubeInput] = useState('');
   const [youtubeStatus, setYoutubeStatus] = useState('idle'); // 'idle' | 'checking' | 'valid' | 'invalid'
   const [youtubeInfo, setYoutubeInfo] = useState(null);
@@ -213,7 +214,7 @@ const DonateLiveScreen = ({
     amount: payosData?.amount || 0,
     nickname: selectedDonor?.nickname || customNick.trim() || tiktokInput.trim().replace(/^@/, '') || 'Bạn',
     message: messageInput.trim(),
-    songTitle: youtubeStatus === 'valid' ? (youtubeInfo?.title || '') : '',
+    songTitle: isYoutubeEnabled && youtubeStatus === 'valid' ? (youtubeInfo?.title || '') : '',
     showToast
   };
 
@@ -455,6 +456,7 @@ const DonateLiveScreen = ({
       });
       setPayosData(null);
       setMessageInput('');
+      setIsYoutubeEnabled(false);
       setYoutubeInput('');
       setYoutubeStatus('idle');
       setYoutubeInfo(null);
@@ -547,7 +549,7 @@ const DonateLiveScreen = ({
       showToast(parsedMsgInfo.error, 'error');
       return;
     }
-    if (youtubeInput.trim()) {
+    if (isYoutubeEnabled && youtubeInput.trim()) {
       if (parsedAmtInfo.amount < YOUTUBE_SONG_MIN_AMOUNT) {
         showToast(`Yêu cầu mở nhạc YouTube áp dụng từ ${formatVND(YOUTUBE_SONG_MIN_AMOUNT)} trở lên.`, 'error');
         return;
@@ -576,7 +578,7 @@ const DonateLiveScreen = ({
           avatarUrl: activeDonorAvatar,
           donateMessage: parsedMsgInfo.cleaned,
           ttsVoice: effectiveVoiceId,
-          youtubeUrl: youtubeStatus === 'valid' && youtubeInfo?.url ? youtubeInfo.url : '',
+          youtubeUrl: isYoutubeEnabled && youtubeStatus === 'valid' && youtubeInfo?.url ? youtubeInfo.url : '',
           returnUrl: `${window.location.origin}/donate`,
           cancelUrl: `${window.location.origin}/donate`
         }
@@ -945,86 +947,117 @@ const DonateLiveScreen = ({
                   )}
                 </div>
 
-                {/* 3b. Mở nhạc YouTube theo yêu cầu */}
-                <div className="yt-request-card rounded-2xl p-4 sm:p-5 space-y-2.5 transition-colors duration-150">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <YouTubeLogo className="w-7 h-5 drop-shadow-[0_2px_6px_rgba(255,0,0,0.35)]" />
-                      <label htmlFor="donate-youtube-url" className="text-sm font-bold text-[#0D1117] inline-flex items-center gap-1.5 cursor-pointer">
-                        <span>Mở nhạc YouTube theo yêu cầu</span>
-                        <span className="text-xs text-[#6B7280] font-normal">(tùy chọn)</span>
-                      </label>
-                    </div>
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#FECACA] bg-[#FEF2F2] text-[#C81B3A] shrink-0">
-                      Từ 5K • Tối đa {Math.floor(YOUTUBE_SONG_MAX_DURATION_SEC / 60)} phút
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#4B5563]">
-                    Dán link bài hát bạn thích — tự phát trực tiếp trên Live sau khi chuyển khoản.
-                  </p>
-
-                  <div className="relative">
-                    <input
-                      id="donate-youtube-url"
-                      type="url"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={youtubeInput}
-                      onChange={(e) => setYoutubeInput(e.target.value)}
-                      placeholder="Dán link YouTube muốn phát (youtube.com hoặc youtu.be)…"
-                      className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm pr-10"
-                    />
-                    {youtubeInput && (
-                      <button
-                        type="button"
-                        aria-label="Xóa link YouTube"
-                        onClick={() => setYoutubeInput('')}
-                        className="w-7 h-7 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] absolute right-2 top-1/2 -translate-y-1/2 transition-colors duration-150"
-                      >
-                        <X size={14} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-
-                  {youtubeStatus === 'checking' && (
-                    <div className="flex items-center gap-2 text-xs text-[#0A58CA] font-medium">
-                      <RefreshCw size={13} className="animate-spin shrink-0" aria-hidden="true" />
-                      <span>Đang kiểm tra thời lượng và duyệt tên bài hát…</span>
-                    </div>
-                  )}
-
-                  {youtubeStatus === 'invalid' && youtubeError && (
-                    <p className="text-xs text-[#C81B3A] font-medium flex items-start gap-1.5">
-                      <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>{youtubeError}</span>
-                    </p>
-                  )}
-
-                  {youtubeStatus === 'valid' && youtubeInfo && (
-                    <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
-                      <img
-                        src={youtubeInfo.thumbnailUrl}
-                        alt={youtubeInfo.title}
-                        width={80}
-                        height={45}
-                        className="w-20 h-12 rounded-lg object-cover shrink-0 border border-[#A7F3D0]"
+                {/* 3b. Mở nhạc YouTube theo yêu cầu (tích chọn để mở rộng) */}
+                <div className="yt-request-card rounded-2xl overflow-hidden transition-colors duration-150">
+                  <label className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-[56px] select-none cursor-pointer">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isYoutubeEnabled}
+                        onChange={(e) => setIsYoutubeEnabled(e.target.checked)}
+                        className="peer sr-only"
                       />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-[#0D1117] line-clamp-2 leading-snug">
-                          {youtubeInfo.title}
+                      <span
+                        aria-hidden="true"
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-[#EF4444]/40 ${
+                          isYoutubeEnabled
+                            ? 'bg-[#DC2626] border-[#DC2626] text-white'
+                            : 'bg-[#FFFFFF] border-[#FCA5A5] text-transparent'
+                        }`}
+                      >
+                        {isYoutubeEnabled && <Check size={13} strokeWidth={3} />}
+                      </span>
+                      <YouTubeLogo className="w-7 h-5 drop-shadow-[0_2px_6px_rgba(255,0,0,0.35)]" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#0D1117] leading-snug">
+                          Mở nhạc YouTube theo yêu cầu
                         </div>
-                        <div className="flex items-center gap-2 mt-1 flex-wrap">
-                          {youtubeInfo.channelTitle && (
-                            <span className="text-[11px] text-[#4B5563] truncate max-w-[180px]">
-                              {youtubeInfo.channelTitle}
-                            </span>
-                          )}
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFFFF] border border-[#A7F3D0] text-[11px] font-semibold text-[#0D8A5E] tabular-nums">
-                            <CheckCircle2 size={11} aria-hidden="true" />
-                            <span>Đã duyệt • {youtubeInfo.durationText || formatDurationMMSS(youtubeInfo.durationSeconds)}</span>
-                          </span>
-                        </div>
+                        <p className="text-xs text-[#4B5563] mt-0.5">
+                          {isYoutubeEnabled
+                            ? 'Dán link bài hát bạn thích — bỏ tích nếu không muốn mở nhạc'
+                            : 'Tích để dán link nhạc — tự phát trực tiếp trên Live sau khi chuyển khoản'}
+                        </p>
                       </div>
+                    </div>
+
+                    <div className="shrink-0 flex items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#FECACA] bg-[#FEF2F2] text-[#C81B3A] whitespace-nowrap">
+                        Từ 5K • Tối đa {Math.floor(YOUTUBE_SONG_MAX_DURATION_SEC / 60)} phút
+                      </span>
+                      <ChevronDown
+                        size={16}
+                        aria-hidden="true"
+                        className={`text-[#4B5563] transition-transform duration-150 ${isYoutubeEnabled ? 'rotate-180' : ''}`}
+                      />
+                    </div>
+                  </label>
+
+                  {isYoutubeEnabled && (
+                    <div className="px-4 pb-4 pt-3 border-t border-[#FECACA] space-y-2.5">
+                      <div className="relative">
+                        <input
+                          id="donate-youtube-url"
+                          type="url"
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={youtubeInput}
+                          onChange={(e) => setYoutubeInput(e.target.value)}
+                          placeholder="Dán link YouTube muốn phát (youtube.com hoặc youtu.be)…"
+                          className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm pr-10"
+                        />
+                        {youtubeInput && (
+                          <button
+                            type="button"
+                            aria-label="Xóa link YouTube"
+                            onClick={() => setYoutubeInput('')}
+                            className="w-7 h-7 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] absolute right-2 top-1/2 -translate-y-1/2 transition-colors duration-150"
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+
+                      {youtubeStatus === 'checking' && (
+                        <div className="flex items-center gap-2 text-xs text-[#0A58CA] font-medium">
+                          <RefreshCw size={13} className="animate-spin shrink-0" aria-hidden="true" />
+                          <span>Đang kiểm tra thời lượng và duyệt tên bài hát…</span>
+                        </div>
+                      )}
+
+                      {youtubeStatus === 'invalid' && youtubeError && (
+                        <p className="text-xs text-[#C81B3A] font-medium flex items-start gap-1.5">
+                          <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
+                          <span>{youtubeError}</span>
+                        </p>
+                      )}
+
+                      {youtubeStatus === 'valid' && youtubeInfo && (
+                        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
+                          <img
+                            src={youtubeInfo.thumbnailUrl}
+                            alt={youtubeInfo.title}
+                            width={80}
+                            height={45}
+                            className="w-20 h-12 rounded-lg object-cover shrink-0 border border-[#A7F3D0]"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-[#0D1117] line-clamp-2 leading-snug">
+                              {youtubeInfo.title}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1 flex-wrap">
+                              {youtubeInfo.channelTitle && (
+                                <span className="text-[11px] text-[#4B5563] truncate max-w-[180px]">
+                                  {youtubeInfo.channelTitle}
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFFFF] border border-[#A7F3D0] text-[11px] font-semibold text-[#0D8A5E] tabular-nums">
+                                <CheckCircle2 size={11} aria-hidden="true" />
+                                <span>Đã duyệt • {youtubeInfo.durationText || formatDurationMMSS(youtubeInfo.durationSeconds)}</span>
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1222,7 +1255,7 @@ const DonateLiveScreen = ({
                     isCreatingQr ||
                     !parsedAmtInfo.ok ||
                     !parsedMsgInfo.ok ||
-                    (Boolean(youtubeInput.trim()) && youtubeStatus !== 'valid')
+                    (Boolean(isYoutubeEnabled && youtubeInput.trim()) && youtubeStatus !== 'valid')
                   }
                   className="btn-ps-primary !bg-[#0A58CA] hover:!bg-[#0847A6] rounded-full w-full min-h-[44px]"
                 >
