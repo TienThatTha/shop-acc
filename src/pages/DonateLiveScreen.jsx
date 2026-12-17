@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  QrCode, CheckCircle2, AlertCircle, Copy,
+  QrCode, CheckCircle2, AlertCircle, Copy, Music,
   ShieldCheck, Clock, Link as LinkIcon, RefreshCw, X, Sparkles, Volume2, Square, Lock, Unlock, Check, ChevronDown, Award
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
@@ -10,6 +10,12 @@ import {
   validateDonateAmount,
   validateDonateMessage
 } from '../utils/donateFilter';
+import {
+  YOUTUBE_SONG_MAX_DURATION_SEC,
+  YOUTUBE_SONG_MIN_AMOUNT,
+  extractYouTubeVideoId,
+  formatDurationMMSS
+} from '../utils/youtubeSongFilter';
 
 const QUICK_AMOUNTS = [10000, 20000, 50000, 100000, 200000, 500000];
 const DEFAULT_VOICE_ID = 'tt_nu_vn';
@@ -157,6 +163,10 @@ const DonateLiveScreen = ({
 
   const [amountInput, setAmountInput] = useState('50000');
   const [messageInput, setMessageInput] = useState('');
+  const [youtubeInput, setYoutubeInput] = useState('');
+  const [youtubeStatus, setYoutubeStatus] = useState('idle'); // 'idle' | 'checking' | 'valid' | 'invalid'
+  const [youtubeInfo, setYoutubeInfo] = useState(null);
+  const [youtubeError, setYoutubeError] = useState('');
   const [selectedVoice, setSelectedVoice] = useState('tt_nu_vn');
   const [isCustomVoiceEnabled, setIsCustomVoiceEnabled] = useState(false);
   const [voiceCategory, setVoiceCategory] = useState('all');
@@ -180,14 +190,91 @@ const DonateLiveScreen = ({
     amount: 0,
     nickname: '',
     message: '',
+    songTitle: '',
     showToast: null
   });
   latestConfirmCtxRef.current = {
     amount: payosData?.amount || 0,
     nickname: selectedDonor?.nickname || customNick.trim() || tiktokInput.trim().replace(/^@/, '') || 'Bạn',
     message: messageInput.trim(),
+    songTitle: youtubeStatus === 'valid' ? (youtubeInfo?.title || '') : '',
     showToast
   };
+
+  useEffect(() => {
+    const raw = youtubeInput.trim();
+    if (!raw) {
+      setYoutubeStatus('idle');
+      setYoutubeInfo(null);
+      setYoutubeError('');
+      return undefined;
+    }
+
+    const vid = extractYouTubeVideoId(raw);
+    if (!vid) {
+      setYoutubeStatus('invalid');
+      setYoutubeInfo(null);
+      setYoutubeError('Link YouTube không hợp lệ. Vui lòng dán link youtube.com hoặc youtu.be.');
+      return undefined;
+    }
+
+    let cancelled = false;
+    setYoutubeStatus('checking');
+    setYoutubeInfo(null);
+    setYoutubeError('');
+
+    const timer = setTimeout(async () => {
+      try {
+        let result = null;
+        try {
+          const resp = await fetch('/api/youtube-check', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: raw })
+          });
+          if (resp.ok) {
+            const ct = resp.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+              result = await resp.json();
+            }
+          }
+        } catch {
+          result = null;
+        }
+
+        if (!result) {
+          const { data, error } = await supabase.functions.invoke('payos-create-payment', {
+            body: { purpose: 'youtube_preview', youtubeUrl: raw }
+          });
+          if (!error && data && typeof data === 'object') {
+            result = data;
+          }
+        }
+
+        if (cancelled) return;
+        if (result?.ok) {
+          setYoutubeStatus('valid');
+          setYoutubeInfo(result);
+          setYoutubeError('');
+        } else {
+          setYoutubeStatus('invalid');
+          setYoutubeInfo(null);
+          setYoutubeError(result?.error || 'Không thể kiểm tra video YouTube lúc này. Vui lòng thử lại.');
+        }
+      } catch {
+        if (!cancelled) {
+          setYoutubeStatus('invalid');
+          setYoutubeInfo(null);
+          setYoutubeError('Lỗi kết nối khi kiểm tra link YouTube. Vui lòng thử lại.');
+        }
+      }
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [youtubeInput]);
 
   useEffect(() => {
     return () => {
@@ -347,11 +434,21 @@ const DonateLiveScreen = ({
       setDonateSuccessData({
         amount: paidAmt || ctx.amount,
         nickname: ctx.nickname,
-        message: ctx.message
+        message: ctx.message,
+        songTitle: ctx.songTitle
       });
       setPayosData(null);
       setMessageInput('');
-      ctx.showToast?.('Cảm ơn bạn đã ủng hộ! Lời nhắn đang hiển thị trên Live.', 'success');
+      setYoutubeInput('');
+      setYoutubeStatus('idle');
+      setYoutubeInfo(null);
+      setYoutubeError('');
+      ctx.showToast?.(
+        ctx.songTitle
+          ? 'Cảm ơn bạn đã ủng hộ! Lời nhắn và bài hát đã được gửi lên Live.'
+          : 'Cảm ơn bạn đã ủng hộ! Lời nhắn đang hiển thị trên Live.',
+        'success'
+      );
     };
 
     const ch = supabase
@@ -434,6 +531,20 @@ const DonateLiveScreen = ({
       showToast(parsedMsgInfo.error, 'error');
       return;
     }
+    if (youtubeInput.trim()) {
+      if (parsedAmtInfo.amount < YOUTUBE_SONG_MIN_AMOUNT) {
+        showToast(`Yêu cầu mở nhạc YouTube áp dụng từ ${formatVND(YOUTUBE_SONG_MIN_AMOUNT)} trở lên.`, 'error');
+        return;
+      }
+      if (youtubeStatus === 'checking') {
+        showToast('Đang kiểm tra thời lượng và tên bài hát YouTube, vui lòng chờ 1 giây…', 'error');
+        return;
+      }
+      if (youtubeStatus !== 'valid' || !youtubeInfo?.url) {
+        showToast(youtubeError || 'Link YouTube chưa hợp lệ hoặc chưa vượt qua kiểm duyệt.', 'error');
+        return;
+      }
+    }
     if (isCreatingQr) return;
 
     setIsCreatingQr(true);
@@ -449,6 +560,7 @@ const DonateLiveScreen = ({
           avatarUrl: activeDonorAvatar,
           donateMessage: parsedMsgInfo.cleaned,
           ttsVoice: effectiveVoiceId,
+          youtubeUrl: youtubeStatus === 'valid' && youtubeInfo?.url ? youtubeInfo.url : '',
           returnUrl: `${window.location.origin}/donate`,
           cancelUrl: `${window.location.origin}/donate`
         }
@@ -506,7 +618,9 @@ const DonateLiveScreen = ({
                       Cảm ơn {donateSuccessData.nickname} đã ủng hộ <span className="tabular-nums text-[#0D8A5E]">{formatVND(donateSuccessData.amount)}</span>!
                     </div>
                     <div className="text-xs text-[#4B5563] mt-0.5">
-                      Tên và lời nhắn của bạn đang hiển thị trên Live.
+                      {donateSuccessData.songTitle
+                        ? `Tên, lời nhắn và bài hát “${donateSuccessData.songTitle}” đã được gửi lên Live.`
+                        : 'Tên và lời nhắn của bạn đang hiển thị trên Live.'}
                     </div>
                   </div>
                 </div>
@@ -815,6 +929,85 @@ const DonateLiveScreen = ({
                   )}
                 </div>
 
+                {/* 3b. Mở nhạc YouTube theo yêu cầu */}
+                <div className="rounded-xl border border-[#E2E6ED] bg-[#FFFFFF] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label htmlFor="donate-youtube-url" className="text-xs font-medium text-[#0D1117] inline-flex items-center gap-1.5">
+                      <Music size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                      <span>Mở nhạc YouTube theo yêu cầu</span>
+                      <span className="text-[#6B7280] font-normal">(tùy chọn)</span>
+                    </label>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#BFDBFE] bg-[#EFF6FF] text-[#0A58CA]">
+                      Từ 5K • Tối đa {Math.floor(YOUTUBE_SONG_MAX_DURATION_SEC / 60)} phút
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <input
+                      id="donate-youtube-url"
+                      type="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={youtubeInput}
+                      onChange={(e) => setYoutubeInput(e.target.value)}
+                      placeholder="Dán link YouTube muốn phát (youtube.com hoặc youtu.be)…"
+                      className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm pr-10"
+                    />
+                    {youtubeInput && (
+                      <button
+                        type="button"
+                        aria-label="Xóa link YouTube"
+                        onClick={() => setYoutubeInput('')}
+                        className="w-7 h-7 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] absolute right-2 top-1/2 -translate-y-1/2 transition-colors duration-150"
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  {youtubeStatus === 'checking' && (
+                    <div className="flex items-center gap-2 text-xs text-[#0A58CA] font-medium">
+                      <RefreshCw size={13} className="animate-spin shrink-0" aria-hidden="true" />
+                      <span>Đang kiểm tra thời lượng và duyệt tên bài hát…</span>
+                    </div>
+                  )}
+
+                  {youtubeStatus === 'invalid' && youtubeError && (
+                    <p className="text-xs text-[#C81B3A] font-medium flex items-start gap-1.5">
+                      <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{youtubeError}</span>
+                    </p>
+                  )}
+
+                  {youtubeStatus === 'valid' && youtubeInfo && (
+                    <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
+                      <img
+                        src={youtubeInfo.thumbnailUrl}
+                        alt={youtubeInfo.title}
+                        width={80}
+                        height={45}
+                        className="w-20 h-12 rounded-lg object-cover shrink-0 border border-[#A7F3D0]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-[#0D1117] line-clamp-2 leading-snug">
+                          {youtubeInfo.title}
+                        </div>
+                        <div className="flex items-center gap-2 mt-1 flex-wrap">
+                          {youtubeInfo.channelTitle && (
+                            <span className="text-[11px] text-[#4B5563] truncate max-w-[180px]">
+                              {youtubeInfo.channelTitle}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFFFF] border border-[#A7F3D0] text-[11px] font-semibold text-[#0D8A5E] tabular-nums">
+                            <CheckCircle2 size={11} aria-hidden="true" />
+                            <span>Đã duyệt • {youtubeInfo.durationText || formatDurationMMSS(youtubeInfo.durationSeconds)}</span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* 4. Kho 74 giọng đọc lời nhắn */}
                 <div className="rounded-xl border border-[#E2E6ED] bg-[#EEF1F5]/60 overflow-hidden">
                   <label
@@ -1004,7 +1197,12 @@ const DonateLiveScreen = ({
 
                 <button
                   type="submit"
-                  disabled={isCreatingQr || !parsedAmtInfo.ok || !parsedMsgInfo.ok}
+                  disabled={
+                    isCreatingQr ||
+                    !parsedAmtInfo.ok ||
+                    !parsedMsgInfo.ok ||
+                    (Boolean(youtubeInput.trim()) && youtubeStatus !== 'valid')
+                  }
                   className="btn-ps-primary !bg-[#0A58CA] hover:!bg-[#0847A6] rounded-full w-full min-h-[44px]"
                 >
                   {isCreatingQr ? <RefreshCw size={16} className="animate-spin" aria-hidden="true" /> : <QrCode size={16} aria-hidden="true" />}

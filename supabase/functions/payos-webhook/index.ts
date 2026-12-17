@@ -104,6 +104,18 @@ serve(async (req) => {
         const avatarUrl = String(meta.avatar_url || '').trim();
         const message = String(meta.message || '').trim();
         const ttsVoice = amount >= 10000 ? (String(meta.tts_voice || 'tt_nu_vn').trim() || 'tt_nu_vn') : 'tt_nu_vn';
+        const rawYtSong = (meta.youtube_song && typeof meta.youtube_song === 'object') ? meta.youtube_song : null;
+        const ytVideoId = String(rawYtSong?.video_id || '').trim();
+        const youtubeSong = (amount >= 5000 && /^[A-Za-z0-9_-]{11}$/.test(ytVideoId))
+          ? {
+              video_id: ytVideoId,
+              url: `https://www.youtube.com/watch?v=${ytVideoId}`,
+              title: String(rawYtSong?.title || '').trim().slice(0, 200),
+              channel_title: String(rawYtSong?.channel_title || '').trim().slice(0, 120),
+              duration_seconds: Math.max(0, Math.floor(Number(rawYtSong?.duration_seconds) || 0)),
+              thumbnail_url: String(rawYtSong?.thumbnail_url || `https://i.ytimg.com/vi/${ytVideoId}/hqdefault.jpg`).trim(),
+            }
+          : null;
         const createdTs = Number(meta.created_ts) || Date.now();
         const txRef = String(webhookData.transactionReference || orderCode);
 
@@ -139,6 +151,7 @@ serve(async (req) => {
               transaction_ref: txRef,
               message: message,
               tts_voice: ttsVoice,
+              ...(youtubeSong ? { youtube_song: youtubeSong } : {}),
               avatar_url: avatarUrl,
               web_user_id: String(meta.web_user_id || 'guest'),
               created_ts: createdTs
@@ -229,6 +242,7 @@ serve(async (req) => {
               avatar_url: totalsMap[tiktokUid].avatar_url,
               delta: amount,
               message: message,
+              ...(youtubeSong?.title ? { song_title: youtubeSong.title } : {}),
               timestamp: nowTs,
               type: 'payos'
             },

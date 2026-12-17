@@ -37,6 +37,335 @@ const DONATE_MSG_BONUS_STEP_VND = 10000;
 const DONATE_MSG_BONUS_CHARS_PER_STEP = 50;
 const DONATE_MSG_HARD_CAP = 10000;
 
+const YOUTUBE_SONG_MIN_AMOUNT = 5000;
+const YOUTUBE_SONG_MAX_DURATION_SEC = 420;
+const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const YT_URL_IN_TITLE_RE =
+  /(?:https?:\/\/|www\.|t\.me\/|zalo\.me\/|fb\.com\/|bit\.ly\/|tinyurl\.com\/|\b[a-z0-9-]{2,}\.(?:com|net|org|vn|io|xyz|club|bet|vip|win|info|top|co|me)\b)/i;
+const YT_PHONE_IN_TITLE_RE = /(?:\+?84|0)(?:[\s.\-_]*\d){8,10}\b/;
+
+const YT_BANNED_ACCENTED_VN_TOKENS = new Set([
+  'lồn', 'cặc', 'buồi', 'địt', 'đụ', 'đéo', 'đĩ', 'điếm',
+]);
+const YT_BANNED_ACCENTED_VN_PHRASES = [
+  'vãi lồn', 'địt mẹ', 'đụ má', 'đụ mẹ', 'củ cặc', 'con cặc', 'cái lồn',
+  'óc chó', 'mất dạy', 'chó chết', 'mẹ mày', 'bố mày', 'đồ chó', 'con đĩ',
+  'làm đĩ', 'ngu ngục', 'chửi thề', 'nhạc chế tục', 'tiếng rên', 'tiếng hét',
+  'clip nóng', 'lộ hàng', 'phản động', 'chống phá', 'kích dục', 'bán dâm',
+  'ma túy', 'hàng trắng', 'tự tử', 'giết người',
+];
+const YT_BANNED_UNAMBIGUOUS_TOKENS = new Set([
+  'dm', 'dmm', 'vcl', 'vkl', 'vl', 'clm', 'clmm', 'cc',
+  'fuck', 'fucking', 'fucker', 'bitch', 'shit', 'cock', 'pussy',
+  'porn', 'pornhub', 'hentai', 'xxx', 'jav', 'nsfw', 'sex',
+  'earrape', 'screamer', 'jumpscare', 'moaning',
+  'kubet', 'sunwin', 'go88', 'hitclub', '789club', 'f8bet', 'jun88',
+  'hi88', 'shbet', 'new88', 'okvip', 'mb66', '8xbet',
+]);
+const YT_BANNED_RAW_UNACCENTED_TOKENS = new Set(['lon', 'cac', 'buoi', 'dit']);
+const YT_BANNED_ASCII_PHRASES = [
+  'dit me', 'du ma', 'du me', 'du con me', 'dit con me',
+  'con cac', 'cai lon', 'vai lon', 'cu cac',
+  'mat day', 'oc cho', 'ngu nguc', 'cho chet', 'me may', 'bo may',
+  'nha cai', 'tai xiu', 'ca do', 'ca cuoc', 'no hu', 'xoc dia',
+  'ban dam', 'ma tuy', 'hang trang', 'tu tu', 'giet nguoi',
+  'ear rape', 'bass boosted 1000', 'tieng ren', 'tieng het',
+  'clip nong', 'lo hang', 'phim sex', 'nhac che tuc',
+  'phan dong', 'chong pha', '18+', '18 cong', 'kich duc',
+];
+
+function extractYouTubeVideoId(rawUrl: string): string {
+  const raw = String(rawUrl || '').trim();
+  if (!raw) return '';
+  let candidate = raw;
+  if (!/^https?:\/\//i.test(candidate)) {
+    if (/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(candidate)) {
+      candidate = `https://${candidate}`;
+    } else {
+      return '';
+    }
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return '';
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  let id = '';
+  if (host === 'youtu.be') {
+    id = parsed.pathname.split('/').filter(Boolean)[0] || '';
+  } else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+    const path = parsed.pathname || '';
+    if (path === '/watch' || path === '/watch/') {
+      id = parsed.searchParams.get('v') || '';
+    } else {
+      const m = path.match(/^\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
+      if (m) id = m[1];
+    }
+  } else {
+    return '';
+  }
+  return YT_VIDEO_ID_RE.test(id) ? id : '';
+}
+
+function formatDurationMMSS(seconds: number): string {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function parseIso8601Duration(iso: string): number {
+  const m = String(iso || '').match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i);
+  if (!m) return 0;
+  return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+}
+
+function extractJsonObjectAfter(text: string, marker: string): any {
+  const idx = text.indexOf(marker);
+  if (idx === -1) return null;
+  const start = text.indexOf('{', idx + marker.length);
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          return JSON.parse(text.slice(start, i + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function validateYouTubeTitleAndChannel(title: string, channelTitle = ''): { ok: boolean; error: string } {
+  const cleanTitle = String(title || '').replace(/\s+/g, ' ').trim();
+  const cleanChannel = String(channelTitle || '').replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) {
+    return { ok: false, error: 'Không lấy được tên bài hát từ YouTube.' };
+  }
+  const combinedRaw = `${cleanTitle} ${cleanChannel}`.trim();
+  if (YT_URL_IN_TITLE_RE.test(combinedRaw)) {
+    return { ok: false, error: 'Tên bài hát hoặc kênh chứa đường link quảng cáo không phù hợp.' };
+  }
+  if (YT_PHONE_IN_TITLE_RE.test(combinedRaw)) {
+    return { ok: false, error: 'Tên bài hát hoặc kênh chứa số điện thoại không phù hợp.' };
+  }
+  const nfcLower = combinedRaw.normalize('NFC').toLowerCase();
+  const paddedNfc = ` ${nfcLower} `;
+  for (const phrase of YT_BANNED_ACCENTED_VN_PHRASES) {
+    if (paddedNfc.includes(phrase)) {
+      return { ok: false, error: 'Tên bài hát hoặc kênh chứa nội dung không phù hợp trên sóng Live.' };
+    }
+  }
+  const rawTokens = nfcLower.match(/[\p{L}\p{N}]+/gu) || [];
+  for (const tok of rawTokens) {
+    if (YT_BANNED_ACCENTED_VN_TOKENS.has(tok) || YT_BANNED_RAW_UNACCENTED_TOKENS.has(tok)) {
+      return { ok: false, error: 'Tên bài hát hoặc kênh chứa nội dung không phù hợp trên sóng Live.' };
+    }
+  }
+  const asciiNorm = stripAccents(nfcLower);
+  const asciiCollapsed = asciiNorm.replace(/\b([a-z])(?:[.\-_*+]\s*([a-z])){1,6}\b/gi, (m) =>
+    m.replace(/[.\-_*+\s]+/g, '')
+  );
+  const paddedAscii = ` ${asciiNorm} `;
+  const paddedCollapsed = ` ${asciiCollapsed} `;
+  for (const phrase of YT_BANNED_ASCII_PHRASES) {
+    if (paddedAscii.includes(phrase) || paddedCollapsed.includes(phrase)) {
+      return { ok: false, error: 'Tên bài hát hoặc kênh chứa nội dung không phù hợp trên sóng Live.' };
+    }
+  }
+  const asciiTokens = asciiCollapsed.match(/[a-z0-9+]+/g) || [];
+  for (const tok of asciiTokens) {
+    if (YT_BANNED_UNAMBIGUOUS_TOKENS.has(tok)) {
+      return { ok: false, error: 'Tên bài hát hoặc kênh chứa nội dung không phù hợp trên sóng Live.' };
+    }
+  }
+  return { ok: true, error: '' };
+}
+
+function parseYouTubePlayerData(videoId: string, data: any): any {
+  if (!data || typeof data !== 'object') return null;
+  const vd = data.videoDetails || {};
+  const ps = data.playabilityStatus || {};
+  const micro = data.microformat?.playerMicroformatRenderer || {};
+  const status = String(ps.status || '').toUpperCase();
+  const reason = String(ps.reason || '').trim();
+  if (status === 'ERROR' || status === 'UNPLAYABLE') {
+    return { videoId, playable: false, unplayableReason: reason || 'Video YouTube không tồn tại hoặc không khả dụng.' };
+  }
+  if (status === 'LOGIN_REQUIRED') {
+    const isAge = /age|tuổi|confirm your age/i.test(reason);
+    const isBot = /bot|sign in to confirm/i.test(reason);
+    if (isBot) return null;
+    return {
+      videoId,
+      playable: false,
+      isAgeRestricted: isAge,
+      unplayableReason: isAge
+        ? 'Video bị giới hạn độ tuổi (18+) nên không được phép phát trên Live.'
+        : 'Video YouTube ở chế độ riêng tư hoặc yêu cầu đăng nhập.',
+    };
+  }
+  const title = String(vd.title || micro.title?.simpleText || '').trim();
+  const channelTitle = String(vd.author || micro.ownerChannelName || '').trim();
+  const durationSeconds = Number(vd.lengthSeconds || micro.lengthSeconds || 0);
+  const isLiveNow =
+    vd.isLive === true ||
+    micro.liveBroadcastDetails?.isLiveNow === true ||
+    (vd.isLiveContent === true && durationSeconds === 0);
+  const isFamilySafe = micro.isFamilySafe !== false;
+  if (!title && durationSeconds <= 0) return null;
+  return {
+    videoId,
+    playable: status === 'OK' || (!status && durationSeconds > 0),
+    title,
+    channelTitle,
+    durationSeconds,
+    isLive: isLiveNow,
+    isFamilySafe,
+    isAgeRestricted: !isFamilySafe,
+    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+  };
+}
+
+async function verifyYouTubeSongServerSide(rawUrl: string): Promise<any> {
+  const videoId = extractYouTubeVideoId(rawUrl);
+  if (!videoId) {
+    return { ok: false, error: 'Link YouTube không hợp lệ. Vui lòng dán link youtube.com hoặc youtu.be.' };
+  }
+
+  let meta: any = null;
+  const ytApiKey = Deno.env.get('YOUTUBE_API_KEY') ?? '';
+  if (ytApiKey) {
+    try {
+      const apiUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,status&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(ytApiKey)}`;
+      const resp = await fetch(apiUrl, { signal: AbortSignal.timeout(6000) });
+      if (resp.ok) {
+        const data = await resp.json();
+        const item = Array.isArray(data?.items) ? data.items[0] : null;
+        if (!item) {
+          meta = { videoId, playable: false, unplayableReason: 'Không tìm thấy video YouTube (đã xóa hoặc riêng tư).' };
+        } else {
+          const snippet = item.snippet || {};
+          const details = item.contentDetails || {};
+          const st = item.status || {};
+          const privacy = String(st.privacyStatus || '').toLowerCase();
+          const isAge = details.contentRating?.ytRating === 'ytAgeRestricted';
+          meta = {
+            videoId,
+            playable: privacy === 'public' || privacy === 'unlisted',
+            unplayableReason: privacy === 'private' ? 'Video YouTube đang ở chế độ riêng tư.' : '',
+            title: String(snippet.title || '').trim(),
+            channelTitle: String(snippet.channelTitle || '').trim(),
+            durationSeconds: parseIso8601Duration(details.duration),
+            isLive: snippet.liveBroadcastContent === 'live' || snippet.liveBroadcastContent === 'upcoming',
+            isFamilySafe: !isAge,
+            isAgeRestricted: isAge,
+            thumbnailUrl: snippet.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          };
+        }
+      }
+    } catch { /* fallback below */ }
+  }
+
+  if (!meta) {
+    try {
+      const resp = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=vi&bpctr=9999999999`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
+          Cookie: 'CONSENT=YES+cb.20210328-17-p0.en+FX+667',
+        },
+        signal: AbortSignal.timeout(6500),
+      });
+      if (resp.ok) {
+        const html = await resp.text();
+        const playerData =
+          extractJsonObjectAfter(html, 'var ytInitialPlayerResponse =') ||
+          extractJsonObjectAfter(html, 'ytInitialPlayerResponse =');
+        meta = parseYouTubePlayerData(videoId, playerData);
+      }
+    } catch { /* fallback below */ }
+  }
+
+  if (!meta) {
+    const clients = [
+      { clientName: 'ANDROID_VR', clientVersion: '1.60.19', hl: 'vi', gl: 'VN' },
+      { clientName: 'IOS', clientVersion: '19.29.1', deviceModel: 'iPhone16,2', hl: 'vi', gl: 'VN' },
+    ];
+    for (const client of clients) {
+      try {
+        const resp = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ context: { client }, videoId }),
+          signal: AbortSignal.timeout(5500),
+        });
+        if (!resp.ok) continue;
+        const data = await resp.json();
+        const parsed = parseYouTubePlayerData(videoId, data);
+        if (parsed) {
+          meta = parsed;
+          break;
+        }
+      } catch { /* try next */ }
+    }
+  }
+
+  if (!meta) {
+    return { ok: false, error: 'Không thể xác minh thời lượng video YouTube lúc này. Vui lòng thử lại hoặc đổi link khác.' };
+  }
+  if (meta.playable === false) {
+    return { ok: false, error: meta.unplayableReason || 'Video YouTube riêng tư hoặc không khả dụng.' };
+  }
+  if (meta.isLive === true) {
+    return { ok: false, error: 'Không hỗ trợ phát video livestream trực tiếp.' };
+  }
+  if (meta.isFamilySafe === false || meta.isAgeRestricted === true) {
+    return { ok: false, error: 'Video bị giới hạn độ tuổi (18+) nên không được phép phát trên Live.' };
+  }
+  const dur = Math.floor(Number(meta.durationSeconds) || 0);
+  if (dur <= 0) {
+    return { ok: false, error: 'Không xác định được thời lượng video YouTube.' };
+  }
+  if (dur > YOUTUBE_SONG_MAX_DURATION_SEC) {
+    return { ok: false, error: `Video dài ${formatDurationMMSS(dur)}, vượt giới hạn tối đa ${Math.floor(YOUTUBE_SONG_MAX_DURATION_SEC / 60)} phút.` };
+  }
+  const titleCheck = validateYouTubeTitleAndChannel(meta.title, meta.channelTitle);
+  if (!titleCheck.ok) {
+    return { ok: false, error: titleCheck.error };
+  }
+  return {
+    ok: true,
+    videoId,
+    url: `https://www.youtube.com/watch?v=${videoId}`,
+    title: String(meta.title || '').trim(),
+    channelTitle: String(meta.channelTitle || '').trim(),
+    durationSeconds: dur,
+    durationText: formatDurationMMSS(dur),
+    thumbnailUrl: meta.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+  };
+}
+
 function getDonateMessageMaxLen(amount: number): number {
   const amt = Math.max(0, Math.floor(Number(amount) || 0));
   const steps = Math.floor(amt / DONATE_MSG_BONUS_STEP_VND);
@@ -110,8 +439,17 @@ serve(async (req) => {
       nickname,
       avatarUrl,
       donateMessage,
-      ttsVoice
+      ttsVoice,
+      youtubeUrl
     } = body
+
+    if (purpose === 'youtube_preview') {
+      const previewRes = await verifyYouTubeSongServerSide(String(youtubeUrl || ''));
+      return new Response(JSON.stringify(previewRes), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200
+      });
+    }
 
     const PayOSClass = (PayOS as any).PayOS || (PayOS as any).default || PayOS;
     const payos = new PayOSClass(
@@ -137,6 +475,29 @@ serve(async (req) => {
       const msgCheck = validateLiveDonateMessage(String(donateMessage || ''), maxMsgLen);
       if (!msgCheck.ok) {
         return new Response(JSON.stringify({ error: msgCheck.error || "Lời nhắn không hợp lệ!" }), { status: 400, headers: corsHeaders });
+      }
+
+      let verifiedYoutubeSong: any = null;
+      const rawYoutubeUrl = String(youtubeUrl || '').trim();
+      if (rawYoutubeUrl) {
+        if (parsedAmount < YOUTUBE_SONG_MIN_AMOUNT) {
+          return new Response(
+            JSON.stringify({ error: `Yêu cầu mở nhạc YouTube áp dụng từ ${YOUTUBE_SONG_MIN_AMOUNT.toLocaleString('vi-VN')}đ trở lên!` }),
+            { status: 400, headers: corsHeaders }
+          );
+        }
+        const ytCheck = await verifyYouTubeSongServerSide(rawYoutubeUrl);
+        if (!ytCheck.ok) {
+          return new Response(JSON.stringify({ error: ytCheck.error || "Link YouTube không hợp lệ!" }), { status: 400, headers: corsHeaders });
+        }
+        verifiedYoutubeSong = {
+          video_id: ytCheck.videoId,
+          url: ytCheck.url,
+          title: ytCheck.title,
+          channel_title: ytCheck.channelTitle,
+          duration_seconds: ytCheck.durationSeconds,
+          thumbnail_url: ytCheck.thumbnailUrl,
+        };
       }
 
       let resolvedAvatarUrl = String(avatarUrl || '').trim();
@@ -198,6 +559,7 @@ serve(async (req) => {
           avatar_url: resolvedAvatarUrl,
           message: msgCheck.cleaned,
           tts_voice: cleanVoice,
+          ...(verifiedYoutubeSong ? { youtube_song: verifiedYoutubeSong } : {}),
           web_user_id: userId || 'guest',
           created_ts: Date.now()
         }),
