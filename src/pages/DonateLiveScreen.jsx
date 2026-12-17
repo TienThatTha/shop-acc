@@ -183,6 +183,7 @@ const DonateLiveScreen = ({
   const [youtubeInput, setYoutubeInput] = useState('');
   const [youtubeStatus, setYoutubeStatus] = useState('idle'); // 'idle' | 'checking' | 'valid' | 'invalid'
   const [youtubeInfo, setYoutubeInfo] = useState(null);
+  const [youtubePreview, setYoutubePreview] = useState(null);
   const [youtubeError, setYoutubeError] = useState('');
   const [selectedVoice, setSelectedVoice] = useState('tt_nu_vn');
   const [isCustomVoiceEnabled, setIsCustomVoiceEnabled] = useState(false);
@@ -223,6 +224,7 @@ const DonateLiveScreen = ({
     if (!raw) {
       setYoutubeStatus('idle');
       setYoutubeInfo(null);
+      setYoutubePreview(null);
       setYoutubeError('');
       return undefined;
     }
@@ -231,6 +233,7 @@ const DonateLiveScreen = ({
     if (!vid) {
       setYoutubeStatus('invalid');
       setYoutubeInfo(null);
+      setYoutubePreview(null);
       setYoutubeError('Link YouTube không hợp lệ. Vui lòng dán link youtube.com hoặc youtu.be.');
       return undefined;
     }
@@ -238,6 +241,13 @@ const DonateLiveScreen = ({
     let cancelled = false;
     setYoutubeStatus('checking');
     setYoutubeInfo(null);
+    setYoutubePreview({
+      videoId: vid,
+      thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      title: '',
+      channelTitle: '',
+      durationText: ''
+    });
     setYoutubeError('');
 
     const timer = setTimeout(async () => {
@@ -272,16 +282,19 @@ const DonateLiveScreen = ({
         if (result?.ok) {
           setYoutubeStatus('valid');
           setYoutubeInfo(result);
+          setYoutubePreview(result);
           setYoutubeError('');
         } else {
           setYoutubeStatus('invalid');
           setYoutubeInfo(null);
+          setYoutubePreview(result?.preview || null);
           setYoutubeError(result?.error || 'Không thể kiểm tra video YouTube lúc này. Vui lòng thử lại.');
         }
       } catch {
         if (!cancelled) {
           setYoutubeStatus('invalid');
           setYoutubeInfo(null);
+          setYoutubePreview(null);
           setYoutubeError('Lỗi kết nối khi kiểm tra link YouTube. Vui lòng thử lại.');
         }
       }
@@ -460,6 +473,7 @@ const DonateLiveScreen = ({
       setYoutubeInput('');
       setYoutubeStatus('idle');
       setYoutubeInfo(null);
+      setYoutubePreview(null);
       setYoutubeError('');
       ctx.showToast?.(
         ctx.songTitle
@@ -710,6 +724,29 @@ const DonateLiveScreen = ({
                       <span className="tabular-nums font-bold text-[#0D8A5E] text-base">{formatVND(payosData.amount)}</span>
                     </div>
                   </div>
+                  {isYoutubeEnabled && youtubeStatus === 'valid' && youtubeInfo && (
+                    <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
+                      <div className="relative w-20 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#A7F3D0]">
+                        <img
+                          src={youtubeInfo.thumbnailUrl}
+                          alt={youtubeInfo.title}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-white text-[10px] font-semibold tabular-nums leading-none">
+                          {youtubeInfo.durationText || formatDurationMMSS(youtubeInfo.durationSeconds)}
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-semibold text-[#0D8A5E] flex items-center gap-1">
+                          <YouTubeLogo className="w-4 h-3" />
+                          <span>Bài hát sẽ phát trên Live</span>
+                        </div>
+                        <div className="text-xs font-semibold text-[#0D1117] line-clamp-1 mt-0.5">
+                          {youtubeInfo.title}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <p className="text-xs text-[#4B5563] leading-relaxed">
                     Mở App Ngân hàng hoặc Ví MoMo quét mã để chuyển khoản, giữ nguyên màn hình 1–2 giây để xác nhận tự động.
                   </p>
@@ -1017,42 +1054,92 @@ const DonateLiveScreen = ({
                         )}
                       </div>
 
-                      {youtubeStatus === 'checking' && (
-                        <div className="flex items-center gap-2 text-xs text-[#0A58CA] font-medium">
-                          <RefreshCw size={13} className="animate-spin shrink-0" aria-hidden="true" />
-                          <span>Đang kiểm tra thời lượng và duyệt tên bài hát…</span>
+                      {youtubeStatus === 'checking' && youtubePreview && (
+                        <div className="flex items-center gap-3 p-3 rounded-xl bg-[#EEF1F5]/70 border border-[#E2E6ED]">
+                          <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#E2E6ED] bg-[#0F131B]">
+                            <img
+                              src={youtubePreview.thumbnailUrl}
+                              alt="Đang kiểm tra video YouTube"
+                              className="w-full h-full object-cover opacity-80"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-2 text-xs text-[#0A58CA] font-semibold">
+                              <RefreshCw size={13} className="animate-spin shrink-0" aria-hidden="true" />
+                              <span>Đang kiểm tra thời lượng &amp; tên bài hát…</span>
+                            </div>
+                            <p className="text-[11px] text-[#6B7280]">
+                              Hệ thống đang tự động duyệt video trước khi tạo mã QR.
+                            </p>
+                          </div>
                         </div>
                       )}
 
                       {youtubeStatus === 'invalid' && youtubeError && (
-                        <p className="text-xs text-[#C81B3A] font-medium flex items-start gap-1.5">
-                          <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
-                          <span>{youtubeError}</span>
-                        </p>
+                        youtubePreview ? (
+                          <div className="flex items-center gap-3 p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA]">
+                            <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#FECACA] bg-[#0F131B]">
+                              <img
+                                src={youtubePreview.thumbnailUrl}
+                                alt={youtubePreview.title || 'Video YouTube không hợp lệ'}
+                                className="w-full h-full object-cover"
+                              />
+                              {(youtubePreview.durationText || youtubePreview.isLive) && (
+                                <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-[#DC2626] text-white text-[10px] font-bold tabular-nums leading-none">
+                                  {youtubePreview.isLive ? 'LIVE' : youtubePreview.durationText}
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              {youtubePreview.title && (
+                                <div className="text-xs sm:text-sm font-bold text-[#0D1117] line-clamp-2 leading-snug">
+                                  {youtubePreview.title}
+                                </div>
+                              )}
+                              {youtubePreview.channelTitle && (
+                                <div className="text-[11px] text-[#4B5563] truncate mt-0.5">
+                                  {youtubePreview.channelTitle}
+                                </div>
+                              )}
+                              <p className="text-xs text-[#C81B3A] font-semibold mt-1.5 flex items-start gap-1">
+                                <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>{youtubeError}</span>
+                              </p>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-[#C81B3A] font-medium flex items-start gap-1.5">
+                            <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{youtubeError}</span>
+                          </p>
+                        )
                       )}
 
                       {youtubeStatus === 'valid' && youtubeInfo && (
-                        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
-                          <img
-                            src={youtubeInfo.thumbnailUrl}
-                            alt={youtubeInfo.title}
-                            width={80}
-                            height={45}
-                            className="w-20 h-12 rounded-lg object-cover shrink-0 border border-[#A7F3D0]"
-                          />
+                        <div className="flex items-center gap-3.5 p-3 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
+                          <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#A7F3D0] bg-[#0F131B]">
+                            <img
+                              src={youtubeInfo.thumbnailUrl}
+                              alt={youtubeInfo.title}
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-semibold tabular-nums leading-none">
+                              {youtubeInfo.durationText || formatDurationMMSS(youtubeInfo.durationSeconds)}
+                            </span>
+                          </div>
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-[#0D1117] line-clamp-2 leading-snug">
+                            <div className="text-xs sm:text-sm font-bold text-[#0D1117] line-clamp-2 leading-snug">
                               {youtubeInfo.title}
                             </div>
-                            <div className="flex items-center gap-2 mt-1 flex-wrap">
-                              {youtubeInfo.channelTitle && (
-                                <span className="text-[11px] text-[#4B5563] truncate max-w-[180px]">
-                                  {youtubeInfo.channelTitle}
-                                </span>
-                              )}
+                            {youtubeInfo.channelTitle && (
+                              <div className="text-xs text-[#4B5563] truncate mt-0.5">
+                                {youtubeInfo.channelTitle}
+                              </div>
+                            )}
+                            <div className="mt-1.5">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFFFF] border border-[#A7F3D0] text-[11px] font-semibold text-[#0D8A5E] tabular-nums">
                                 <CheckCircle2 size={11} aria-hidden="true" />
-                                <span>Đã duyệt • {youtubeInfo.durationText || formatDurationMMSS(youtubeInfo.durationSeconds)}</span>
+                                <span>Đã duyệt • Sẵn sàng phát trên Live</span>
                               </span>
                             </div>
                           </div>

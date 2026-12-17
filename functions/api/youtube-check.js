@@ -260,7 +260,20 @@ export async function onRequestPost(context) {
 
   const check = validateYouTubeSongMetadata(meta);
   if (!check.ok) {
-    return new Response(JSON.stringify({ ok: false, error: check.error }), {
+    const isTitleBlocked = /tên bài hát|nội dung không phù hợp|đường link|số điện thoại/i.test(check.error || '');
+    const durSec = Math.max(0, Math.floor(Number(meta.durationSeconds) || 0));
+    const preview = meta.title
+      ? {
+          videoId,
+          title: isTitleBlocked ? 'Video bị chặn do tiêu đề không phù hợp' : String(meta.title || '').trim(),
+          channelTitle: isTitleBlocked ? '' : String(meta.channelTitle || '').trim(),
+          durationSeconds: durSec,
+          durationText: durSec > 0 ? formatDurationMMSS(durSec) : '',
+          isLive: meta.isLive === true,
+          thumbnailUrl: meta.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        }
+      : null;
+    return new Response(JSON.stringify({ ok: false, error: check.error, ...(preview ? { preview } : {}) }), {
       status: 200,
       headers: CORS_HEADERS,
     });
