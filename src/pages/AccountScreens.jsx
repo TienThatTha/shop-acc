@@ -13,6 +13,7 @@ import {
   enforceNumberInput,
   getCustomerFriendlyError,
   compressImageFile,
+  getShopImageCompressionOptions,
   uploadToImgBB
 } from '../utils/shopHelpers';
 import { formatVnd } from '../utils/installmentHelpers';
@@ -83,13 +84,7 @@ export const SecurityScreen = ({
     try {
       let fileToUpload = file;
       try {
-        fileToUpload = await compressImageFile(file, {
-          maxSizeMB: 0.2,
-          maxWidthOrHeight: 512,
-          useWebWorker: true,
-          fileType: 'image/webp',
-          initialQuality: 0.85
-        });
+        fileToUpload = await compressImageFile(file, getShopImageCompressionOptions('avatar'));
       } catch (compErr) {
         console.warn('Bỏ qua nén avatar, dùng file gốc:', compErr);
       }

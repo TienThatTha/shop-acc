@@ -13,7 +13,7 @@ import cayCupPromoImg from '../assets/cay_cup_promo.webp';
 import { createDefaultCupService, resolveCupTiers } from '../utils/cupBoostHelpers';
 const WizardAdminPanel = lazy(() => import('../components/WizardAdminPanel'));
 import {
-  compressImageFile, uploadToImgBB, fetchRentKycPhotoUrl,
+  compressImageFile, getShopImageCompressionOptions, uploadToImgBB, fetchRentKycPhotoUrl,
   getWheelNotifyFallback, saveWheelNotifyFallback,
   formatDateTimeLocal, getRecordTime, getActiveStatus, enforceNumberInput
 } from '../utils/shopHelpers';
@@ -270,14 +270,8 @@ const AdminScreen = ({
     const files = Array.from(e.target.files);
     if (!files.length) return;
 
-    // Tối ưu hóa: Nén ảnh chất lượng cao (WebP, 1440px, Tối đa 0.35MB)
-    const options = {
-      maxSizeMB: 0.35,
-      maxWidthOrHeight: 1440,
-      useWebWorker: true,
-      fileType: "image/webp",
-      initialQuality: 0.85
-    };
+    // Tối ưu hóa: Nén ảnh sắc nét (1920px, <= 0.7MB, WebP hoặc tự fallback JPEG trên Safari/iOS)
+    const options = getShopImageCompressionOptions('account');
 
     try {
       if (isCover && files[0]) {
@@ -302,7 +296,7 @@ const AdminScreen = ({
   const handleAccGameAvatarUpload = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      const options = { maxSizeMB: 0.35, maxWidthOrHeight: 1440, useWebWorker: true, fileType: "image/webp", initialQuality: 0.85 };
+      const options = getShopImageCompressionOptions('icon');
       try {
         const compressedFile = await compressImageFile(file, options);
         const reader = new FileReader();
@@ -617,13 +611,7 @@ const AdminScreen = ({
   const handleBoostingImageUpload = async (e) => {
     const files = Array.from(e.target.files);
     if (files.length > 0) {
-      const options = {
-        maxSizeMB: 0.35,
-        maxWidthOrHeight: 1440,
-        useWebWorker: true,
-        fileType: "image/webp",
-        initialQuality: 0.85
-      };
+      const options = getShopImageCompressionOptions('account');
       try {
         const promises = files.map(async (file) => {
           let targetFile = file;
@@ -650,13 +638,7 @@ const AdminScreen = ({
   const handleGameAvatarUpload = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      const options = {
-        maxSizeMB: 0.35,
-        maxWidthOrHeight: 1440,
-        useWebWorker: true,
-        fileType: "image/webp",
-        initialQuality: 0.85
-      };
+      const options = getShopImageCompressionOptions('icon');
       try {
         const compressedFile = await compressImageFile(file, options);
         const reader = new FileReader();
@@ -674,13 +656,7 @@ const AdminScreen = ({
   const handleWheelImageUpload = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      const options = {
-        maxSizeMB: 0.35,
-        maxWidthOrHeight: 1440,
-        useWebWorker: true,
-        fileType: "image/webp",
-        initialQuality: 0.85
-      };
+      const options = getShopImageCompressionOptions('icon');
       try {
         const compressedFile = await compressImageFile(file, options);
         const reader = new FileReader();

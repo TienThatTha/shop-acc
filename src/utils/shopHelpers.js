@@ -1,4 +1,12 @@
 import { supabase } from '../supabaseClient';
+import {
+  getPreferredUploadImageType,
+  getShopImageCompressionOptions,
+  normalizeCompressionOptions,
+  shouldRetryAsJpeg,
+} from './imageCompressionHelpers';
+
+export { getPreferredUploadImageType, getShopImageCompressionOptions };
 
 let _imageCompressionPromise = null;
 export const compressImageFile = async (file, options) => {
@@ -6,7 +14,16 @@ export const compressImageFile = async (file, options) => {
     _imageCompressionPromise = import('browser-image-compression').then((m) => m.default);
   }
   const compress = await _imageCompressionPromise;
-  return compress(file, options);
+  const normalizedOptions = normalizeCompressionOptions(options);
+  const compressed = await compress(file, normalizedOptions);
+  if (shouldRetryAsJpeg(options, compressed)) {
+    return compress(file, {
+      ...normalizedOptions,
+      fileType: 'image/jpeg',
+      useWebWorker: false,
+    });
+  }
+  return compressed;
 };
 
 // Helper lưu cấu hình bật/tắt thông báo cho từng món vòng quay (chống lỗi schema & sync realtime)
@@ -192,6 +209,7 @@ const compressKycImageToJpegDataUrl = async (file) => {
       useWebWorker: true,
       fileType: 'image/jpeg',
       initialQuality: 0.82,
+      alwaysKeepResolution: true,
     });
   } catch (compErr) {
     console.warn('Bỏ qua nén ảnh KYC, dùng tệp gốc:', compErr);

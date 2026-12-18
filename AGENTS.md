@@ -17,7 +17,7 @@
 - [`public/play/index.html`](public/play/index.html): vào thẳng `https://game.shoptiengaming.com` (song song kiểm tra `mtc_game_config` với cache 60s), vẫn giữ 3 tầng dự phòng khi server nhà tắt.
 
 ## 3. Quy tắc bảo vệ Free Tier Supabase & Cloudflare R2 (KHÔNG LÀM HẾT DUNG LƯỢNG / MẤT DATA)
-- **Không lưu ảnh `data:image/` (base64) vào bảng Supabase DB**. Mọi upload mới phải nén WebP (`<= 0,35 MB`, avatar `<= 0,2 MB`) rồi đi qua `/api/upload-r2` (hoặc dự phòng ImgBB).
+- **Không lưu ảnh `data:image/` (base64) vào bảng Supabase DB**. Mọi upload mới phải nén qua `getShopImageCompressionOptions` (`<= 0,7 MB` / `1920px` cho ảnh shop/acc, `<= 0,35 MB` cho icon, `<= 0,2 MB` cho avatar; ưu tiên WebP và tự fallback JPEG trên Safari/iOS với `alwaysKeepResolution: true`) rồi đi qua `/api/upload-r2` (hoặc dự phòng ImgBB).
 - **Không xóa file ảnh trùng tên trong `public/`** (nhiều dòng dữ liệu cũ trong DB vẫn trỏ đường dẫn `/...` hoặc `/game-assets/...`). Khi thêm/thay ảnh tĩnh hoặc file tải mới trong `public/`, chạy đồng bộ lên R2 từ thư mục cha:
   ```powershell
   python ..\tools\shop_r2_sync.py
