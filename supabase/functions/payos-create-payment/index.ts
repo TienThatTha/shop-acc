@@ -37,6 +37,27 @@ const DONATE_MSG_BONUS_STEP_VND = 10000;
 const DONATE_MSG_BONUS_CHARS_PER_STEP = 50;
 const DONATE_MSG_HARD_CAP = 10000;
 
+const CUSTOM_VOICE_MIN_AMOUNT = 10000;
+const ALLOWED_TTS_VOICES = new Set([
+  'hoaimy', 'namminh', 'gtts', 'tt_nu_vn', 'tt_nam_vn', 'hoaimy_hd', 'harper_vn', 'grant_vn',
+  'grant_cskh', 'grant_narrator',
+  'gpt_nova', 'gpt_shimmer', 'gpt_alloy', 'gpt_echo', 'gpt_onyx', 'gpt_fable', 'gpt_ash',
+  'tt_jessie', 'tt_ghostface', 'tt_stitch', 'tt_rocket', 'tt_c3po', 'tt_chewbacca', 'tt_grinch',
+  'tt_funny', 'tt_wizard', 'tt_opera', 'tt_lobby', 'tt_silly_sing', 'tt_glorious', 'tt_disney',
+  'fx_chipmunk', 'fx_megaphone', 'fx_fan', 'fx_robot', 'fx_god', 'fx_demon',
+  'davis_funny', 'nancy_funny', 'nancy_shy', 'loli_angry', 'loli_sad', 'phoebe_sad', 'derek_hype',
+  'xiaoxiao_poem', 'chibi_cn', 'be_cute', 'tram_ngau', 'xiaoyou_loli', 'rap_nhanh', 'ba_lao',
+  'ava_tay', 'andrew_us', 'ada_uk', 'ryan_uk', 'nanami_jp', 'masaru_jp', 'sunhi_kr', 'hyunsu_kr',
+  'xiaoxiao_cn', 'yunfan_cn', 'hsiaochen_tw', 'premwadee_th', 'pattara_th',
+  'vivienne_fr', 'remy_fr', 'seraphina_de', 'ximena_es', 'arjun_in',
+  'hamed_dubai', 'giuseppe_it', 'ahmet_tr', 'perla_hk', 'thalita_br'
+]);
+
+function isPermanentAvatar(rawUrl: string): boolean {
+  const u = String(rawUrl || '').trim();
+  return u.includes('/storage/v1/object/public/tiktok-avatars/') && /^https?:\/\//i.test(u);
+}
+
 const YOUTUBE_SONG_MIN_AMOUNT = 5000;
 const YOUTUBE_SONG_MAX_DURATION_SEC = 420;
 const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -451,6 +472,310 @@ serve(async (req) => {
       });
     }
 
+    if (purpose === 'live_donate_wallet') {
+      const authHeader = req.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!token) {
+        return new Response(
+          JSON.stringify({ error: 'Vui lòng đăng nhập lại để ủng hộ bằng Ví Shop!' }),
+          { status: 401, headers: corsHeaders }
+        );
+      }
+
+      const { data: authData, error: authErr } = await supabaseAdmin.auth.getUser(token);
+      const authUser = authData?.user;
+      if (authErr || !authUser?.id) {
+        return new Response(
+          JSON.stringify({ error: 'Vui lòng đăng nhập lại để ủng hộ bằng Ví Shop!' }),
+          { status: 401, headers: corsHeaders }
+        );
+      }
+
+      const parsedAmount = Math.floor(Number(amount) || 0);
+      const cleanUid = String(tiktokUid || '').trim().replace(/^@/, '').toLowerCase();
+      const cleanNick = String(nickname || cleanUid).trim().slice(0, 80) || cleanUid;
+
+      if (!cleanUid) {
+        return new Response(JSON.stringify({ error: "Vui lòng nhập hoặc chọn @ID TikTok!" }), { status: 400, headers: corsHeaders });
+      }
+      if (parsedAmount < 5000) {
+        return new Response(JSON.stringify({ error: "Số tiền Donate Live tối thiểu là 5.000đ!" }), { status: 400, headers: corsHeaders });
+      }
+
+      const maxMsgLen = getDonateMessageMaxLen(parsedAmount);
+      const msgCheck = validateLiveDonateMessage(String(donateMessage || ''), maxMsgLen);
+      if (!msgCheck.ok) {
+        return new Response(JSON.stringify({ error: msgCheck.error || "Lời nhắn không hợp lệ!" }), { status: 400, headers: corsHeaders });
+      }
+
+      let verifiedYoutubeSong: any = null;
+      const rawYoutubeUrl = String(youtubeUrl || '').trim();
+      if (rawYoutubeUrl) {
+        if (parsedAmount < YOUTUBE_SONG_MIN_AMOUNT) {
+          return new Response(
+            JSON.stringify({ error: `Yêu cầu mở nhạc YouTube áp dụng từ ${YOUTUBE_SONG_MIN_AMOUNT.toLocaleString('vi-VN')}đ trở lên!` }),
+            { status: 400, headers: corsHeaders }
+          );
+        }
+        const ytCheck = await verifyYouTubeSongServerSide(rawYoutubeUrl);
+        if (!ytCheck.ok) {
+          return new Response(JSON.stringify({ error: ytCheck.error || "Link YouTube không hợp lệ!" }), { status: 400, headers: corsHeaders });
+        }
+        verifiedYoutubeSong = {
+          video_id: ytCheck.videoId,
+          url: ytCheck.url,
+          title: ytCheck.title,
+          channel_title: ytCheck.channelTitle,
+          duration_seconds: ytCheck.durationSeconds,
+          thumbnail_url: ytCheck.thumbnailUrl,
+        };
+      }
+
+      const rawVoice = String(ttsVoice || 'tt_nu_vn').trim().toLowerCase();
+      const cleanVoice = (parsedAmount >= CUSTOM_VOICE_MIN_AMOUNT && ALLOWED_TTS_VOICES.has(rawVoice)) ? rawVoice : 'tt_nu_vn';
+
+      let resolvedAvatarUrl = String(avatarUrl || '').trim();
+      if (!isUsablePublicAvatar(resolvedAvatarUrl)) {
+        resolvedAvatarUrl = '';
+        try {
+          const { data: gpRow } = await supabaseAdmin
+            .from('game_players')
+            .select('avatar_url')
+            .eq('user_id', cleanUid)
+            .maybeSingle();
+          const gpAv = String(gpRow?.avatar_url || '').trim();
+          if (isUsablePublicAvatar(gpAv)) {
+            resolvedAvatarUrl = gpAv;
+          }
+        } catch (_e) { /* ignore */ }
+      }
+
+      const { data: userRow, error: userErr } = await supabaseAdmin
+        .from('users')
+        .select('*')
+        .eq('id', authUser.id)
+        .maybeSingle();
+      if (userErr || !userRow) {
+        return new Response(JSON.stringify({ error: 'Không tìm thấy tài khoản ví người dùng!' }), { status: 404, headers: corsHeaders });
+      }
+
+      const walletOrderCode = Number(String(Date.now()).slice(-9));
+      const orderId = `WALLET_DNT_${walletOrderCode}`;
+      const txId = `TX_WALLET_DNT_${walletOrderCode}`;
+      const createdTs = Date.now();
+      const now = new Date();
+      const nowDateStr =
+        now.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) +
+        ' ' +
+        now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+      const userClient = createClient(
+        Deno.env.get('SUPABASE_URL') ?? '',
+        Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+        { global: { headers: { Authorization: `Bearer ${token}` } } }
+      );
+
+      const txData = {
+        id: txId,
+        user: userRow.name || userRow.phone || cleanNick,
+        action: `Donate Live [@${cleanUid}]${verifiedYoutubeSong ? ' + Nhạc YT' : ''}`,
+        amount: parsedAmount,
+        date: nowDateStr,
+        status: 'Thành công',
+        type: 'live_donate',
+        accDetails: {
+          orderId,
+          tiktokUid: cleanUid,
+          nickname: cleanNick,
+          message: msgCheck.cleaned,
+          songTitle: verifiedYoutubeSong?.title || '',
+          balanceAfter: Math.max(0, (Number(userRow.balance) || 0) - parsedAmount),
+          fundAfter: Number(userRow.rentFund) || 0,
+        },
+      };
+
+      const { data: rpcData, error: rpcErr } = await userClient.rpc('rpc_client_spend', {
+        p_amount: parsedAmount,
+        p_fund_amount: 0,
+        p_tx_data: txData,
+      });
+
+      if (rpcErr || !rpcData?.success) {
+        return new Response(
+          JSON.stringify({ error: rpcData?.message || rpcErr?.message || 'Số dư ví không đủ!' }),
+          { status: 400, headers: corsHeaders }
+        );
+      }
+
+      const { error: gameOrderErr } = await supabaseAdmin
+        .from('game_orders')
+        .upsert([{
+          id: orderId,
+          user_id: cleanUid,
+          nickname: cleanNick,
+          web_user: authUser.id,
+          package_id: 'live_bank_donate',
+          package_name: 'Donate Live (Ví Shop)',
+          price: parsedAmount,
+          rewards: {
+            purpose: 'live_donate',
+            payment_method: 'wallet',
+            order_code: walletOrderCode,
+            transaction_ref: orderId,
+            message: msgCheck.cleaned,
+            tts_voice: cleanVoice,
+            ...(verifiedYoutubeSong ? { youtube_song: verifiedYoutubeSong } : {}),
+            avatar_url: resolvedAvatarUrl,
+            web_user_id: authUser.id,
+            created_ts: createdTs,
+          },
+          status: 'pending',
+          notify: true,
+          created_at: new Date().toISOString(),
+        }], { onConflict: 'id' });
+
+      if (gameOrderErr) {
+        console.error('Lỗi tạo game_orders live_donate_wallet:', gameOrderErr);
+        const { data: latestUser } = await supabaseAdmin
+          .from('users')
+          .select('balance')
+          .eq('id', authUser.id)
+          .maybeSingle();
+        if (latestUser) {
+          await supabaseAdmin
+            .from('users')
+            .update({ balance: (Number(latestUser.balance) || 0) + parsedAmount })
+            .eq('id', authUser.id);
+        }
+        return new Response(
+          JSON.stringify({ error: 'Không thể gửi lệnh lên Live, tiền đã được hoàn lại ví!' }),
+          { status: 500, headers: corsHeaders }
+        );
+      }
+
+      // Cập nhật tức thì bảng Top 5 & lịch sử gần nhất trên site_config (hoạt động 24/7 kể cả khi PC tắt)
+      try {
+        const { data: cfgRow } = await supabaseAdmin
+          .from('site_config')
+          .select('value')
+          .eq('id', 'live_bank_donate_state')
+          .maybeSingle();
+
+        const curState = (cfgRow && typeof cfgRow.value === 'object' && cfgRow.value) ? cfgRow.value : {};
+        const rawTotalsMap: Record<string, any> = (curState.totals_map && typeof curState.totals_map === 'object') ? { ...curState.totals_map } : {};
+        const totalsMap: Record<string, any> = {};
+        for (const [k, v] of Object.entries(rawTotalsMap)) {
+          if (v && typeof v === 'object') {
+            const av = String((v as any).avatar_url || '').trim();
+            totalsMap[k] = {
+              ...v,
+              avatar_url: (isPermanentAvatar(av) || isUsablePublicAvatar(av)) ? av : '',
+            };
+          }
+        }
+        const prevEntry = totalsMap[cleanUid] || {};
+        const nowTs = Date.now() / 1000;
+
+        let bestAvatar = '';
+        const prevAv = String(prevEntry.avatar_url || '').trim();
+        if (isPermanentAvatar(prevAv)) {
+          bestAvatar = prevAv;
+        } else if (isUsablePublicAvatar(resolvedAvatarUrl)) {
+          bestAvatar = resolvedAvatarUrl;
+        } else if (isUsablePublicAvatar(prevAv)) {
+          bestAvatar = prevAv;
+        }
+
+        totalsMap[cleanUid] = {
+          user_key: cleanUid,
+          nickname: prevEntry.nickname || cleanNick,
+          avatar_url: bestAvatar,
+          amount: (Number(prevEntry.amount) || 0) + parsedAmount,
+          count: (Number(prevEntry.count) || 0) + 1,
+          first_donate_time: Number(prevEntry.first_donate_time) || nowTs,
+        };
+
+        const sortedTop = Object.values(totalsMap)
+          .filter((x: any) => Number(x.amount) > 0)
+          .sort((a: any, b: any) => (Number(b.amount) - Number(a.amount)) || (Number(a.first_donate_time) - Number(b.first_donate_time)))
+          .slice(0, 10)
+          .map((x: any, idx: number) => ({ ...x, rank: idx + 1 }));
+
+        const prevRecent = Array.isArray(curState.recent_donations) ? curState.recent_donations : [];
+        const normalizedPrevRecent = prevRecent
+          .filter((r: any) => r && r.tx_id !== orderId)
+          .map((r: any) => {
+            const rav = String(r.avatar_url || '').trim();
+            return {
+              ...r,
+              avatar_url: (isPermanentAvatar(rav) || isUsablePublicAvatar(rav)) ? rav : '',
+            };
+          });
+        const nextRecent = [
+          {
+            tx_id: orderId,
+            user_key: cleanUid,
+            nickname: totalsMap[cleanUid].nickname,
+            avatar_url: totalsMap[cleanUid].avatar_url,
+            delta: parsedAmount,
+            message: msgCheck.cleaned,
+            ...(verifiedYoutubeSong?.title ? { song_title: verifiedYoutubeSong.title } : {}),
+            timestamp: nowTs,
+            type: 'wallet',
+          },
+          ...normalizedPrevRecent,
+        ].slice(0, 20);
+
+        const { error: cfgUpsertErr } = await supabaseAdmin
+          .from('site_config')
+          .upsert({
+            id: 'live_bank_donate_state',
+            value: {
+              season_label: curState.season_label || 'TOP DONATE • CHUYỂN KHOẢN',
+              top_donators: sortedTop,
+              recent_donations: nextRecent,
+              totals_map: totalsMap,
+              updated_at: new Date().toISOString(),
+            },
+          }, { onConflict: 'id' });
+        if (cfgUpsertErr) {
+          console.error('Lỗi upsert live_bank_donate_state (wallet):', cfgUpsertErr);
+        }
+      } catch (stateErr) {
+        console.error('Lỗi cập nhật live_bank_donate_state (wallet):', stateErr);
+      }
+
+      const { data: freshUser } = await supabaseAdmin
+        .from('users')
+        .select('balance')
+        .eq('id', authUser.id)
+        .maybeSingle();
+      const freshBalance = freshUser
+        ? Math.max(0, Number(freshUser.balance) || 0)
+        : Math.max(0, (Number(userRow.balance) || 0) - parsedAmount);
+
+      return new Response(JSON.stringify({
+        success: true,
+        mode: 'wallet',
+        orderId,
+        amount: parsedAmount,
+        newBalance: freshBalance,
+        nickname: cleanNick,
+        message: msgCheck.cleaned,
+        songTitle: verifiedYoutubeSong?.title || '',
+        txRecord: {
+          ...txData,
+          accDetails: {
+            ...txData.accDetails,
+            balanceAfter: freshBalance,
+          },
+        },
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200,
+      });
+    }
+
     const PayOSClass = (PayOS as any).PayOS || (PayOS as any).default || PayOS;
     const payos = new PayOSClass(
       Deno.env.get('PAYOS_CLIENT_ID') ?? '',
@@ -526,21 +851,6 @@ serve(async (req) => {
 
       const paymentLinkRes = await payos.createPaymentLink(requestData);
 
-      const ALLOWED_TTS_VOICES = new Set([
-        'hoaimy', 'namminh', 'gtts', 'tt_nu_vn', 'tt_nam_vn', 'hoaimy_hd', 'harper_vn', 'grant_vn',
-        'grant_cskh', 'grant_narrator',
-        'gpt_nova', 'gpt_shimmer', 'gpt_alloy', 'gpt_echo', 'gpt_onyx', 'gpt_fable', 'gpt_ash',
-        'tt_jessie', 'tt_ghostface', 'tt_stitch', 'tt_rocket', 'tt_c3po', 'tt_chewbacca', 'tt_grinch',
-        'tt_funny', 'tt_wizard', 'tt_opera', 'tt_lobby', 'tt_silly_sing', 'tt_glorious', 'tt_disney',
-        'fx_chipmunk', 'fx_megaphone', 'fx_fan', 'fx_robot', 'fx_god', 'fx_demon',
-        'davis_funny', 'nancy_funny', 'nancy_shy', 'loli_angry', 'loli_sad', 'phoebe_sad', 'derek_hype',
-        'xiaoxiao_poem', 'chibi_cn', 'be_cute', 'tram_ngau', 'xiaoyou_loli', 'rap_nhanh', 'ba_lao',
-        'ava_tay', 'andrew_us', 'ada_uk', 'ryan_uk', 'nanami_jp', 'masaru_jp', 'sunhi_kr', 'hyunsu_kr',
-        'xiaoxiao_cn', 'yunfan_cn', 'hsiaochen_tw', 'premwadee_th', 'pattara_th',
-        'vivienne_fr', 'remy_fr', 'seraphina_de', 'ximena_es', 'arjun_in',
-        'hamed_dubai', 'giuseppe_it', 'ahmet_tr', 'perla_hk', 'thalita_br'
-      ]);
-      const CUSTOM_VOICE_MIN_AMOUNT = 10000;
       const rawVoice = String(ttsVoice || 'tt_nu_vn').trim().toLowerCase();
       const cleanVoice = (parsedAmount >= CUSTOM_VOICE_MIN_AMOUNT && ALLOWED_TTS_VOICES.has(rawVoice)) ? rawVoice : 'tt_nu_vn';
 

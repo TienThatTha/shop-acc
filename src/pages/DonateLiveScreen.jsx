@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  QrCode, CheckCircle2, AlertCircle, Copy,
+  QrCode, CheckCircle2, AlertCircle, Copy, Wallet, Music2,
   ShieldCheck, Clock, Link as LinkIcon, RefreshCw, X, Sparkles, Volume2, Square, Lock, Unlock, Check, ChevronDown, Award
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
@@ -16,6 +16,7 @@ import {
   extractYouTubeVideoId,
   formatDurationMMSS
 } from '../utils/youtubeSongFilter';
+import { resolveDonatePaymentState } from '../utils/donatePaymentHelpers';
 
 const QUICK_AMOUNTS = [10000, 20000, 50000, 100000, 200000, 500000];
 const DEFAULT_VOICE_ID = 'tt_nu_vn';
@@ -162,7 +163,8 @@ const DonateLiveScreen = ({
   bossPlayerSummary,
   showToast,
   copyToClipboard,
-  setCurrentView
+  setCurrentView,
+  onWalletDonateSuccess
 }) => {
   const linkedUid = useMemo(() => {
     const raw = (bossPlayerSummary?.user_id || currentUser?.linked_game_id || '').trim().toLowerCase().replace(/^@/, '');
@@ -170,6 +172,8 @@ const DonateLiveScreen = ({
     return '';
   }, [bossPlayerSummary?.user_id, currentUser?.linked_game_id, isTikTokLinked]);
 
+  const [mobileTab, setMobileTab] = useState('donate'); // 'donate' | 'board'
+  const [preferredMethod, setPreferredMethod] = useState('auto'); // 'auto' | 'wallet' | 'qr'
   const [tiktokInput, setTiktokInput] = useState('');
   const [customNick, setCustomNick] = useState('');
   const [showCustomNick, setShowCustomNick] = useState(false);
@@ -191,7 +195,7 @@ const DonateLiveScreen = ({
   const [voiceSearch, setVoiceSearch] = useState('');
   const [playingVoiceId, setPlayingVoiceId] = useState(null);
   const previewAudioRef = useRef(null);
-  const [isCreatingQr, setIsCreatingQr] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [payosData, setPayosData] = useState(null);
   const [payosTimeLeft, setPayosTimeLeft] = useState(600);
   const [donateSuccessData, setDonateSuccessData] = useState(null);
@@ -549,7 +553,24 @@ const DonateLiveScreen = ({
   const activeDonorNick = selectedDonor?.nickname || customNick.trim() || tiktokInput.trim().replace(/^@/, '') || activeDonorUid;
   const activeDonorAvatar = selectedDonor?.avatar_url || '';
 
-  const handleCreateLiveDonateQr = async (e) => {
+  const paymentState = resolveDonatePaymentState({
+    currentUser,
+    amount: parsedAmtInfo.amount,
+    isAmountValid: parsedAmtInfo.ok,
+    preferredMethod
+  });
+
+  const resetDonateFormAfterSuccess = () => {
+    setMessageInput('');
+    setIsYoutubeEnabled(false);
+    setYoutubeInput('');
+    setYoutubeStatus('idle');
+    setYoutubeInfo(null);
+    setYoutubePreview(null);
+    setYoutubeError('');
+  };
+
+  const handleSubmitDonate = async (e) => {
     e.preventDefault();
     if (!activeDonorUid) {
       showToast('Vui lòng nhập @ID TikTok của bạn để hiển thị trên bảng vinh danh!', 'error');
@@ -577,9 +598,194 @@ const DonateLiveScreen = ({
         return;
       }
     }
-    if (isCreatingQr) return;
+    if (isSubmitting) return;
 
-    setIsCreatingQr(true);
+    const validYoutubeSong = isYoutubeEnabled && youtubeStatus === 'valid' && youtubeInfo?.url ? youtubeInfo : null;
+
+    if (paymentState.effectiveMethod === 'wallet') {
+      setIsSubmitting(true);
+      setDonateSuccessData(null);
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (!accessToken) {
+          throw new Error('Vui lòng đăng nhập lại để ủng hộ bằng Ví Shop!');
+        }
+
+        let walletRes = null;
+        let needFallback = false;
+
+        const { data, error } = await supabase.functions.invoke('payos-create-payment', {
+          body: {
+            purpose: 'live_donate_wallet',
+            amount: parsedAmtInfo.amount,
+            tiktokUid: activeDonorUid,
+            nickname: activeDonorNick,
+            avatarUrl: activeDonorAvatar,
+            donateMessage: parsedMsgInfo.cleaned,
+            ttsVoice: effectiveVoiceId,
+            youtubeUrl: validYoutubeSong ? validYoutubeSong.url : ''
+          },
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+
+        if (error) {
+          let errMsg = error.message;
+          try {
+            const errBody = await error.context?.json?.();
+            if (errBody?.error) errMsg = errBody.error;
+          } catch { /* ignore */ }
+          if (typeof errMsg === 'string' && errMsg.includes('Missing required fields')) {
+            needFallback = true;
+          } else {
+            throw new Error(errMsg);
+          }
+        } else if (data?.error) {
+          if (typeof data.error === 'string' && data.error.includes('Missing required fields')) {
+            needFallback = true;
+          } else {
+            throw new Error(data.error);
+          }
+        } else if (data?.success && data?.mode === 'wallet') {
+          walletRes = data;
+        } else {
+          needFallback = true;
+        }
+
+        if (needFallback) {
+          const orderCode = Number(String(Date.now()).slice(-9));
+          const orderId = `WALLET_DNT_${orderCode}`;
+          const txId = `TX_WALLET_DNT_${orderCode}`;
+          const now = new Date();
+          const nowDateStr =
+            now.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) +
+            ' ' +
+            now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+          const balanceAfter = Math.max(0, (Number(currentUser?.balance) || 0) - parsedAmtInfo.amount);
+
+          const txRecord = {
+            id: txId,
+            user: currentUser?.name || currentUser?.phone || activeDonorNick,
+            action: `Donate Live [@${activeDonorUid}]${validYoutubeSong ? ' + Nhạc YT' : ''}`,
+            amount: parsedAmtInfo.amount,
+            date: nowDateStr,
+            status: 'Thành công',
+            type: 'live_donate',
+            accDetails: {
+              orderId,
+              tiktokUid: activeDonorUid,
+              nickname: activeDonorNick,
+              message: parsedMsgInfo.cleaned,
+              songTitle: validYoutubeSong?.title || '',
+              balanceAfter,
+              fundAfter: Number(currentUser?.rentFund) || 0
+            }
+          };
+
+          const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_client_spend', {
+            p_amount: parsedAmtInfo.amount,
+            p_fund_amount: 0,
+            p_tx_data: txRecord
+          });
+          if (rpcError || !rpcData?.success) {
+            throw new Error(rpcData?.message || rpcError?.message || 'Số dư ví không đủ!');
+          }
+
+          const { error: insertErr } = await supabase.from('game_orders').insert([{
+            id: orderId,
+            user_id: activeDonorUid,
+            nickname: activeDonorNick,
+            web_user: currentUser.id,
+            package_id: 'live_bank_donate',
+            package_name: 'Donate Live (Ví Shop)',
+            price: parsedAmtInfo.amount,
+            rewards: {
+              purpose: 'live_donate',
+              payment_method: 'wallet',
+              order_code: orderCode,
+              transaction_ref: orderId,
+              message: parsedMsgInfo.cleaned,
+              tts_voice: effectiveVoiceId,
+              ...(validYoutubeSong ? {
+                youtube_song: {
+                  video_id: validYoutubeSong.videoId,
+                  url: validYoutubeSong.url,
+                  title: validYoutubeSong.title,
+                  channel_title: validYoutubeSong.channelTitle || '',
+                  duration_seconds: Math.max(0, Math.floor(Number(validYoutubeSong.durationSeconds) || 0)),
+                  thumbnail_url: validYoutubeSong.thumbnailUrl || `https://i.ytimg.com/vi/${validYoutubeSong.videoId}/hqdefault.jpg`
+                }
+              } : {}),
+              avatar_url: activeDonorAvatar,
+              web_user_id: currentUser.id,
+              created_ts: Date.now()
+            },
+            status: 'pending',
+            notify: true,
+            created_at: new Date().toISOString()
+          }]);
+          if (insertErr) {
+            throw new Error('Đã trừ ví nhưng lỗi gửi lệnh Live: ' + insertErr.message);
+          }
+
+          walletRes = {
+            success: true,
+            mode: 'wallet',
+            orderId,
+            amount: parsedAmtInfo.amount,
+            newBalance: balanceAfter,
+            nickname: activeDonorNick,
+            message: parsedMsgInfo.cleaned,
+            songTitle: validYoutubeSong?.title || '',
+            txRecord
+          };
+
+          setBoardState((prev) => ({
+            ...prev,
+            recent_donations: [
+              {
+                tx_id: orderId,
+                user_key: activeDonorUid,
+                nickname: activeDonorNick,
+                avatar_url: activeDonorAvatar,
+                delta: parsedAmtInfo.amount,
+                message: parsedMsgInfo.cleaned,
+                ...(validYoutubeSong?.title ? { song_title: validYoutubeSong.title } : {}),
+                timestamp: Date.now() / 1000,
+                type: 'wallet'
+              },
+              ...prev.recent_donations.filter((r) => r?.tx_id !== orderId)
+            ].slice(0, 10)
+          }));
+        }
+
+        onWalletDonateSuccess?.({
+          newBalance: Number(walletRes.newBalance),
+          txRecord: walletRes.txRecord
+        });
+        setDonateSuccessData({
+          amount: parsedAmtInfo.amount,
+          nickname: activeDonorNick,
+          message: parsedMsgInfo.cleaned,
+          songTitle: validYoutubeSong?.title || '',
+          paymentMethod: 'wallet'
+        });
+        resetDonateFormAfterSuccess();
+        showToast(
+          validYoutubeSong?.title
+            ? 'Đã trừ Ví Shop! Lời nhắn và bài hát đã được gửi lên Live.'
+            : 'Đã trừ Ví Shop! Lời nhắn đang hiển thị trên Live.',
+          'success'
+        );
+      } catch (err) {
+        showToast(err?.message || 'Lỗi thanh toán bằng Ví Shop, vui lòng thử lại!', 'error');
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    setIsSubmitting(true);
     setDonateSuccessData(null);
     try {
       const { data, error } = await supabase.functions.invoke('payos-create-payment', {
@@ -592,7 +798,7 @@ const DonateLiveScreen = ({
           avatarUrl: activeDonorAvatar,
           donateMessage: parsedMsgInfo.cleaned,
           ttsVoice: effectiveVoiceId,
-          youtubeUrl: isYoutubeEnabled && youtubeStatus === 'valid' && youtubeInfo?.url ? youtubeInfo.url : '',
+          youtubeUrl: validYoutubeSong ? validYoutubeSong.url : '',
           returnUrl: `${window.location.origin}/donate`,
           cancelUrl: `${window.location.origin}/donate`
         }
@@ -614,7 +820,7 @@ const DonateLiveScreen = ({
     } catch (err) {
       showToast(err?.message || 'Lỗi tạo mã QR, vui lòng thử lại!', 'error');
     } finally {
-      setIsCreatingQr(false);
+      setIsSubmitting(false);
     }
   };
 
@@ -628,28 +834,71 @@ const DonateLiveScreen = ({
     <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-24 md:pb-12">
       {renderNavbar()}
 
-      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
-        <header className="border-b border-[#E2E6ED] pb-4 mb-6">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.01em] text-[#0D1117] text-balance">
-            Ủng hộ Tiến Gaming
-          </h1>
-          <p className="text-sm text-[#4B5563] mt-1">
-            Quét mã QR bằng App Ngân hàng hoặc Ví MoMo — tên và lời nhắn hiển thị trực tiếp trên sóng Live.
+      <main className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-7">
+        <header className="border-b border-[#E2E6ED] pb-3.5 sm:pb-4 mb-4 sm:mb-6">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] text-[10px] font-bold tracking-wide uppercase">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F43F5E]" aria-hidden="true"></span>
+              LIVE
+            </span>
+            <h1 className="text-lg sm:text-2xl font-bold tracking-[-0.01em] text-[#0D1117] text-balance">
+              Ủng hộ Tiến Gaming
+            </h1>
+          </div>
+          <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
+            Dùng trực tiếp <strong className="font-semibold text-[#0D1117]">Ví Shop</strong> (nếu đủ số dư) hoặc <strong className="font-semibold text-[#0D1117]">Quét mã QR</strong> — tên và lời nhắn hiển thị ngay trên sóng Live.
           </p>
         </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Mobile Tab Switcher */}
+        <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#EEF1F5] border border-[#E2E6ED] mb-4">
+          <button
+            type="button"
+            onClick={() => setMobileTab('donate')}
+            className={`min-h-[40px] px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors duration-150 ${
+              mobileTab === 'donate'
+                ? 'bg-[#FFFFFF] text-[#0A58CA] shadow-sm border border-[#E2E6ED]'
+                : 'text-[#4B5563] hover:text-[#0D1117] border border-transparent'
+            }`}
+          >
+            <Sparkles size={14} className="shrink-0" aria-hidden="true" />
+            <span>Gửi ủng hộ</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('board')}
+            className={`min-h-[40px] px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors duration-150 ${
+              mobileTab === 'board'
+                ? 'bg-[#FFFFFF] text-[#0A58CA] shadow-sm border border-[#E2E6ED]'
+                : 'text-[#4B5563] hover:text-[#0D1117] border border-transparent'
+            }`}
+          >
+            <Award size={14} className="shrink-0" aria-hidden="true" />
+            <span>Vinh danh</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[10px] font-bold text-[#8A4B00] leading-none whitespace-nowrap shrink-0">
+              Top 5
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
           {/* LEFT (7 cols): CREATOR DONATE STUDIO */}
-          <section className="lg:col-span-7 bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] p-5 sm:p-6">
+          <section className={`${mobileTab === 'donate' ? 'block' : 'hidden'} lg:block lg:col-span-7 bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] p-4 sm:p-6`}>
             {donateSuccessData && (
-              <div role="status" aria-live="polite" className="mb-5 p-4 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <CheckCircle2 size={20} className="text-[#0D8A5E] shrink-0" aria-hidden="true" />
+              <div role="status" aria-live="polite" className="mb-4 p-3.5 sm:p-4 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0] flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <CheckCircle2 size={18} className="text-[#0D8A5E] shrink-0 mt-0.5" aria-hidden="true" />
                   <div className="min-w-0">
-                    <div className="font-semibold text-[#0D1117] text-sm">
-                      Cảm ơn {donateSuccessData.nickname} đã ủng hộ <span className="tabular-nums text-[#0D8A5E]">{formatVND(donateSuccessData.amount)}</span>!
+                    <div className="font-semibold text-[#0D1117] text-xs sm:text-sm leading-snug">
+                      Cảm ơn {donateSuccessData.nickname} đã ủng hộ{' '}
+                      <span className="tabular-nums text-[#0D8A5E]">{formatVND(donateSuccessData.amount)}</span>
+                      {donateSuccessData.paymentMethod === 'wallet' && (
+                        <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-[#FFFFFF] border border-[#A7F3D0] text-[10px] font-semibold text-[#065F46] align-middle">
+                          Ví Shop
+                        </span>
+                      )}
                     </div>
-                    <div className="text-xs text-[#4B5563] mt-0.5">
+                    <div className="text-xs text-[#4B5563] mt-0.5 leading-relaxed">
                       {donateSuccessData.songTitle
                         ? `Tên, lời nhắn và bài hát “${donateSuccessData.songTitle}” đã được gửi lên Live.`
                         : 'Tên và lời nhắn của bạn đang hiển thị trên Live.'}
@@ -660,17 +909,17 @@ const DonateLiveScreen = ({
                   type="button"
                   aria-label="Đóng thông báo"
                   onClick={() => setDonateSuccessData(null)}
-                  className="w-8 h-8 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 shrink-0"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 shrink-0"
                 >
-                  <X size={16} aria-hidden="true" />
+                  <X size={15} aria-hidden="true" />
                 </button>
               </div>
             )}
 
             {payosData ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center py-2">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 items-center py-1 sm:py-2">
                 <div className="flex flex-col items-center">
-                  <div className="qr-preserve-light bg-[#FFFFFF] p-3 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[212px] h-[212px] flex items-center justify-center">
+                  <div className="qr-preserve-light bg-[#FFFFFF] p-3 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[204px] h-[204px] sm:w-[212px] sm:h-[212px] flex items-center justify-center">
                     <img
                       src={`https://img.vietqr.io/image/${payosData.bin}-${payosData.accountNumber}-qr_only.png?amount=${payosData.amount}&addInfo=${encodeURIComponent(payosData.description)}&accountName=${encodeURIComponent(payosData.accountName)}`}
                       alt="Mã QR chuyển khoản ủng hộ"
@@ -679,7 +928,7 @@ const DonateLiveScreen = ({
                       className="w-full h-full object-contain rounded-lg"
                     />
                   </div>
-                  <div className="mt-3 px-3.5 py-1.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-base inline-flex items-center gap-2">
+                  <div className="mt-3 px-3.5 py-1.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-sm sm:text-base inline-flex items-center gap-2">
                     <Clock size={14} className="text-[#D9820B]" aria-hidden="true" />
                     <span>{formatTimer(payosTimeLeft)}</span>
                   </div>
@@ -693,7 +942,7 @@ const DonateLiveScreen = ({
                   <div className="bg-[#EEF1F5]/70 border border-[#E2E6ED] rounded-xl divide-y divide-[#E2E6ED]">
                     <div className="px-3.5 py-2.5 flex justify-between gap-2">
                       <span className="text-[#6B7280] text-xs">Ngân hàng</span>
-                      <span className="font-medium text-[#0D1117] text-right">{BANK_NAMES[payosData.bin] || payosData.bin}</span>
+                      <span className="font-medium text-[#0D1117] text-right text-xs sm:text-sm">{BANK_NAMES[payosData.bin] || payosData.bin}</span>
                     </div>
                     <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
                       <span className="text-[#6B7280] text-xs">Số TK</span>
@@ -701,7 +950,7 @@ const DonateLiveScreen = ({
                         type="button"
                         aria-label="Sao chép số tài khoản"
                         onClick={() => copyToClipboard(payosData.accountNumber)}
-                        className="tabular-nums font-semibold text-[#0D8A5E] inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                        className="tabular-nums font-semibold text-[#0D8A5E] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
                       >
                         <span>{payosData.accountNumber}</span>
                         <Copy size={13} aria-hidden="true" />
@@ -713,7 +962,7 @@ const DonateLiveScreen = ({
                         type="button"
                         aria-label="Sao chép nội dung chuyển khoản"
                         onClick={() => copyToClipboard(payosData.description)}
-                        className="tabular-nums font-semibold text-[#0D1117] inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                        className="tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
                       >
                         <span>{payosData.description}</span>
                         <Copy size={13} aria-hidden="true" />
@@ -753,18 +1002,18 @@ const DonateLiveScreen = ({
                   <button
                     type="button"
                     onClick={() => setPayosData(null)}
-                    className="btn-ps-secondary-light !bg-[#FFFFFF] hover:!bg-[#EEF1F5] !text-[#0D1117] !border-[#E2E6ED] rounded-full w-full text-xs"
+                    className="btn-surface-secondary rounded-full w-full text-xs"
                   >
                     Quay lại chỉnh sửa
                   </button>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleCreateLiveDonateQr} className="space-y-5">
+              <form onSubmit={handleSubmitDonate} className="space-y-4 sm:space-y-5">
                 {/* 1. Tài khoản TikTok của bạn */}
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="donate-tiktok-id" className="text-xs font-medium text-[#4B5563]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label htmlFor="donate-tiktok-id" className="text-xs font-semibold text-[#4B5563]">
                       Tài khoản TikTok của bạn
                     </label>
                     {!linkedUid && currentUser && (
@@ -809,7 +1058,7 @@ const DonateLiveScreen = ({
                             setSelectedDonor(null);
                             setSuggestions([]);
                           }}
-                          className="btn-ps-secondary-light !bg-[#FFFFFF] hover:!bg-[#EEF1F5] !text-[#0D1117] !border-[#E2E6ED] rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
+                          className="btn-surface-secondary rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
                         >
                           Đổi
                         </button>
@@ -896,7 +1145,7 @@ const DonateLiveScreen = ({
 
                 {/* 2. Số tiền ủng hộ */}
                 <div>
-                  <label htmlFor="donate-amount" className="block text-xs font-medium text-[#4B5563] mb-2">
+                  <label htmlFor="donate-amount" className="block text-xs font-semibold text-[#4B5563] mb-2">
                     Số tiền ủng hộ
                   </label>
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-2.5">
@@ -946,25 +1195,25 @@ const DonateLiveScreen = ({
 
                 {/* 3. Lời nhắn */}
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label htmlFor="donate-message" className="text-xs font-medium text-[#4B5563]">
-                      Lời nhắn gửi lên Live <span className="text-[#6B7280]">(tùy chọn)</span>
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1">
+                    <label htmlFor="donate-message" className="text-xs font-semibold text-[#4B5563]">
+                      Lời nhắn gửi lên Live <span className="text-[#6B7280] font-normal">(tùy chọn)</span>
                     </label>
                     <div className="flex items-center gap-2 shrink-0">
                       {bonusMessageChars > 0 && (
-                        <span className="tabular-nums text-xs font-semibold text-[#0D8A5E]">
+                        <span className="tabular-nums text-[11px] font-semibold text-[#0D8A5E]">
                           +{bonusMessageChars} ký tự
                         </span>
                       )}
-                      <span className={`tabular-nums text-xs ${messageInput.length > maxMessageLen ? 'text-[#C81B3A]' : 'text-[#6B7280]'}`}>
+                      <span className={`tabular-nums text-[11px] ${messageInput.length > maxMessageLen ? 'text-[#C81B3A]' : 'text-[#6B7280]'}`}>
                         {messageInput.length} / {maxMessageLen}
                       </span>
                     </div>
                   </div>
-                  <p className="text-xs text-[#6B7280] mb-2">
-                    Mặc định <span className="text-[#0D1117] font-medium tabular-nums">150</span> ký tự — mỗi <span className="text-[#0D1117] font-medium tabular-nums">10.000đ</span> cộng thêm <span className="text-[#0D8A5E] font-semibold tabular-nums">+50</span> ký tự
+                  <p className="text-[11px] sm:text-xs text-[#6B7280] mb-2 leading-relaxed">
+                    Mặc định <span className="text-[#0D1117] font-medium tabular-nums">150</span> ký tự — mỗi <span className="text-[#0D1117] font-medium tabular-nums">10.000đ</span> cộng <span className="text-[#0D8A5E] font-semibold tabular-nums">+50</span> ký tự
                     {bonusMessageChars > 0 && (
-                      <span> (tối đa <span className="text-[#0D8A5E] font-semibold tabular-nums">{maxMessageLen}</span> ký tự)</span>
+                      <span> (tối đa <span className="text-[#0D8A5E] font-semibold tabular-nums">{maxMessageLen}</span>)</span>
                     )}
                   </p>
                   <textarea
@@ -984,10 +1233,10 @@ const DonateLiveScreen = ({
                   )}
                 </div>
 
-                {/* 3b. Mở nhạc YouTube theo yêu cầu (tích chọn để mở rộng) */}
+                {/* 3b. Mở nhạc YouTube theo yêu cầu (2 tầng gọn đẹp trên mobile) */}
                 <div className="yt-request-card rounded-2xl overflow-hidden transition-colors duration-150">
-                  <label className="flex items-center justify-between gap-3 px-4 py-3.5 min-h-[56px] select-none cursor-pointer">
-                    <div className="flex items-center gap-3 min-w-0">
+                  <label className="block px-3.5 sm:px-4 py-3 sm:py-3.5 select-none cursor-pointer">
+                    <div className="flex items-center gap-2.5 sm:gap-3">
                       <input
                         type="checkbox"
                         checked={isYoutubeEnabled}
@@ -1004,33 +1253,30 @@ const DonateLiveScreen = ({
                       >
                         {isYoutubeEnabled && <Check size={13} strokeWidth={3} />}
                       </span>
-                      <YouTubeLogo className="w-7 h-5 drop-shadow-[0_2px_6px_rgba(255,0,0,0.35)]" />
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-[#0D1117] leading-snug">
-                          Mở nhạc YouTube theo yêu cầu
-                        </div>
-                        <p className="text-xs text-[#4B5563] mt-0.5">
-                          {isYoutubeEnabled
-                            ? 'Dán link bài hát bạn thích — bỏ tích nếu không muốn mở nhạc'
-                            : 'Tích để dán link nhạc — tự phát trực tiếp trên Live sau khi chuyển khoản'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#FECACA] bg-[#FEF2F2] text-[#C81B3A] whitespace-nowrap">
-                        Từ 5K • Tối đa {Math.floor(YOUTUBE_SONG_MAX_DURATION_SEC / 60)} phút
+                      <YouTubeLogo className="w-6 h-[18px] sm:w-7 sm:h-5 drop-shadow-[0_2px_6px_rgba(255,0,0,0.28)]" />
+                      <span className="flex-1 min-w-0 text-sm font-bold text-[#0D1117] leading-snug">
+                        Mở nhạc YouTube theo yêu cầu
                       </span>
                       <ChevronDown
                         size={16}
                         aria-hidden="true"
-                        className={`text-[#4B5563] transition-transform duration-150 ${isYoutubeEnabled ? 'rotate-180' : ''}`}
+                        className={`text-[#4B5563] shrink-0 transition-transform duration-150 ${isYoutubeEnabled ? 'rotate-180' : ''}`}
                       />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2 pl-[30px] sm:pl-8">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#FECACA] bg-[#FEF2F2] text-[#C81B3A]">
+                        Từ 5K · Tối đa {Math.floor(YOUTUBE_SONG_MAX_DURATION_SEC / 60)} phút
+                      </span>
+                      <span className="text-[11px] sm:text-xs text-[#4B5563] leading-snug">
+                        {isYoutubeEnabled
+                          ? 'Dán link bài hát bạn thích bên dưới'
+                          : 'Tự phát trực tiếp trên Live sau khi ủng hộ'}
+                      </span>
                     </div>
                   </label>
 
                   {isYoutubeEnabled && (
-                    <div className="px-4 pb-4 pt-3 border-t border-[#FECACA] space-y-2.5">
+                    <div className="px-3.5 sm:px-4 pb-3.5 sm:pb-4 pt-3 border-t border-[#FECACA] space-y-2.5">
                       <div className="relative">
                         <input
                           id="donate-youtube-url"
@@ -1039,7 +1285,7 @@ const DonateLiveScreen = ({
                           spellCheck={false}
                           value={youtubeInput}
                           onChange={(e) => setYoutubeInput(e.target.value)}
-                          placeholder="Dán link YouTube muốn phát (youtube.com hoặc youtu.be)…"
+                          placeholder="Dán link YouTube muốn phát…"
                           className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm pr-10"
                         />
                         {youtubeInput && (
@@ -1055,8 +1301,8 @@ const DonateLiveScreen = ({
                       </div>
 
                       {youtubeStatus === 'checking' && youtubePreview && (
-                        <div className="flex items-center gap-3 p-3 rounded-xl bg-[#EEF1F5]/70 border border-[#E2E6ED]">
-                          <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#E2E6ED] bg-[#0F131B]">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl bg-[#EEF1F5]/70 border border-[#E2E6ED]">
+                          <div className="relative w-full sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#E2E6ED] bg-[#0F131B]">
                             <img
                               src={youtubePreview.thumbnailUrl}
                               alt="Đang kiểm tra video YouTube"
@@ -1069,7 +1315,7 @@ const DonateLiveScreen = ({
                               <span>Đang kiểm tra thời lượng &amp; tên bài hát…</span>
                             </div>
                             <p className="text-[11px] text-[#6B7280]">
-                              Hệ thống đang tự động duyệt video trước khi tạo mã QR.
+                              Hệ thống đang tự động duyệt video trước khi gửi ủng hộ.
                             </p>
                           </div>
                         </div>
@@ -1077,8 +1323,8 @@ const DonateLiveScreen = ({
 
                       {youtubeStatus === 'invalid' && youtubeError && (
                         youtubePreview ? (
-                          <div className="flex items-center gap-3 p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA]">
-                            <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#FECACA] bg-[#0F131B]">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA]">
+                            <div className="relative w-full sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#FECACA] bg-[#0F131B]">
                               <img
                                 src={youtubePreview.thumbnailUrl}
                                 alt={youtubePreview.title || 'Video YouTube không hợp lệ'}
@@ -1116,8 +1362,8 @@ const DonateLiveScreen = ({
                       )}
 
                       {youtubeStatus === 'valid' && youtubeInfo && (
-                        <div className="flex items-center gap-3.5 p-3 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
-                          <div className="relative w-28 sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#A7F3D0] bg-[#0F131B]">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
+                          <div className="relative w-full sm:w-32 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#A7F3D0] bg-[#0F131B]">
                             <img
                               src={youtubeInfo.thumbnailUrl}
                               alt={youtubeInfo.title}
@@ -1149,14 +1395,14 @@ const DonateLiveScreen = ({
                   )}
                 </div>
 
-                {/* 4. Kho 74 giọng đọc lời nhắn */}
-                <div className="rounded-xl border border-[#E2E6ED] bg-[#EEF1F5]/60 overflow-hidden">
+                {/* 4. Kho 74 giọng đọc lời nhắn (2 tầng gọn đẹp trên mobile) */}
+                <div className="rounded-2xl border border-[#E2E6ED] bg-[#EEF1F5]/60 overflow-hidden">
                   <label
-                    className={`flex items-center justify-between gap-3 px-4 py-3 min-h-[52px] select-none ${
+                    className={`block px-3.5 sm:px-4 py-3 select-none ${
                       isVoiceUnlocked ? 'cursor-pointer' : 'cursor-not-allowed'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 sm:gap-3">
                       <input
                         type="checkbox"
                         checked={isCustomVoiceExpanded}
@@ -1179,55 +1425,46 @@ const DonateLiveScreen = ({
                       >
                         {isCustomVoiceExpanded && <Check size={13} strokeWidth={3} />}
                       </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`text-sm font-medium ${isVoiceUnlocked ? 'text-[#0D1117]' : 'text-[#4B5563]'}`}>
-                            Đổi giọng đọc lời nhắn
-                          </span>
-                          {!isCustomVoiceExpanded && (
-                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#BFDBFE] bg-[#EFF6FF] text-[#0A58CA]">
-                              74 giọng
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs mt-0.5 text-[#6B7280]">
-                          {!isVoiceUnlocked ? (
-                            <>
-                              Mặc định: Chị Review Phim — ủng hộ từ{' '}
-                              <span className="tabular-nums font-medium text-[#8A4B00]">10.000đ</span> để mở khóa
-                            </>
-                          ) : isCustomVoiceExpanded ? (
-                            <>
-                              Đã mở khóa kho 74 giọng — bỏ tích để dùng giọng mặc định
-                            </>
-                          ) : (
-                            'Mặc định: Chị Review Phim — tích để chọn trong kho 74 giọng'
-                          )}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 flex items-center gap-1.5">
+                      <span className={`flex-1 min-w-0 text-sm font-semibold leading-snug ${isVoiceUnlocked ? 'text-[#0D1117]' : 'text-[#4B5563]'}`}>
+                        Đổi giọng đọc lời nhắn
+                      </span>
+                      {!isCustomVoiceExpanded && (
+                        <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#BFDBFE] bg-[#EFF6FF] text-[#0A58CA]">
+                          74 giọng
+                        </span>
+                      )}
                       {!isVoiceUnlocked ? (
-                        <span className="px-2.5 py-1 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap">
+                        <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] text-[11px] font-semibold inline-flex items-center gap-1">
                           <Lock size={11} className="text-[#D9820B]" aria-hidden="true" />
-                          <span className="tabular-nums">Từ 10K</span>
+                          <span className="tabular-nums">10K</span>
                         </span>
                       ) : (
                         <ChevronDown
                           size={16}
                           aria-hidden="true"
-                          className={`text-[#4B5563] transition-transform duration-150 ${isCustomVoiceExpanded ? 'rotate-180' : ''}`}
+                          className={`text-[#4B5563] shrink-0 transition-transform duration-150 ${isCustomVoiceExpanded ? 'rotate-180' : ''}`}
                         />
                       )}
                     </div>
+                    <p className="text-[11px] sm:text-xs mt-1.5 pl-[30px] sm:pl-8 text-[#6B7280] leading-snug">
+                      {!isVoiceUnlocked ? (
+                        <>
+                          Mặc định: Chị Review Phim — ủng hộ từ{' '}
+                          <span className="tabular-nums font-semibold text-[#8A4B00]">10.000đ</span> để mở khóa
+                        </>
+                      ) : isCustomVoiceExpanded ? (
+                        'Đang mở rộng kho 74 giọng — bỏ tích để dùng giọng mặc định'
+                      ) : (
+                        'Mặc định: Chị Review Phim — tích để chọn trong kho 74 giọng'
+                      )}
+                    </p>
                   </label>
 
                   {!isVoiceUnlocked && (
-                    <div className="bg-[#FFFFFF] border-t border-[#E2E6ED] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2 text-xs text-[#4B5563]">
+                    <div className="bg-[#FFFFFF] border-t border-[#E2E6ED] px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 text-xs text-[#4B5563] min-w-0">
                         <Lock size={13} className="text-[#D9820B] shrink-0" aria-hidden="true" />
-                        <span>Kho 74 giọng đọc AI &amp; Meme mở khóa từ mức <strong className="text-[#0D1117] tabular-nums">10.000đ</strong>.</span>
+                        <span className="leading-snug">Mở khóa từ <strong className="text-[#0D1117] tabular-nums">10.000đ</strong></span>
                       </div>
                       <button
                         type="button"
@@ -1235,27 +1472,27 @@ const DonateLiveScreen = ({
                           setAmountInput('10000');
                           setIsCustomVoiceEnabled(true);
                         }}
-                        className="btn-ps-secondary-light !bg-[#FFFFFF] hover:!bg-[#FEF6E6] !text-[#0D1117] hover:!text-[#8A4B00] !border-[#E2E6ED] hover:!border-[#F5A623] rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
+                        className="btn-surface-secondary rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
                       >
-                        Mở khóa với 10K
+                        Mở khóa 10K
                       </button>
                     </div>
                   )}
 
                   {isCustomVoiceExpanded && (
-                    <div className="px-4 pb-4 pt-3 border-t border-[#E2E6ED] bg-[#FFFFFF] space-y-3">
+                    <div className="px-3.5 sm:px-4 pb-3.5 sm:pb-4 pt-3 border-t border-[#E2E6ED] bg-[#FFFFFF] space-y-3">
                       <div className="flex items-center text-xs text-[#065F46] font-semibold gap-1.5">
                         <Unlock size={13} className="text-[#0D8A5E]" aria-hidden="true" />
                         <span>Đang chọn: {selectedVoiceObj.label}</span>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
                         {VOICE_CATEGORIES.map((cat) => (
                           <button
                             key={cat.id}
                             type="button"
                             onClick={() => setVoiceCategory(cat.id)}
-                            className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-medium border transition-colors duration-150 ${
+                            className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1 rounded-full text-xs font-medium border transition-colors duration-150 ${
                               voiceCategory === cat.id
                                 ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
                                 : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:border-[#CBD5E1] hover:bg-[#EEF1F5]'
@@ -1272,11 +1509,11 @@ const DonateLiveScreen = ({
                         autoComplete="off"
                         value={voiceSearch}
                         onChange={(e) => setVoiceSearch(e.target.value)}
-                        placeholder="Tìm giọng đọc (VD: Review Phim, ChatGPT, Ghostface, Nhật…)…"
+                        placeholder="Tìm giọng đọc (VD: Review Phim, ChatGPT, Nhật…)…"
                         className="input-light w-full px-3.5 py-2 min-h-[40px] text-xs"
                       />
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[272px] overflow-y-auto pr-1 custom-scrollbar">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[268px] overflow-y-auto pr-1 custom-scrollbar">
                         {filteredVoices.length === 0 ? (
                           <div className="sm:col-span-2 text-center py-6 text-xs text-[#6B7280] bg-[#F6F7F9] rounded-xl border border-[#E2E6ED]">
                             Không tìm thấy giọng đọc phù hợp với từ khóa “{voiceSearch}”.
@@ -1321,11 +1558,12 @@ const DonateLiveScreen = ({
                                   className={`shrink-0 min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-medium inline-flex items-center gap-1 border active:scale-[0.96] transition-[background-color,border-color,color,transform] duration-150 ${
                                     isPlay
                                       ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
-                                      : 'bg-[#FFFFFF] hover:bg-[#EEF1F5] text-[#0D1117] border-[#E2E6ED]'
+                                      : 'bg-[#F6F7F9] hover:bg-[#EEF1F5] text-[#0D1117] border-[#E2E6ED]'
                                   }`}
                                 >
                                   {isPlay ? <Square size={11} className="fill-current" aria-hidden="true" /> : <Volume2 size={12} aria-hidden="true" />}
-                                  <span>{isPlay ? 'Dừng' : 'Nghe thử'}</span>
+                                  <span className="sm:hidden">{isPlay ? 'Dừng' : 'Nghe'}</span>
+                                  <span className="hidden sm:inline">{isPlay ? 'Dừng' : 'Nghe thử'}</span>
                                 </button>
                               </div>
                             );
@@ -1336,19 +1574,141 @@ const DonateLiveScreen = ({
                   )}
                 </div>
 
+                {/* 5. Phương thức thanh toán: Tự ưu tiên Ví Shop nếu đủ tiền */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#4B5563]">Phương thức thanh toán</span>
+                    {!paymentState.isLoggedIn && (
+                      <button
+                        type="button"
+                        onClick={() => setCurrentView('login')}
+                        className="text-xs font-semibold text-[#0A58CA] hover:underline"
+                      >
+                        Đăng nhập dùng ví
+                      </button>
+                    )}
+                  </div>
+
+                  {paymentState.isLoggedIn ? (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={!paymentState.canUseWallet}
+                          onClick={() => setPreferredMethod('wallet')}
+                          className={`p-3 rounded-xl border text-left transition-colors duration-150 flex flex-col gap-1 ${
+                            paymentState.effectiveMethod === 'wallet'
+                              ? 'bg-[#EAF8F2] border-[#0D8A5E] shadow-[0_0_0_1px_rgba(13,138,94,0.2)]'
+                              : paymentState.canUseWallet
+                                ? 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0D8A5E]/50'
+                                : 'bg-[#F6F7F9] border-[#E2E6ED] opacity-65 cursor-not-allowed'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D1117]">
+                              <Wallet size={14} className={paymentState.effectiveMethod === 'wallet' ? 'text-[#0D8A5E]' : 'text-[#6B7280]'} aria-hidden="true" />
+                              Ví Shop
+                            </span>
+                            {paymentState.effectiveMethod === 'wallet' && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#0D8A5E] text-white font-semibold leading-none">
+                                Chọn
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] tabular-nums font-semibold text-[#065F46]">
+                            Dư: {formatVND(paymentState.walletBalance)}
+                          </div>
+                          {paymentState.canUseWallet ? (
+                            <div className="text-[10px] text-[#4B5563]">Tức thì · Không cần QR</div>
+                          ) : (
+                            <div className="text-[10px] text-[#C81B3A] font-medium tabular-nums">
+                              {paymentState.shortfall > 0 ? `Thiếu ${formatVND(paymentState.shortfall)}` : 'Chưa đủ số dư'}
+                            </div>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setPreferredMethod('qr')}
+                          className={`p-3 rounded-xl border text-left transition-colors duration-150 flex flex-col gap-1 ${
+                            paymentState.effectiveMethod === 'qr'
+                              ? 'bg-[#EFF6FF] border-[#0A58CA] shadow-[0_0_0_1px_rgba(10,88,202,0.2)]'
+                              : 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0A58CA]/50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D1117]">
+                              <QrCode size={14} className={paymentState.effectiveMethod === 'qr' ? 'text-[#0A58CA]' : 'text-[#6B7280]'} aria-hidden="true" />
+                              Quét mã QR
+                            </span>
+                            {paymentState.effectiveMethod === 'qr' && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#0A58CA] text-white font-semibold leading-none">
+                                Chọn
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-medium text-[#4B5563]">Ngân hàng / MoMo</div>
+                          <div className="text-[10px] text-[#6B7280]">Xác nhận tự động</div>
+                        </button>
+                      </div>
+
+                      {paymentState.effectiveMethod === 'wallet' ? (
+                        <p className="text-[11px] text-[#065F46] font-medium flex items-center justify-between gap-2 px-1">
+                          <span>Trừ trực tiếp Ví Shop — không cần quét QR</span>
+                          <span className="tabular-nums shrink-0">Còn lại: {formatVND(paymentState.balanceAfter)}</span>
+                        </p>
+                      ) : paymentState.shortfall > 0 ? (
+                        <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-[#6B7280]">
+                          <span>Ví chưa đủ để trừ tự động, bạn có thể quét QR hoặc nạp thêm.</span>
+                          <button
+                            type="button"
+                            onClick={() => setCurrentView('naptien')}
+                            className="text-[#0A58CA] font-semibold shrink-0 hover:underline"
+                          >
+                            Nạp ví
+                          </button>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#F6F7F9] border border-[#E2E6ED] text-xs text-[#4B5563]">
+                      <span className="inline-flex items-center gap-2">
+                        <QrCode size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                        <span>Thanh toán bằng Quét mã QR Ngân hàng / MoMo</span>
+                      </span>
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="submit"
                   disabled={
-                    isCreatingQr ||
+                    isSubmitting ||
                     !parsedAmtInfo.ok ||
                     !parsedMsgInfo.ok ||
                     (Boolean(isYoutubeEnabled && youtubeInput.trim()) && youtubeStatus !== 'valid')
                   }
-                  className="btn-ps-primary !bg-[#0A58CA] hover:!bg-[#0847A6] rounded-full w-full min-h-[44px]"
+                  className={
+                    paymentState.effectiveMethod === 'wallet'
+                      ? 'btn-mint-success rounded-full w-full min-h-[46px] text-sm'
+                      : 'btn-ps-primary !bg-[#0A58CA] hover:!bg-[#0847A6] rounded-full w-full min-h-[46px] text-sm'
+                  }
                 >
-                  {isCreatingQr ? <RefreshCw size={16} className="animate-spin" aria-hidden="true" /> : <QrCode size={16} aria-hidden="true" />}
+                  {isSubmitting ? (
+                    <RefreshCw size={16} className="animate-spin" aria-hidden="true" />
+                  ) : paymentState.effectiveMethod === 'wallet' ? (
+                    <Wallet size={16} aria-hidden="true" />
+                  ) : (
+                    <QrCode size={16} aria-hidden="true" />
+                  )}
                   <span className="tabular-nums">
-                    {parsedAmtInfo.ok ? `Ủng hộ ${formatVND(parsedAmtInfo.amount)} — Lấy mã QR` : 'Lấy mã QR ủng hộ'}
+                    {isSubmitting
+                      ? (paymentState.effectiveMethod === 'wallet' ? 'Đang gửi ủng hộ lên Live…' : 'Đang tạo mã QR…')
+                      : paymentState.effectiveMethod === 'wallet'
+                        ? `Ủng hộ ${formatVND(parsedAmtInfo.amount)} bằng Ví Shop`
+                        : parsedAmtInfo.ok
+                          ? `Ủng hộ ${formatVND(parsedAmtInfo.amount)} — Lấy mã QR`
+                          : 'Lấy mã QR ủng hộ'}
                   </span>
                 </button>
               </form>
@@ -1356,14 +1716,14 @@ const DonateLiveScreen = ({
           </section>
 
           {/* RIGHT (5 cols): BẢNG XẾP HẠNG TOP 5 VINH DANH */}
-          <div className="lg:col-span-5 space-y-6">
+          <div className={`${mobileTab === 'board' ? 'block' : 'hidden'} lg:block lg:col-span-5 space-y-4 sm:space-y-6`}>
             <section className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] overflow-hidden">
               <div className="px-4 py-3.5 border-b border-[#E2E6ED] bg-[#F6F7F9] flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
                   <Award size={16} className="text-[#D9820B]" aria-hidden="true" />
                   <span>{boardState.season_label}</span>
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[11px] font-semibold text-[#8A4B00]">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[11px] font-semibold text-[#8A4B00] whitespace-nowrap shrink-0">
                   Top 5
                 </span>
               </div>
@@ -1445,11 +1805,24 @@ const DonateLiveScreen = ({
                   {boardState.recent_donations.map((tx, idx) => (
                     <div key={tx.tx_id || idx} className="px-4 py-3 space-y-1 hover:bg-[#F6F7F9] transition-colors duration-150">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-[#0D1117] truncate">{tx.nickname}</span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-[#0D1117] truncate">{tx.nickname}</span>
+                          {tx.type === 'wallet' && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#EAF8F2] border border-[#A7F3D0] text-[10px] font-semibold text-[#065F46] leading-none">
+                              Ví
+                            </span>
+                          )}
+                        </div>
                         <span className="tabular-nums font-semibold text-[#0D8A5E] shrink-0">+{formatVND(tx.delta)}</span>
                       </div>
                       {tx.message && (
                         <div className="text-xs text-[#4B5563] leading-relaxed">“{tx.message}”</div>
+                      )}
+                      {tx.song_title && (
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[10px] font-medium text-[#C81B3A] max-w-full">
+                          <Music2 size={10} className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">{tx.song_title}</span>
+                        </div>
                       )}
                     </div>
                   ))}

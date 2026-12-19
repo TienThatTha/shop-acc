@@ -3392,20 +3392,38 @@ const App = () => {
   const renderMobileSidebar = () => {
     if (!isMobileMenuOpen) return null;
     return (
-      <div className="fixed inset-0 z-[100] md:hidden flex p-0">
+      <div className="fixed inset-0 z-[100] lg:hidden flex p-0">
         <div className="absolute inset-0 bg-[#0B0D11]/65 animate-fade-in" onClick={() => setIsMobileMenuOpen(false)}></div>
-        <div className="w-[82vw] max-w-sm bg-white text-[#0D1117] h-full flex flex-col relative z-10 animate-slide-in-left border-r border-[#E2E6ED] shadow-2xl">
+        <div className="w-[80vw] max-w-[320px] bg-white text-[#0D1117] h-full flex flex-col relative z-10 animate-slide-in-left border-r border-[#E2E6ED] shadow-2xl">
 
           {/* Header Drawer */}
-          <div className="px-4 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-white">
-            <CustomLogo imgClassName="h-14 w-auto object-contain" />
-            <button type="button" onClick={() => setIsMobileMenuOpen(false)} aria-label="Đóng menu" className="w-10 h-10 flex items-center justify-center bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg text-[#0D1117] transition-colors duration-150"><X size={18} aria-hidden="true" /></button>
+          <div className="px-4 py-3 border-b border-[#E2E6ED] flex justify-between items-center bg-white">
+            <CustomLogo imgClassName="h-12 w-auto object-contain" />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+                title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+                className="w-9 h-9 flex items-center justify-center bg-[#F6F7F9] hover:bg-[#EEF1F5] border border-[#E2E6ED] rounded-lg text-[#0D1117] transition-colors duration-150"
+              >
+                {isDarkMode ? <Sun size={16} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={16} className="text-[#0A58CA]" aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(false)}
+                aria-label="Đóng menu"
+                className="w-9 h-9 flex items-center justify-center bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg text-[#0D1117] transition-colors duration-150"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           {/* Thông tin đăng nhập trên Mobile */}
-          <div className="p-4 border-b border-[#E2E6ED] bg-[#F6F7F9]">
+          <div className="p-3.5 border-b border-[#E2E6ED] bg-[#F6F7F9]">
             {currentUser ? (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2.5">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-white border border-[#E2E6ED] rounded-full flex items-center justify-center text-[#4B5563] shrink-0 overflow-hidden">
                     {currentUser.avatar_url ? (
@@ -3422,11 +3440,11 @@ const App = () => {
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-white border border-[#E2E6ED] rounded-xl px-3 py-2 flex flex-col items-center justify-center">
+                  <div className="bg-white border border-[#E2E6ED] rounded-xl px-2.5 py-2 flex flex-col items-center justify-center">
                     <span className="text-[11px] text-[#6B7280] font-medium">Thẻ may mắn</span>
                     <span className="tabular-nums text-[#8A4B00] font-semibold text-sm">{currentUser.spins || 0}</span>
                   </div>
-                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('security'); setProfileTab('inbox'); }} className="min-h-[42px] bg-white border border-[#E2E6ED] hover:border-[#0A58CA]/40 text-[#0D1117] rounded-xl px-3 py-2 flex flex-col items-center justify-center transition-colors duration-150 relative">
+                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('security'); setProfileTab('inbox'); }} className="min-h-[42px] bg-white border border-[#E2E6ED] hover:border-[#0A58CA]/40 text-[#0D1117] rounded-xl px-2.5 py-2 flex flex-col items-center justify-center transition-colors duration-150 relative">
                     <MessageCircle size={15} className="text-[#0D8A5E] mb-0.5" aria-hidden="true" />
                     <span className="text-[11px] font-medium text-[#4B5563]">Hỗ trợ</span>
                     {unreadCount > 0 && <span className="absolute top-1.5 right-2.5 w-2 h-2 bg-[#C81B3A] rounded-full ring-2 ring-white"></span>}
@@ -3434,110 +3452,67 @@ const App = () => {
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-3">
-                <p className="text-sm text-[#4B5563] text-center">Đăng nhập để giao dịch và nạp game</p>
+              <div className="flex flex-col gap-2.5">
+                <p className="text-xs text-[#4B5563] text-center">Đăng nhập để giao dịch và nạp game</p>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('login'); }} className="flex-1 btn-surface-secondary text-sm">Đăng nhập</button>
-                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('register'); }} className="flex-1 btn-royal-primary text-sm">Đăng ký</button>
+                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('login'); }} className="flex-1 btn-surface-secondary text-sm min-h-[40px]">Đăng nhập</button>
+                  <button type="button" onClick={() => { setIsMobileMenuOpen(false); setCurrentView('register'); }} className="flex-1 btn-royal-primary text-sm min-h-[40px]">Đăng ký</button>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Menu Links */}
+          {/* Menu Links — Đồng bộ gọn gàng với Header PC */}
           <div className="p-3 flex flex-col gap-1 flex-1 overflow-y-auto custom-scrollbar">
-            <p className="text-xs font-semibold text-[#6B7280] px-2.5 mb-1">Danh mục dịch vụ</p>
             {[
-              { name: 'Trang chủ', view: 'dashboard', auth: false, icon: <Gamepad2 size={17} aria-hidden="true" /> },
-              { name: 'Nạp tiền VNĐ', view: 'naptien', auth: true, icon: <Wallet size={17} aria-hidden="true" /> },
-              { name: 'Nạp Zingspeed Mobile', view: 'napgame', auth: false, icon: <Zap size={17} aria-hidden="true" />, badge: '-5%' },
-              { name: 'Nạp Game Mộng Thiên Huyễn', view: 'bossgame', auth: true, icon: <Swords size={17} aria-hidden="true" /> },
-              {
-                name: 'Sàn đấu giá (Chợ Xu)',
-                view: 'bossgame',
-                auth: true,
-                icon: <Sparkles size={17} aria-hidden="true" />,
-                action: () => {
-                  if (!requireAuth('bossgame')) return;
-                  fetchAuctionMarketData();
-                  setShowAuctionModal(true);
-                }
-              },
-              {
-                name: 'Túi đồ & Trang bị',
-                view: 'bossgame',
-                auth: true,
-                icon: <Package size={17} aria-hidden="true" />,
-                action: () => {
-                  if (!requireAuth('bossgame')) return;
-                  setShowBagModal(true);
-                }
-              },
-              ...(!bossPlayerSummary ? [{
-                name: 'Lấy mã OTP Game',
-                view: 'bossgame',
-                auth: true,
-                icon: <Zap size={17} aria-hidden="true" />,
-                action: () => {
-                  if (!requireAuth('bossgame')) return;
-                  handleGenerateLinkOtp();
-                }
-              }] : []),
-              { name: 'Dịch vụ cày thuê', view: 'caythue', auth: false, icon: <Target size={17} aria-hidden="true" /> },
-              {
-                name: 'Donate Live',
-                view: 'donate',
-                auth: false,
-                icon: <Sparkles size={17} aria-hidden="true" />
-              },
+              { name: 'Mua Nick', view: 'dashboard', auth: false, icon: <Gamepad2 size={17} aria-hidden="true" /> },
+              { name: 'Nạp Tiền', view: 'naptien', auth: true, icon: <Wallet size={17} aria-hidden="true" /> },
+              { name: 'Nạp ZingSpeed', view: 'napgame', auth: false, icon: <Zap size={17} aria-hidden="true" />, badge: `-${DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%`, badgeType: 'discount' },
+              { name: 'Cày Thuê', view: 'caythue', auth: false, icon: <Target size={17} aria-hidden="true" /> },
+              { name: 'Donate Live', view: 'donate', auth: false, icon: <Sparkles size={17} aria-hidden="true" />, isDonateLive: true },
               ...(hasActiveWheelRewards && !isWheelEventExpired ? [{
-                name: 'Vòng quay may mắn',
+                name: 'Vòng Quay',
                 view: 'vongquay',
                 auth: false,
                 icon: <Gift size={17} aria-hidden="true" />,
-                ...(isWheelAdminPreview ? { badge: 'Ẩn' } : {})
+                ...(isWheelAdminPreview ? { badge: 'Ẩn', badgeType: 'hidden' } : {})
               }] : []),
               ...(isWizardEventVisible ? [{
-                name: 'Sự kiện Phù Thủy',
+                name: 'Phù Thủy',
                 view: 'wizard',
                 auth: false,
                 icon: <Sparkles size={17} aria-hidden="true" />,
-                isWizard: true,
-                badge: !isWizardEventOpen ? 'Admin Test' : 'Mới'
+                ...(!isWizardEventOpen && currentUser?.role?.toLowerCase() === 'admin' ? { badge: 'Admin', badgeType: 'admin' } : {})
               }] : []),
               ...(isMtcGameVisible ? [{
-                name: 'Mộng Thiên Cửu H5',
+                name: 'Mộng Thiên Cửu',
                 view: 'mongthiencuu',
                 auth: false,
                 icon: <Flame size={17} aria-hidden="true" />,
-                badge: !isMtcGameOpen ? 'Đang ẩn' : 'Mới'
+                ...(!isMtcGameOpen && currentUser?.role?.toLowerCase() === 'admin' ? { badge: 'Ẩn', badgeType: 'hidden' } : {})
               }] : []),
-              { name: 'Lịch sử giao dịch', view: 'lichsu', auth: true, icon: <History size={17} aria-hidden="true" /> },
-              {
-                name: 'Discord chơi game',
-                view: 'discord',
-                auth: false,
-                icon: <DiscordIcon className="w-[17px] h-[17px]" />,
-                action: () => {
-                  window.open(DISCORD_INVITE_URL, '_blank');
-                }
-              },
-              ...(currentUser?.role === 'admin' ? [{ name: 'Quản trị hệ thống', view: 'admin', auth: true, icon: <Settings size={17} aria-hidden="true" />, adminOnly: true }] : [])
+              { name: 'Lịch Sử', view: 'lichsu', auth: true, icon: <History size={17} aria-hidden="true" /> },
+              ...(currentUser?.role === 'admin' ? [{
+                name: 'Quản trị hệ thống',
+                view: 'admin',
+                auth: true,
+                icon: <Settings size={17} aria-hidden="true" />,
+                adminOnly: true,
+                countBadge: unreadCount > 0 ? unreadCount : 0
+              }] : [])
             ].map((item, idx) => (
               <button
                 type="button"
                 key={idx}
                 onClick={() => {
                   setIsMobileMenuOpen(false);
-                  if (item.action) {
-                    item.action();
-                  } else if (item.auth) {
+                  if (item.auth) {
                     requireAuth(item.view);
                   } else {
                     setCurrentView(item.view);
                   }
                 }}
-                className={`min-h-[42px] px-3 py-2 rounded-xl text-sm flex items-center gap-3 transition-colors duration-150 text-left border ${currentView === item.view
+                className={`min-h-[44px] px-3 py-2 rounded-xl text-sm flex items-center gap-3 transition-colors duration-150 text-left border ${currentView === item.view
                   ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
                   : item.adminOnly
                     ? 'text-[#C81B3A] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2] font-semibold'
@@ -3545,38 +3520,28 @@ const App = () => {
                   }`}
               >
                 <span className={currentView === item.view ? 'text-[#0A58CA]' : item.adminOnly ? 'text-[#C81B3A]' : 'text-[#6B7280]'}>{item.icon}</span>
-                <span className="truncate">{item.name}</span>
+                <span className="truncate flex items-center gap-1.5">
+                  {item.isDonateLive && <span className="w-1.5 h-1.5 rounded-full bg-[#F43F5E] shrink-0" aria-hidden="true"></span>}
+                  <span>{item.name}</span>
+                </span>
                 {item.badge && (
-                  <span className={`ml-auto text-[10px] px-1.5 py-0.5 rounded-md font-semibold border shrink-0 ${item.badge === 'Admin Test'
+                  <span className={`ml-auto text-[10px] px-1.5 py-0.5 rounded-md font-semibold border shrink-0 tabular-nums ${item.badgeType === 'admin'
                     ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
-                    : item.badge === 'Đang ẩn' || item.badge === 'Ẩn'
-                      ? 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
-                      : 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                    : item.badgeType === 'discount'
+                      ? 'bg-[#FEF2F0] text-[#C83717] border-[#FECACA]'
+                      : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
                     }`}>
                     {item.badge}
                   </span>
                 )}
-                {currentView === item.view && <ChevronRight size={15} className="text-[#0A58CA] shrink-0 ml-auto" aria-hidden="true" />}
+                {item.countBadge > 0 && (
+                  <span className="ml-auto tabular-nums text-[10px] min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-[#C81B3A] text-white font-bold shrink-0">
+                    {item.countBadge}
+                  </span>
+                )}
+                {currentView === item.view && !item.badge && !item.countBadge && <ChevronRight size={15} className="text-[#0A58CA] shrink-0 ml-auto" aria-hidden="true" />}
               </button>
             ))}
-
-            <div className="border-t border-[#E2E6ED] my-1.5" />
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="min-h-[42px] px-3 py-2 rounded-xl text-sm flex items-center justify-between gap-3 transition-colors duration-150 text-left border border-[#E2E6ED] bg-[#F6F7F9] hover:bg-[#EEF1F5] text-[#0D1117] font-medium"
-            >
-              <span className="flex items-center gap-3">
-                {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} className="text-[#0A58CA]" aria-hidden="true" />}
-                <span>{isDarkMode ? 'Giao diện sáng' : 'Giao diện tối'}</span>
-              </span>
-              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${isDarkMode
-                ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35'
-                : 'bg-white text-[#4B5563] border-[#E2E6ED]'
-                }`}>
-                {isDarkMode ? 'Tối' : 'Sáng'}
-              </span>
-            </button>
           </div>
 
           {/* Logout */}
@@ -3611,20 +3576,21 @@ const App = () => {
     )
   };
 
-  // 2. Mobile Bottom Navigation Bar (5 Core Tabs)
+  // 2. Mobile Bottom Navigation Bar (6 Core Tabs incl. Donate Live)
   const renderMobileBottomNav = () => {
     const isCinemaView = ['bossgame', 'vongquay', 'wizard', 'mongthiencuu'].includes(currentView) || isDarkMode;
     return (
-      <div className={`md:hidden fixed bottom-0 left-0 right-0 border-t z-[45] grid grid-cols-5 items-center h-[64px] pb-safe px-1 ${isCinemaView
+      <div className={`md:hidden fixed bottom-0 left-0 right-0 border-t z-[45] grid grid-cols-6 items-center h-[64px] pb-safe px-0.5 ${isCinemaView
         ? 'bg-[#0B0D11]/95 border-white/[0.09] shadow-[0_-4px_20px_rgba(0,0,0,0.45)]'
         : 'bg-white/95 border-[#E2E6ED] shadow-[0_-4px_16px_rgba(13,17,23,0.06)]'
         }`}>
         {[
-          { id: 'dashboard', name: 'Trang chủ', icon: <Gamepad2 size={18} aria-hidden="true" />, auth: false },
-          { id: 'napgame', name: 'Nạp Zing', icon: <Zap size={18} aria-hidden="true" />, auth: false, isDiscountTag: true },
-          { id: 'caythue', name: 'Cày thuê', icon: <Target size={18} aria-hidden="true" />, auth: false },
-          { id: 'naptien', name: 'Nạp tiền', icon: <Wallet size={18} aria-hidden="true" />, auth: true },
-          { id: 'security', name: 'Cá nhân', icon: <User size={18} aria-hidden="true" />, auth: true }
+          { id: 'dashboard', name: 'Trang chủ', icon: <Gamepad2 size={17} aria-hidden="true" />, auth: false },
+          { id: 'napgame', name: 'Nạp Zing', icon: <Zap size={17} aria-hidden="true" />, auth: false, isDiscountTag: true },
+          { id: 'caythue', name: 'Cày thuê', icon: <Target size={17} aria-hidden="true" />, auth: false },
+          { id: 'donate', name: 'Donate', icon: <Sparkles size={17} aria-hidden="true" />, auth: false, isDonateLive: true },
+          { id: 'naptien', name: 'Nạp tiền', icon: <Wallet size={17} aria-hidden="true" />, auth: true },
+          { id: 'security', name: 'Cá nhân', icon: <User size={17} aria-hidden="true" />, auth: true }
         ].map(item => {
           const isActive = currentView === item.id;
           return (
@@ -3635,24 +3601,27 @@ const App = () => {
                 if (item.auth) requireAuth(item.id);
                 else setCurrentView(item.id);
               }}
-              className={`flex flex-col items-center justify-center min-w-0 min-h-[48px] h-full px-1 transition-colors duration-150 relative ${isCinemaView
+              className={`flex flex-col items-center justify-center min-w-0 min-h-[48px] h-full px-0.5 transition-colors duration-150 relative ${isCinemaView
                 ? (isActive ? 'text-[#38BDF8]' : 'text-[#94A3B8] hover:text-[#F8FAFC]')
                 : (isActive ? 'text-[#0A58CA]' : 'text-[#6B7280] hover:text-[#0D1117]')
                 }`}
             >
-              {isActive && <div className={`absolute top-0 w-8 h-0.5 rounded-full ${isCinemaView ? 'bg-[#38BDF8]' : 'bg-[#0A58CA]'}`}></div>}
+              {isActive && <div className={`absolute top-0 w-7 h-0.5 rounded-full ${isCinemaView ? 'bg-[#38BDF8]' : 'bg-[#0A58CA]'}`}></div>}
               <div className="relative z-10">
                 {item.icon}
                 {item.isDiscountTag && (
-                  <span className="absolute -top-1.5 -right-3 px-1 py-px rounded bg-[#C83717] text-white text-[9px] font-bold leading-none tabular-nums">
-                    -5%
+                  <span className="absolute -top-1.5 -right-2.5 px-1 py-px rounded bg-[#C83717] text-white text-[8px] font-bold leading-none tabular-nums">
+                    -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
                   </span>
+                )}
+                {item.isDonateLive && (
+                  <span className={`absolute -top-0.5 -right-1 w-1.5 h-1.5 bg-[#F43F5E] rounded-full ring-2 ${isCinemaView ? 'ring-[#0B0D11]' : 'ring-white'}`}></span>
                 )}
                 {item.id === 'security' && unreadCount > 0 && (
                   <span className={`absolute -top-1 -right-1 w-2 h-2 bg-[#C81B3A] rounded-full ring-2 ${isCinemaView ? 'ring-[#0B0D11]' : 'ring-white'}`}></span>
                 )}
               </div>
-              <span className="text-[11px] mt-1 whitespace-nowrap truncate max-w-full font-medium" style={isActive ? { fontWeight: 600 } : undefined}>{item.name}</span>
+              <span className="text-[10px] leading-tight mt-1 whitespace-nowrap truncate max-w-full font-medium" style={isActive ? { fontWeight: 600 } : undefined}>{item.name}</span>
             </button>
           );
         })}
@@ -6474,6 +6443,16 @@ const App = () => {
             showToast={showToast}
             copyToClipboard={copyToClipboard}
             setCurrentView={setCurrentView}
+            onWalletDonateSuccess={({ newBalance, txRecord }) => {
+              if (!currentUser) return;
+              const updatedUser = { ...currentUser, balance: newBalance };
+              setCurrentUser(updatedUser);
+              try { localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser)); } catch { /* ignore */ }
+              setUsersDb((prev) => prev.map((u) => (u.id === currentUser.id ? updatedUser : u)));
+              if (txRecord) {
+                setTransactionsDb((prev) => [txRecord, ...prev]);
+              }
+            }}
           />
         )}
         {currentView === 'vip_info' && (
