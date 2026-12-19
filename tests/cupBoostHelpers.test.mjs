@@ -98,12 +98,13 @@ describe('3. calculateCupBoostOrder & buildCupOrderTitle', () => {
 });
 
 describe('4. validateCupOrderInput', () => {
-  it('rejects 0 maps, invalid platforms, empty username, or empty password', () => {
+  it('rejects 0 maps, invalid platforms, empty username, empty password, or missing urgency', () => {
     const zeroMaps = validateCupOrderInput({
       counts: { easy: 0, normal: 0, hard: 0 },
       loginMethod: 'Zing',
       username: 'player01',
       password: 'secret',
+      urgency: 'urgent',
     });
     assert.equal(zeroMaps.valid, false);
     assert.ok(zeroMaps.error);
@@ -113,6 +114,7 @@ describe('4. validateCupOrderInput', () => {
       loginMethod: 'Garena',
       username: 'player01',
       password: 'secret',
+      urgency: 'urgent',
     });
     assert.equal(badPlatform.valid, false);
 
@@ -121,6 +123,7 @@ describe('4. validateCupOrderInput', () => {
       loginMethod: 'Facebook',
       username: '   ',
       password: 'secret',
+      urgency: 'chill',
     });
     assert.equal(emptyUser.valid, false);
 
@@ -129,22 +132,50 @@ describe('4. validateCupOrderInput', () => {
       loginMethod: 'Zing',
       username: 'player01',
       password: '',
+      urgency: 'chill',
     });
     assert.equal(emptyPass.valid, false);
+
+    const missingUrgency = validateCupOrderInput({
+      counts: { easy: 1 },
+      loginMethod: 'Zing',
+      username: 'player01',
+      password: 'secret',
+      urgency: '',
+    });
+    assert.equal(missingUrgency.valid, false);
+    assert.ok(missingUrgency.error);
+
+    const invalidUrgency = validateCupOrderInput({
+      counts: { easy: 1 },
+      loginMethod: 'Zing',
+      username: 'player01',
+      password: 'secret',
+      urgency: 'super_fast',
+    });
+    assert.equal(invalidUrgency.valid, false);
+    assert.ok(invalidUrgency.error);
   });
 
-  it('accepts valid Zing and Facebook orders', () => {
-    for (const platform of ['Zing', 'Facebook']) {
+  it('accepts valid Zing and Facebook orders with urgency', () => {
+    const cases = [
+      { platform: 'Zing', urgency: 'urgent', expectedLabel: 'Gấp (chạy ngầm + lives)' },
+      { platform: 'Facebook', urgency: 'chill', expectedLabel: 'Chill đi (chỉ Lives)' },
+    ];
+    for (const { platform, urgency, expectedLabel } of cases) {
       const res = validateCupOrderInput({
         counts: { easy: 2, hard: 1 },
         loginMethod: platform,
         username: 'khach_hang_01',
         password: 'mat_khau_123',
+        urgency,
       });
       assert.equal(res.valid, true);
       assert.equal(res.error, null);
       assert.equal(res.calc.totalMaps, 3);
       assert.equal(res.calc.totalPrice, 10000);
+      assert.equal(res.urgencyOption?.id, urgency);
+      assert.equal(res.urgencyOption?.fullLabel, expectedLabel);
     }
   });
 });

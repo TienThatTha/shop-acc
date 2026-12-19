@@ -29,6 +29,7 @@ import {
 import { formatVnd } from '../utils/installmentHelpers';
 import { findGamePreset } from '../utils/gamePresets';
 import CupBoostingSection from '../components/CupBoostingSection';
+import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgencyHelpers';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
 
@@ -2637,25 +2638,35 @@ export const LichsuScreen = ({
                 const isDone = req.status === 'Hoàn thành';
                 const isActive = req.status === 'Đang cày';
                 const isCancelled = req.status === 'Đã hủy';
+                const reqInfo = parseBoostRequestInfo(req.info);
+                const urgencyMeta = resolveBoostUrgency(reqInfo);
                 return (
                   <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[#F6F7F9] transition-colors duration-150">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</p>
-                      {req.info?.username && (
+                      {reqInfo.username && (
                         <p className="text-xs text-[#4B5563] mt-0.5">
-                          {req.info.loginMethod === 'Không Cần' ? (
-                            <>Mã sự kiện / Link: <span className="text-[#0D1117] font-medium font-mono">{req.info.username}</span></>
+                          {reqInfo.loginMethod === 'Không Cần' ? (
+                            <>Mã sự kiện / Link: <span className="text-[#0D1117] font-medium font-mono">{reqInfo.username}</span></>
                           ) : (
-                            <>TK: <span className="text-[#0D1117] font-medium">{req.info.username}</span> · {req.info.loginMethod}</>
+                            <>TK: <span className="text-[#0D1117] font-medium">{reqInfo.username}</span> · {reqInfo.loginMethod}</>
                           )}
+                        </p>
+                      )}
+                      {urgencyMeta && (
+                        <p className="text-xs text-[#4B5563] mt-0.5">
+                          Tiến độ:{' '}
+                          <span className={`font-semibold ${urgencyMeta.id === 'urgent' ? 'text-[#C83717]' : 'text-[#0A58CA]'}`}>
+                            {urgencyMeta.fullLabel}
+                          </span>
                         </p>
                       )}
                       <p className="tabular-nums text-xs text-[#6B7280] mt-0.5">{req.date}</p>
                     </div>
                     <div className="flex md:flex-col items-center md:items-end justify-between gap-1.5 shrink-0">
-                      {isCancelled && req.info?.amount > 0 && (
+                      {isCancelled && reqInfo.amount > 0 && (
                         <span className="text-xs text-[#0D8A5E] tabular-nums font-medium">
-                          Đã hoàn +{formatCurrency(req.info.amount)}
+                          Đã hoàn +{formatCurrency(reqInfo.amount)}
                         </span>
                       )}
                       <span
@@ -2970,6 +2981,8 @@ export const CayThueScreen = ({
                 const isDone = req.status === 'Hoàn thành';
                 const isActive = req.status === 'Đang cày';
                 const isCancelled = req.status === 'Đã hủy';
+                const reqInfo = parseBoostRequestInfo(req.info);
+                const urgencyMeta = resolveBoostUrgency(reqInfo);
                 return (
                   <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150">
                     <div className="min-w-0">
@@ -2979,23 +2992,31 @@ export const CayThueScreen = ({
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-[#4B5563]">
                         <span>
-                          Tài khoản: <span className="text-[#0D1117] font-medium">{req.info?.username || '—'}</span>
+                          Tài khoản: <span className="text-[#0D1117] font-medium">{reqInfo.username || '—'}</span>
                         </span>
                         <span>
-                          Hình thức: <span className="text-[#0D1117] font-medium">{req.info?.loginMethod || '—'}</span>
+                          Hình thức: <span className="text-[#0D1117] font-medium">{reqInfo.loginMethod || '—'}</span>
                         </span>
-                        {req.info?.amount > 0 && (
+                        {urgencyMeta && (
+                          <span>
+                            Tiến độ:{' '}
+                            <span className={`font-semibold ${urgencyMeta.id === 'urgent' ? 'text-[#C83717]' : 'text-[#0A58CA]'}`}>
+                              {urgencyMeta.fullLabel}
+                            </span>
+                          </span>
+                        )}
+                        {reqInfo.amount > 0 && (
                           <span className="tabular-nums">
-                            Giá trị: <span className="text-[#0D1117] font-semibold">{formatCurrency(req.info.amount)}</span>
+                            Giá trị: <span className="text-[#0D1117] font-semibold">{formatCurrency(reqInfo.amount)}</span>
                           </span>
                         )}
                       </div>
                     </div>
 
                     <div className="shrink-0 flex items-center justify-between sm:justify-end gap-2">
-                      {isCancelled && req.info?.amount > 0 && (
+                      {isCancelled && reqInfo.amount > 0 && (
                         <span className="text-xs text-[#0D8A5E] tabular-nums font-medium">
-                          Đã hoàn +{formatCurrency(req.info.amount)}
+                          Đã hoàn +{formatCurrency(reqInfo.amount)}
                         </span>
                       )}
                       <span

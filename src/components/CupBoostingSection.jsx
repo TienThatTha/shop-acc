@@ -9,6 +9,8 @@ import {
   sanitizeMapCount,
   validateCupOrderInput,
 } from '../utils/cupBoostHelpers';
+import BoostUrgencySelector from './BoostUrgencySelector';
+import { validateBoostUrgency } from '../utils/boostUrgencyHelpers';
 
 const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN').format(Number(amount) || 0)}đ`;
 
@@ -47,6 +49,8 @@ export default function CupBoostingSection({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [urgency, setUrgency] = useState('');
+  const [urgencyError, setUrgencyError] = useState('');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState('');
 
@@ -99,10 +103,15 @@ export default function CupBoostingSection({
       loginMethod,
       username,
       password,
+      urgency,
       tiers,
     });
     if (!validation.valid) {
       setFormError(validation.error);
+      const urgencyCheck = validateBoostUrgency(urgency);
+      if (!urgencyCheck.valid) {
+        setUrgencyError(urgencyCheck.error);
+      }
       return;
     }
 
@@ -112,6 +121,7 @@ export default function CupBoostingSection({
       loginMethod,
       username: username.trim(),
       password,
+      urgency,
       note: note.trim(),
       cupService,
     });
@@ -120,6 +130,8 @@ export default function CupBoostingSection({
       setCounts(EMPTY_COUNTS);
       setUsername('');
       setPassword('');
+      setUrgency('');
+      setUrgencyError('');
       setNote('');
     }
   };
@@ -384,6 +396,18 @@ export default function CupBoostingSection({
               </div>
             </div>
           </div>
+
+          <BoostUrgencySelector
+            idPrefix="cup-urgency"
+            value={urgency}
+            onChange={(val) => {
+              setUrgency(val);
+              setUrgencyError('');
+              setFormError('');
+            }}
+            disabled={isSubmitting}
+            error={urgencyError}
+          />
 
           <div>
             <label htmlFor="cup-note" className="text-xs font-semibold text-[#0D1117] block mb-1.5">

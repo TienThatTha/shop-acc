@@ -40,6 +40,12 @@ import {
   validateCupOrderInput,
   formatCupTierInlineSummary
 } from './utils/cupBoostHelpers';
+import BoostUrgencySelector from './components/BoostUrgencySelector';
+import {
+  buildBoostUrgencyPayload,
+  parseBoostRequestInfo,
+  validateBoostUrgency
+} from './utils/boostUrgencyHelpers';
 import { findGamePreset } from './utils/gamePresets';
 import {
   extractOnlineUserIdsFromPresence,
@@ -1629,6 +1635,8 @@ const App = () => {
   const [boostTargetPoints, setBoostTargetPoints] = useState('');
   const [boostTargetRank, setBoostTargetRank] = useState('');
   const [boostQuantity, setBoostQuantity] = useState(1);
+  const [boostUrgency, setBoostUrgency] = useState('');
+  const [boostUrgencyError, setBoostUrgencyError] = useState('');
   const [adminBoostingImage, setAdminBoostingImage] = useState([]);
   const [adminGameAvatar, setAdminGameAvatar] = useState(null);
   const [adminAccGameAvatar, setAdminAccGameAvatar] = useState(null);
@@ -2960,6 +2968,7 @@ const App = () => {
           if (boostReqRes.data) {
             const fixedBoostReqs = boostReqRes.data.map(r => ({
               ...r,
+              info: parseBoostRequestInfo(r.info),
               boostingTitle: r.boostingTitle || r.boostingtitle || '',
               boostingId: r.boostingId || r.boostingid || ''
             }));
@@ -4311,7 +4320,7 @@ const App = () => {
     }
   };
 
-  const handleSubmitCupBoostingOrder = async ({ counts, loginMethod, username, password, note, cupService }) => {
+  const handleSubmitCupBoostingOrder = async ({ counts, loginMethod, username, password, urgency, note, cupService }) => {
     if (!currentUser) {
       requireAuth('login');
       return false;
@@ -4323,13 +4332,13 @@ const App = () => {
     if (isGlobalProcessing) return false;
 
     const tiers = resolveCupTiers(cupService);
-    const validation = validateCupOrderInput({ counts, loginMethod, username, password, tiers });
+    const validation = validateCupOrderInput({ counts, loginMethod, username, password, urgency, tiers });
     if (!validation.valid) {
       showToast(validation.error, 'error');
       return false;
     }
 
-    const { calc } = validation;
+    const { calc, urgencyOption } = validation;
     const activePrice = calc.totalPrice;
     if (currentUser.balance < activePrice) {
       showToast('Số dư không đủ! Vui lòng nạp thêm tiền.', 'error');
@@ -4382,7 +4391,8 @@ const App = () => {
         cupMaps,
         totalMaps: calc.totalMaps,
         cupSummary: calc.summaryText,
-        unitPrices
+        unitPrices,
+        ...buildBoostUrgencyPayload(urgencyOption.id)
       };
 
       const dbPayload = {
@@ -4410,7 +4420,7 @@ const App = () => {
       setBoostingRequests([newBoostReq, ...boostingRequests]);
 
       showToast('Đặt đơn cày cup thành công! Admin sẽ sớm xử lý.');
-      sendAdminAlert('ĐẶT CÀY CUP', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle} (${loginMethod}).`);
+      sendAdminAlert('ĐẶT CÀY CUP', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle} (${loginMethod}) · Tiến độ: ${urgencyOption.fullLabel}.`);
       setHistoryTab('boost');
       setCurrentView('lichsu');
       return true;
@@ -4447,6 +4457,8 @@ const App = () => {
       setBoostTargetPoints('');
       setBoostTargetRank('');
       setBoostQuantity(1);
+      setBoostUrgency('');
+      setBoostUrgencyError('');
       setBoostingModalData(b);
     };
 
@@ -7900,7 +7912,7 @@ const App = () => {
             <div className="w-full max-w-md bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] flex flex-col shadow-2xl text-[#0D1117]">
               <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
                 <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Target size={16} className="text-[#0A58CA]" aria-hidden="true" /> Đặt đơn cày thuê</h3>
-                <button type="button" onClick={() => setBoostingModalData(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
+                <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); }} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
               {(() => {
                 const hasOptions = boostingModalData.rankOptions && boostingModalData.rankOptions.length > 0;
@@ -8007,6 +8019,12 @@ const App = () => {
                       if (!currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
                       if (isGlobalProcessing) return;
                       if (activePrice <= 0) { showToast('Phí thanh toán không hợp lệ (0đ). Vui lòng kiểm tra lại thông tin điểm hoặc bậc.', 'error'); return; }
+                      const urgencyCheck = validateBoostUrgency(boostUrgency);
+                      if (!urgencyCheck.valid) {
+                        setBoostUrgencyError(urgencyCheck.error);
+                        showToast(urgencyCheck.error, 'error');
+                        return;
+                      }
                       setIsGlobalProcessing(true);
                       try {
                         const loginMethod = e.target.loginMethod ? e.target.loginMethod.value : 'Không Cần';
@@ -8016,6 +8034,8 @@ const App = () => {
 
                         const targetModal = boostingModalData;
                         setBoostingModalData(null);
+                        setBoostUrgency('');
+                        setBoostUrgencyError('');
 
                         if (currentUser.balance < activePrice) {
                           showToast("Số dư không đủ! Vui lòng nạp thêm tiền.", 'error');
@@ -8078,6 +8098,17 @@ const App = () => {
                           return showToast(rpcError?.message || rpcData?.message || 'Lỗi thanh toán cày thuê!', 'error');
                         }
 
+                        const infoObj = {
+                          loginMethod,
+                          username,
+                          password,
+                          note,
+                          amount: activePrice,
+                          quantity: targetModal.allow_quantity ? boostQuantity : 1,
+                          serviceType: targetModal.type || 'rank',
+                          ...buildBoostUrgencyPayload(urgencyCheck.option.id)
+                        };
+
                         const dbPayload = {
                           id: reqId,
                           user: currentUser.name,
@@ -8085,7 +8116,7 @@ const App = () => {
                           boostingTitle: packageTitle,
                           date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
                           status: 'Chờ xử lý',
-                          info: JSON.stringify({ loginMethod, username, password, note, amount: activePrice, quantity: targetModal.allow_quantity ? boostQuantity : 1 })
+                          info: JSON.stringify(infoObj)
                         };
 
                         const { error: insertErr } = await supabase.from('boosting_requests').insert([dbPayload]);
@@ -8096,7 +8127,7 @@ const App = () => {
 
                         const newBoostReq = {
                           ...dbPayload,
-                          info: { loginMethod, username, password, note, amount: activePrice, quantity: targetModal.allow_quantity ? boostQuantity : 1 }
+                          info: infoObj
                         };
                         const updatedUser = { ...currentUser, balance: newBalance };
                         setCurrentUser(updatedUser);
@@ -8107,7 +8138,7 @@ const App = () => {
                         setBoostingRequests([newBoostReq, ...boostingRequests]);
 
                         showToast("Đặt đơn thành công! Admin sẽ sớm xử lý.");
-                        sendAdminAlert('ĐẶT CÀY THUÊ', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle}.`);
+                        sendAdminAlert('ĐẶT CÀY THUÊ', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle} · Tiến độ: ${urgencyCheck.option.fullLabel}.`);
                         setHistoryTab('boost');
                         setCurrentView('lichsu');
                       } finally { setIsGlobalProcessing(false); }
@@ -8391,6 +8422,16 @@ const App = () => {
                             </div>
                           </>
                         )}
+                        <BoostUrgencySelector
+                          idPrefix="modal-boost-urgency"
+                          value={boostUrgency}
+                          onChange={(val) => {
+                            setBoostUrgency(val);
+                            setBoostUrgencyError('');
+                          }}
+                          disabled={isGlobalProcessing}
+                          error={boostUrgencyError}
+                        />
                         <div>
                           <label htmlFor="boost-note" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Ghi chú (Không bắt buộc)</label>
                           <input id="boost-note" name="note" type="text" placeholder="Ghi chú thêm cho Admin…" className="input-light w-full p-2.5 text-sm" />
@@ -8399,7 +8440,7 @@ const App = () => {
                     </div>
 
                     <div className="shrink-0 border-t border-[#E2E6ED] bg-[#F6F7F9] px-5 py-3.5 flex gap-2.5">
-                      <button type="button" onClick={() => setBoostingModalData(null)} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
+                      <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); }} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
                       <button type="submit" disabled={isGlobalProcessing} className="flex-[2] btn-royal-primary rounded-full text-sm">
                         {isGlobalProcessing ? (
                           <><RefreshCw className="animate-spin" size={16} aria-hidden="true" /> Đang xử lý…</>

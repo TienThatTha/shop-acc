@@ -5,12 +5,13 @@ import {
   Image as ImageIcon, History, Target, Gift, Save, Upload, Plus, Unlock,
   QrCode, Copy, AlertCircle, RefreshCw, Sparkles, Ticket,
   Settings2, MessageCircle, Send, Eye, EyeOff, RotateCcw, ArrowLeft, Loader2,
-  Zap, Shield, Bell, BellOff, Globe, Calendar, Star, Check, CheckCheck, ChevronDown
+  Zap, Radio, Shield, Bell, BellOff, Globe, Calendar, Star, Check, CheckCheck, ChevronDown
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
 import cayCupPromoImg from '../assets/cay_cup_promo.webp';
 import { createDefaultCupService, resolveCupTiers } from '../utils/cupBoostHelpers';
+import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgencyHelpers';
 const WizardAdminPanel = lazy(() => import('../components/WizardAdminPanel'));
 import {
   compressImageFile, getShopImageCompressionOptions, uploadToImgBB, fetchRentKycPhotoUrl,
@@ -3309,7 +3310,10 @@ const AdminScreen = ({
                         <History size={15} className="text-[#0A58CA]" aria-hidden="true" /> Đơn khách đặt cày thuê
                       </div>
                       <div className="divide-y divide-[#EEF1F5]">
-                        {boostingRequests.map(req => (
+                        {boostingRequests.map(req => {
+                          const reqInfo = parseBoostRequestInfo(req.info);
+                          const urgencyMeta = resolveBoostUrgency(reqInfo);
+                          return (
                           <div key={req.id} className="p-4 bg-white hover:bg-[#F6F7F9] transition-colors duration-150 text-sm flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
                             <div className="flex-1 min-w-0">
                               <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -3343,21 +3347,43 @@ const AdminScreen = ({
                                 }`}>
                                   {req.status || 'Chờ xử lý'}
                                 </span>
+                                {urgencyMeta && (
+                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                                    urgencyMeta.id === 'urgent'
+                                      ? 'bg-[#FEF2F0] text-[#A62C12] border-[#FECACA]'
+                                      : 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE]'
+                                  }`}>
+                                    {urgencyMeta.id === 'urgent'
+                                      ? <Zap size={11} aria-hidden="true" />
+                                      : <Radio size={11} aria-hidden="true" />}
+                                    <span>{urgencyMeta.fullLabel}</span>
+                                  </span>
+                                )}
                               </div>
                               <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3 rounded-lg">
                                 <p className="text-xs text-[#4B5563]">
-                                  {req.info.loginMethod === 'Không Cần' ? (
-                                    <>Mã sự kiện / Link: <span className="text-[#0D1117] font-medium">{req.info.username}</span></>
+                                  {reqInfo.loginMethod === 'Không Cần' ? (
+                                    <>Mã sự kiện / Link: <span className="text-[#0D1117] font-medium">{reqInfo.username}</span></>
                                   ) : (
-                                    <>Nền tảng: <span className="text-[#0D1117] font-semibold">{req.info.loginMethod}</span> | TK: <span className="text-[#0D1117] font-medium">{req.info.username}</span> | MK: <span className="text-[#0D1117] font-medium">{req.info.password}</span></>
+                                    <>Nền tảng: <span className="text-[#0D1117] font-semibold">{reqInfo.loginMethod}</span> | TK: <span className="text-[#0D1117] font-medium">{reqInfo.username}</span> | MK: <span className="text-[#0D1117] font-medium">{reqInfo.password}</span></>
                                   )}
                                 </p>
-                                {req.info.cupMaps && (
+                                <p className="text-xs mt-1 text-[#4B5563]">
+                                  Tiến độ cày:{' '}
+                                  {urgencyMeta ? (
+                                    <span className={`font-semibold ${urgencyMeta.id === 'urgent' ? 'text-[#C83717]' : 'text-[#0A58CA]'}`}>
+                                      {urgencyMeta.fullLabel}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[#6B7280] font-medium">Chưa ghi nhận (đơn cũ)</span>
+                                  )}
+                                </p>
+                                {reqInfo.cupMaps && (
                                   <p className="text-xs text-[#0A58CA] font-medium mt-1 tabular-nums">
-                                    Chi tiết map: {req.info.cupMaps.easy || 0} Dễ · {req.info.cupMaps.normal || 0} Thường · {req.info.cupMaps.hard || 0} Khó ({req.info.totalMaps || 0} map · {new Intl.NumberFormat('vi-VN').format(req.info.amount || 0)}đ)
+                                    Chi tiết map: {reqInfo.cupMaps.easy || 0} Dễ · {reqInfo.cupMaps.normal || 0} Thường · {reqInfo.cupMaps.hard || 0} Khó ({reqInfo.totalMaps || 0} map · {new Intl.NumberFormat('vi-VN').format(reqInfo.amount || 0)}đ)
                                   </p>
                                 )}
-                                {req.info.note && <p className="text-xs text-[#8A4B00] font-medium mt-1">Ghi chú: {req.info.note}</p>}
+                                {reqInfo.note && <p className="text-xs text-[#8A4B00] font-medium mt-1">Ghi chú: {reqInfo.note}</p>}
                               </div>
                             </div>
                             <div className="flex flex-row md:flex-col gap-2 shrink-0 w-full md:w-auto">
@@ -3462,7 +3488,8 @@ const AdminScreen = ({
                               </button>
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}

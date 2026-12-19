@@ -1,3 +1,5 @@
+import { validateBoostUrgency } from './boostUrgencyHelpers.js';
+
 export const DEFAULT_CUP_MAP_TIERS = [
   { key: 'easy', label: 'Map Dễ', shortLabel: 'Dễ', price: 2000 },
   { key: 'normal', label: 'Map Thường', shortLabel: 'Thường', price: 4000 },
@@ -139,6 +141,7 @@ export function validateCupOrderInput({
   loginMethod = '',
   username = '',
   password = '',
+  urgency = '',
   tiers = DEFAULT_CUP_MAP_TIERS,
 } = {}) {
   const calc = calculateCupBoostOrder(counts, tiers);
@@ -175,9 +178,19 @@ export function validateCupOrderInput({
     };
   }
 
+  const urgencyCheck = validateBoostUrgency(urgency);
+  if (!urgencyCheck.valid) {
+    return {
+      valid: false,
+      error: urgencyCheck.error,
+      calc,
+    };
+  }
+
   return {
     valid: true,
     error: null,
     calc,
+    urgencyOption: urgencyCheck.option,
   };
 }
