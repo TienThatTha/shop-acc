@@ -11,6 +11,7 @@ const ALLOWED_MIME = {
   'image/jpeg': 'jpg',
 };
 const MAX_UPLOAD_BYTES = 1536 * 1024; // 1.5 MB
+const MAX_USER_CHAT_BYTES = 600 * 1024; // 600 KB cap for non-admin chat attachments
 const SOFT_SHOP_UPLOADS_CAP_BYTES = 500 * 1024 * 1024; // 500 MB soft cap inside R2 Free Tier
 const PUBLIC_CDN_BASE = 'https://cdn.shoptiengaming.com';
 
@@ -84,8 +85,24 @@ export async function onRequestPost(context) {
     return jsonRes({ ok: false, error: 'Ảnh phải là WebP/PNG/JPEG hợp lệ và tối đa 1.5MB' }, 400);
   }
 
-  // Only Admin can upload non-avatar shop assets; regular users may only upload their own avatar
-  if (category !== 'avatar') {
+  // Regular users may upload their own avatar or compressed chat attachments (<= 600 KB); shop assets remain Admin-only
+  if (category === 'chat') {
+    const uRes = await fetch(
+      `${supaUrl}/rest/v1/users?id=eq.${encodeURIComponent(userId)}&select=role,is_locked`,
+      { headers: { apikey: supaAnon, Authorization: `Bearer ${token}` } }
+    );
+    if (!uRes.ok) {
+      return jsonRes({ ok: false, error: 'Không thể kiểm tra tài khoản gửi ảnh' }, 403);
+    }
+    const rows = await uRes.json();
+    const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+    if (!row || row.is_locked) {
+      return jsonRes({ ok: false, error: 'Tài khoản không có quyền gửi ảnh trong hộp thư' }, 403);
+    }
+    if (String(row.role || '').toLowerCase() !== 'admin' && parsed.bytes.byteLength > MAX_USER_CHAT_BYTES) {
+      return jsonRes({ ok: false, error: 'Ảnh gửi trong hộp thư tối đa 600KB' }, 413);
+    }
+  } else if (category !== 'avatar') {
     const uRes = await fetch(
       `${supaUrl}/rest/v1/users?id=eq.${encodeURIComponent(userId)}&select=role,is_locked`,
       { headers: { apikey: supaAnon, Authorization: `Bearer ${token}` } }

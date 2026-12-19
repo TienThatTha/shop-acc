@@ -72,6 +72,12 @@ describe('2. Shop compression presets & normalization', () => {
     assert.equal(avatar.maxWidthOrHeight, 512);
     assert.equal(avatar.maxSizeMB, 0.2);
     assert.equal(avatar.alwaysKeepResolution, true);
+
+    const chat = getShopImageCompressionOptions('chat', chromeDoc);
+    assert.equal(chat.fileType, 'image/webp');
+    assert.equal(chat.maxWidthOrHeight, 1440);
+    assert.equal(chat.maxSizeMB, 0.35);
+    assert.equal(chat.alwaysKeepResolution, true);
   });
 
   it('normalizes legacy image/webp options to image/jpeg on Safari while preserving explicit image/png', () => {

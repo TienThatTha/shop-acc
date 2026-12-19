@@ -1,10 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   User, Phone, ShieldCheck, CheckCircle2, LogOut, Key, Wallet, Gamepad2,
-  Clock, Flame, History, Target, Gift, QrCode, Copy, Check, AlertCircle,
+  Clock, Flame, History, Target, Gift, QrCode, Copy, Check, CheckCheck, AlertCircle,
   RefreshCw, ChevronDown, ChevronUp, Ticket, MessageCircle, Send,
   Eye, EyeOff, ArrowLeftRight, RotateCcw, Swords, CreditCard, Landmark, Crown,
-  Camera, Trash2, Lock, Calendar
+  Camera, Trash2, Lock, Calendar, Bell, BellOff, Image as ImageIcon, X, Loader2
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import {
@@ -16,6 +16,16 @@ import {
   getShopImageCompressionOptions,
   uploadToImgBB
 } from '../utils/shopHelpers';
+import {
+  buildChatMessageContent,
+  createMessageId,
+  groupMessagesWithDividers,
+  MAX_CHAT_RAW_IMAGE_BYTES,
+  mergeMessagesById,
+  parseChatMessageContent,
+  readBlobAsDataUrl,
+  resolveUserOnlineStatus
+} from '../utils/chatInboxHelpers';
 import { formatVnd } from '../utils/installmentHelpers';
 import { findGamePreset } from '../utils/gamePresets';
 import CupBoostingSection from '../components/CupBoostingSection';
@@ -47,11 +57,32 @@ export const SecurityScreen = ({
   setProfileTab, profileTab, calculateTotalRecharged, verifyCooldown, handleSendVerification,
   showOldPass, setShowOldPass, showNewPass, setShowNewPass, showConfirmPass, setShowConfirmPass,
   messagesDb, setMessagesDb, messagesEndRef, unreadCount, sendAdminAlert, setConfirmDialog, renderNavbar,
-  setRentRequests
+  setRentRequests, setFullScreenImage, onlineUserIds = null, typingUsers = {},
+  sendChatTyping = null, chatSoundEnabled = true, onToggleChatSound = null
 }) => {
   const avatarInputRef = useRef(null);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [transferAmountInput, setTransferAmountInput] = useState('');
+  const [customerChatDraft, setCustomerChatDraft] = useState('');
+  const [customerPendingImage, setCustomerPendingImage] = useState(null);
+  const [isSendingCustomerMsg, setIsSendingCustomerMsg] = useState(false);
+  const [loadingOlderCustomerMsgs, setLoadingOlderCustomerMsgs] = useState(false);
+  const [hasMoreCustomerMsgs, setHasMoreCustomerMsgs] = useState(true);
+  const customerChatFileRef = useRef(null);
+  const customerChatScrollRef = useRef(null);
+  const customerPendingUrlRef = useRef(null);
+
+  useEffect(() => {
+    customerPendingUrlRef.current = customerPendingImage?.previewUrl || null;
+  }, [customerPendingImage]);
+
+  useEffect(() => {
+    return () => {
+      if (customerPendingUrlRef.current) {
+        try { URL.revokeObjectURL(customerPendingUrlRef.current); } catch { /* ignore */ }
+      }
+    };
+  }, []);
 
   if (!currentUser) return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans flex flex-col items-center justify-center px-4">
@@ -200,10 +231,84 @@ export const SecurityScreen = ({
     e.target.reset();
   };
 
+  const clearCustomerPendingImage = () => {
+    setCustomerPendingImage((prev) => {
+      if (prev?.previewUrl) {
+        try { URL.revokeObjectURL(prev.previewUrl); } catch { /* ignore */ }
+      }
+      return null;
+    });
+    if (customerChatFileRef.current) {
+      customerChatFileRef.current.value = '';
+    }
+  };
+
+  const handleSelectCustomerChatImage = (file) => {
+    if (!file) return;
+    if (!String(file.type || '').startsWith('image/')) {
+      showToast('Vui lòng chỉ chọn tệp hình ảnh (PNG, JPG, WebP).', 'error');
+      return;
+    }
+    if (file.size > MAX_CHAT_RAW_IMAGE_BYTES) {
+      showToast('Ảnh gốc tối đa 10MB trước khi nén.', 'error');
+      return;
+    }
+    const previewUrl = URL.createObjectURL(file);
+    setCustomerPendingImage((prev) => {
+      if (prev?.previewUrl) {
+        try { URL.revokeObjectURL(prev.previewUrl); } catch { /* ignore */ }
+      }
+      return { file, previewUrl };
+    });
+  };
+
+  const handleLoadOlderCustomerMessages = async () => {
+    if (!currentUser?.id || loadingOlderCustomerMsgs || userMessages.length === 0) return;
+    const sorted = [...userMessages].sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
+    const oldestTs = Number(sorted[0]?.timestamp || 0);
+    if (!oldestTs) return;
+
+    const scrollEl = customerChatScrollRef.current;
+    const prevScrollHeight = scrollEl ? scrollEl.scrollHeight : 0;
+    const prevScrollTop = scrollEl ? scrollEl.scrollTop : 0;
+
+    setLoadingOlderCustomerMsgs(true);
+    try {
+      const { data, error } = await supabase
+        .from('messages')
+        .select('*')
+        .or(`senderId.eq.${currentUser.id},receiverId.eq.${currentUser.id}`)
+        .lt('timestamp', oldestTs)
+        .order('timestamp', { ascending: false })
+        .limit(50);
+
+      if (error) {
+        showToast('Không thể tải tin nhắn cũ: ' + getCustomerFriendlyError(error), 'error');
+        return;
+      }
+      const rows = Array.isArray(data) ? data : [];
+      if (rows.length > 0) {
+        setMessagesDb((prev) => mergeMessagesById(prev, rows));
+        requestAnimationFrame(() => {
+          const el = customerChatScrollRef.current;
+          if (el) {
+            el.scrollTop = prevScrollTop + (el.scrollHeight - prevScrollHeight);
+          }
+        });
+      }
+      setHasMoreCustomerMsgs(rows.length === 50);
+    } catch (err) {
+      showToast('Không thể tải tin nhắn cũ: ' + (err?.message || 'Lỗi kết nối'), 'error');
+    } finally {
+      setLoadingOlderCustomerMsgs(false);
+    }
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    const input = e.target.message.value.trim();
-    if (!input || !currentUser) return;
+    const input = customerChatDraft.trim();
+    const pendingImg = customerPendingImage;
+    if ((!input && !pendingImg) || !currentUser || isSendingCustomerMsg) return;
 
     let adminId = null;
     if (usersDb && usersDb.length > 0) {
@@ -221,23 +326,62 @@ export const SecurityScreen = ({
 
     if (!adminId) return showToast('Hiện tại không có Admin trực tuyến!', 'error');
 
+    setIsSendingCustomerMsg(true);
+    let uploadedImageUrl = '';
+    if (pendingImg?.file) {
+      try {
+        const compressed = await compressImageFile(
+          pendingImg.file,
+          getShopImageCompressionOptions('chat')
+        );
+        const dataUrl = await readBlobAsDataUrl(compressed);
+        uploadedImageUrl = await uploadToImgBB(dataUrl, 'chat');
+      } catch (err) {
+        showToast('Tải ảnh lên thất bại: ' + (err?.message || 'Lỗi không xác định'), 'error');
+        setIsSendingCustomerMsg(false);
+        return;
+      }
+    }
+
+    const finalContent = buildChatMessageContent({ text: input, imageUrl: uploadedImageUrl });
+    if (!finalContent) {
+      setIsSendingCustomerMsg(false);
+      return;
+    }
+
     const newMsg = {
-      id: `MSG${Date.now()}`,
+      id: createMessageId(),
       senderId: currentUser?.id,
       receiverId: adminId,
-      content: input,
+      content: finalContent,
       timestamp: Date.now(),
       isRead: false
     };
 
+    sendChatTyping?.(adminId, false);
+    setCustomerChatDraft('');
+    clearCustomerPendingImage();
     setMessagesDb(prev => {
       if (prev.find(m => m.id === newMsg.id)) return prev;
       return [...prev, newMsg];
     });
-    await supabase.from('messages').insert([newMsg]);
-    e.target.reset();
-    setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
-    sendAdminAlert('TIN NHẮN HỖ TRỢ', `Khách ${currentUser?.name} vừa nhắn: "${input}"`);
+
+    try {
+      const { error } = await supabase.from('messages').insert([newMsg]);
+      if (error) {
+        setMessagesDb(prev => prev.filter(m => m.id !== newMsg.id));
+        setCustomerChatDraft(input);
+        showToast('Gửi tin nhắn thất bại: ' + getCustomerFriendlyError(error), 'error');
+        return;
+      }
+      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      const alertText = uploadedImageUrl
+        ? (input ? `[Hình ảnh] ${input}` : '[Hình ảnh]')
+        : input;
+      sendAdminAlert('TIN NHẮN HỖ TRỢ', `Khách ${currentUser?.name} vừa nhắn: "${alertText}"`);
+    } finally {
+      setIsSendingCustomerMsg(false);
+    }
   };
 
   const userMessages = messagesDb.filter(m => m.senderId === currentUser?.id || m.receiverId === currentUser?.id);
@@ -949,73 +1093,241 @@ export const SecurityScreen = ({
           </div>
         )}
 
-        {profileTab === 'inbox' && (
+        {profileTab === 'inbox' && (() => {
+          const adminUser = usersDb.find(u => u.role?.toLowerCase() === 'admin');
+          const adminStatus = resolveUserOnlineStatus(adminUser, onlineUserIds, getActiveStatus);
+          const isAdminTyping = Boolean(adminUser?.id && typingUsers?.[adminUser.id]);
+          return (
           <div className="max-w-3xl bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] overflow-hidden flex flex-col h-[calc(100vh-280px)] md:h-[62vh] min-h-[380px] max-h-[760px]">
             <div className="px-4 py-3 border-b border-[#E2E6ED] bg-[#EEF1F5]/70 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Gamepad2 size={18} className="text-[#0A58CA]" aria-hidden="true" />
-                <div>
-                  <h2 className="text-sm font-semibold text-[#0D1117]">Admin Hệ Thống Shop</h2>
-                  {(() => {
-                    const adminUser = usersDb.find(u => u.role?.toLowerCase() === 'admin');
-                    const status = getActiveStatus(adminUser?.last_active);
-                    return (
-                      <p className={`text-xs flex items-center gap-1.5 ${status.isOnline ? 'text-[#065F46]' : 'text-[#6B7280]'}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full block ${status.isOnline ? 'bg-[#0D8A5E]' : 'bg-[#94A3B8]'}`} />
-                        <span>{status.isOnline ? 'Đang trực tuyến' : (status.text === 'Ngoại tuyến' ? 'Ngoại tuyến' : `Hoạt động: ${status.text}`)}</span>
-                      </p>
-                    );
-                  })()}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Gamepad2 size={18} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-[#0D1117] truncate">Admin Hệ Thống Shop</h2>
+                  {isAdminTyping ? (
+                    <p className="text-xs italic font-medium text-[#0A58CA]">Admin đang nhập tin nhắn…</p>
+                  ) : (
+                    <p className={`text-xs flex items-center gap-1.5 ${adminStatus.isOnline ? 'text-[#065F46]' : 'text-[#6B7280]'}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full block ${adminStatus.isOnline ? 'bg-[#0D8A5E]' : 'bg-[#94A3B8]'}`} />
+                      <span>{adminStatus.isOnline ? 'Đang trực tuyến' : (adminStatus.text === 'Ngoại tuyến' ? 'Ngoại tuyến' : `Hoạt động: ${adminStatus.text}`)}</span>
+                    </p>
+                  )}
                 </div>
               </div>
+              {onToggleChatSound && (
+                <button
+                  type="button"
+                  onClick={onToggleChatSound}
+                  aria-label={chatSoundEnabled ? 'Tắt âm báo tin nhắn' : 'Bật âm báo tin nhắn'}
+                  title={chatSoundEnabled ? 'Đang bật âm báo tin nhắn (bấm để tắt)' : 'Đang tắt âm báo tin nhắn (bấm để bật)'}
+                  className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer ${
+                    chatSoundEnabled
+                      ? 'bg-[#FFFFFF] border-[#E2E6ED] text-[#0A58CA] hover:bg-[#EFF6FF]'
+                      : 'bg-[#EEF1F5] border-[#E2E6ED] text-[#6B7280] hover:text-[#0D1117]'
+                  }`}
+                >
+                  {chatSoundEnabled ? <Bell size={14} aria-hidden="true" /> : <BellOff size={14} aria-hidden="true" />}
+                </button>
+              )}
             </div>
 
-            <div className="flex-1 p-4 overflow-y-auto custom-scrollbar space-y-3 bg-[#F6F7F9]">
+            <div ref={customerChatScrollRef} className="flex-1 p-4 overflow-y-auto custom-scrollbar bg-[#F6F7F9]">
+              {userMessages.length >= 20 && hasMoreCustomerMsgs && (
+                <div className="flex justify-center mb-3">
+                  <button
+                    type="button"
+                    disabled={loadingOlderCustomerMsgs}
+                    onClick={handleLoadOlderCustomerMessages}
+                    className="px-3 py-1 rounded-full bg-white border border-[#E2E6ED] text-xs font-medium text-[#0A58CA] hover:bg-[#EFF6FF] transition-colors duration-150 cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    {loadingOlderCustomerMsgs ? (
+                      <>
+                        <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                        <span>Đang tải…</span>
+                      </>
+                    ) : (
+                      <span>Tải tin nhắn cũ hơn</span>
+                    )}
+                  </button>
+                </div>
+              )}
+
               {userMessages.length === 0 ? (
                 <p className="text-center text-[#6B7280] mt-10 text-sm">
                   Chưa có tin nhắn nào. Gửi tin nhắn để trao đổi với Admin.
                 </p>
               ) : (
-                userMessages.sort((a, b) => a.timestamp - b.timestamp).map(m => {
+                groupMessagesWithDividers(userMessages).map(({ message: m, showDateDivider, dateLabel, isFirstInGroup, isLastInGroup }) => {
                   const isMine = m.senderId === currentUser?.id;
+                  const timeText = new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+                  const parsed = parseChatMessageContent(m.content);
                   return (
-                    <div key={m.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
-                      <div
-                        className={`max-w-[85%] md:max-w-[75%] rounded-2xl px-3.5 py-2.5 border ${
-                          isMine
-                            ? 'bg-[#0A58CA] border-[#0A58CA] text-[#FFFFFF] shadow-sm'
-                            : 'bg-[#FFFFFF] border-[#E2E6ED] text-[#0D1117] shadow-[0_1px_2px_rgba(13,17,23,0.04)]'
-                        }`}
-                      >
-                        <p className="text-sm leading-relaxed">{m.content}</p>
-                        <p className={`tabular-nums text-[11px] mt-1 text-right ${isMine ? 'text-white/80' : 'text-[#6B7280]'}`}>
-                          {new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} — {new Date(m.timestamp).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}
-                        </p>
+                    <React.Fragment key={m.id}>
+                      {showDateDivider && (
+                        <div className="flex justify-center my-4">
+                          <span className="bg-[#EEF1F5] text-[#4B5563] text-[11px] font-medium px-3 py-1 rounded-full border border-[#E2E6ED]">
+                            {dateLabel}
+                          </span>
+                        </div>
+                      )}
+                      <div className={`flex ${isMine ? 'justify-end' : 'justify-start'} ${showDateDivider ? 'mt-0' : isFirstInGroup ? 'mt-3' : 'mt-1'}`}>
+                        <div
+                          className={`max-w-[85%] md:max-w-[75%] rounded-2xl px-3.5 py-2 border ${
+                            isMine
+                              ? `bg-[#0A58CA] border-[#0A58CA] text-[#FFFFFF] shadow-sm ${isLastInGroup ? 'rounded-br-md' : ''}`
+                              : `bg-[#FFFFFF] border-[#E2E6ED] text-[#0D1117] shadow-[0_1px_2px_rgba(13,17,23,0.04)] ${isLastInGroup ? 'rounded-bl-md' : ''}`
+                          }`}
+                        >
+                          {parsed.imageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setFullScreenImage?.({
+                                images: [parsed.imageUrl],
+                                index: 0,
+                                title: isMine ? 'Ảnh bạn đã gửi' : 'Ảnh từ Admin Shop',
+                              })}
+                              className="block overflow-hidden rounded-xl border border-black/10 cursor-pointer mb-1.5 last:mb-0"
+                              title="Bấm để xem ảnh lớn"
+                            >
+                              <img
+                                src={parsed.imageUrl}
+                                alt="Ảnh đính kèm trong hộp thư"
+                                loading="lazy"
+                                className="max-h-64 max-w-full w-auto object-cover block"
+                              />
+                            </button>
+                          )}
+                          {parsed.text && (
+                            <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{parsed.text}</p>
+                          )}
+                          {isLastInGroup && (
+                            <p className={`tabular-nums text-[10px] mt-1 flex items-center justify-end gap-1 ${isMine ? 'text-white/80' : 'text-[#6B7280]'}`}>
+                              <span>{timeText}</span>
+                              {isMine && (
+                                <span className="inline-flex items-center gap-0.5">
+                                  {m.isRead ? (
+                                    <>
+                                      <CheckCheck size={12} aria-hidden="true" />
+                                      <span>Đã xem</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Check size={12} aria-hidden="true" />
+                                      <span>Đã gửi</span>
+                                    </>
+                                  )}
+                                </span>
+                              )}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    </React.Fragment>
                   );
                 })
+              )}
+
+              {isAdminTyping && (
+                <div className="flex justify-start mt-3">
+                  <div className="px-3.5 py-2 rounded-2xl rounded-bl-md bg-[#FFFFFF] border border-[#E2E6ED] text-xs italic text-[#4B5563] shadow-[0_1px_2px_rgba(13,17,23,0.04)]">
+                    Admin đang nhập tin nhắn…
+                  </div>
+                </div>
               )}
               <div ref={messagesEndRef} />
             </div>
 
-            <div className="p-3 border-t border-[#E2E6ED] bg-[#FFFFFF]">
-              <form onSubmit={handleSendMessage} className="flex gap-2">
+            <div className="border-t border-[#E2E6ED] bg-[#FFFFFF]">
+              {customerPendingImage && (
+                <div className="px-3.5 py-2 border-b border-[#EEF1F5] bg-[#F6F7F9] flex items-center gap-3">
+                  <img
+                    src={customerPendingImage.previewUrl}
+                    alt="Xem trước ảnh sắp gửi"
+                    className="w-12 h-12 rounded-lg object-cover border border-[#E2E6ED] shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-medium text-[#0D1117] truncate">{customerPendingImage.file.name || 'Ảnh dán từ clipboard'}</p>
+                    <p className="text-[11px] text-[#6B7280] tabular-nums">
+                      {isSendingCustomerMsg ? 'Đang nén & tải lên…' : `${Math.max(1, Math.round(customerPendingImage.file.size / 1024))} KB (sẽ tự nén gọn)`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearCustomerPendingImage}
+                    disabled={isSendingCustomerMsg}
+                    aria-label="Bỏ ảnh đính kèm"
+                    className="p-1.5 rounded-md text-[#6B7280] hover:text-[#C81B3A] hover:bg-[#FEF2F2] transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              <form onSubmit={handleSendMessage} className="p-3 flex gap-2 items-center">
+                <input
+                  ref={customerChatFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleSelectCustomerChatImage(f);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => customerChatFileRef.current?.click()}
+                  disabled={isSendingCustomerMsg}
+                  aria-label="Đính kèm hình ảnh"
+                  title="Gửi ảnh bill hoặc lỗi game (hỗ trợ dán Ctrl+V)"
+                  className="min-w-[44px] min-h-[44px] rounded-full border border-[#E2E6ED] bg-[#F6F7F9] text-[#4B5563] hover:text-[#0A58CA] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                >
+                  <ImageIcon size={17} aria-hidden="true" />
+                </button>
                 <input
                   name="message"
                   type="text"
+                  value={customerChatDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomerChatDraft(val);
+                    if (adminUser?.id) {
+                      sendChatTyping?.(adminUser.id, val.trim().length > 0);
+                    }
+                  }}
+                  onPaste={(e) => {
+                    const items = e.clipboardData?.items;
+                    if (!items) return;
+                    for (let i = 0; i < items.length; i++) {
+                      if (items[i].type?.startsWith('image/')) {
+                        const blob = items[i].getAsFile();
+                        if (blob) {
+                          e.preventDefault();
+                          handleSelectCustomerChatImage(blob);
+                          break;
+                        }
+                      }
+                    }
+                  }}
                   aria-label="Nhập tin nhắn hỗ trợ"
-                  placeholder="Nhập tin nhắn hỗ trợ…"
+                  placeholder="Nhập tin nhắn hỗ trợ… (có thể dán ảnh Ctrl+V)"
                   className="input-light flex-1 min-h-[44px] px-3.5 py-2 text-sm"
                   autoComplete="off"
                 />
-                <button type="submit" aria-label="Gửi tin nhắn" className="btn-ps-primary rounded-full min-w-[44px] min-h-[44px] px-4 shrink-0">
-                  <Send size={16} aria-hidden="true" />
+                <button
+                  type="submit"
+                  disabled={(!customerChatDraft.trim() && !customerPendingImage) || isSendingCustomerMsg}
+                  aria-label="Gửi tin nhắn"
+                  className="btn-ps-primary rounded-full min-w-[44px] min-h-[44px] px-4 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSendingCustomerMsg ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
                 </button>
               </form>
             </div>
           </div>
-        )}
+          );
+        })()}
       </main>
     </div>
   );

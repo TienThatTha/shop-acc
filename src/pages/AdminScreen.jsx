@@ -1,11 +1,11 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   User, Lock, Phone, Mail, ShieldCheck, CheckCircle2, Key, Wallet, Search,
   Gamepad2, X, Clock, Flame, Settings, Edit, Trash2, PlusCircle,
   Image as ImageIcon, History, Target, Gift, Save, Upload, Plus, Unlock,
   QrCode, Copy, AlertCircle, RefreshCw, Sparkles, Ticket,
   Settings2, MessageCircle, Send, Eye, EyeOff, RotateCcw, ArrowLeft, Loader2,
-  Zap, Shield, Bell, Globe, Calendar, Star
+  Zap, Shield, Bell, BellOff, Globe, Calendar, Star, Check, CheckCheck, ChevronDown
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
@@ -17,6 +17,21 @@ import {
   getWheelNotifyFallback, saveWheelNotifyFallback,
   formatDateTimeLocal, getRecordTime, getActiveStatus, enforceNumberInput
 } from '../utils/shopHelpers';
+import {
+  ADMIN_QUICK_REPLIES,
+  buildAdminChatThreads,
+  buildChatMessageContent,
+  createMessageId,
+  formatChatRelativeTime,
+  getClearedChatTime,
+  getMessagePreviewText,
+  groupMessagesWithDividers,
+  MAX_CHAT_RAW_IMAGE_BYTES,
+  mergeMessagesById,
+  parseChatMessageContent,
+  readBlobAsDataUrl,
+  resolveUserOnlineStatus
+} from '../utils/chatInboxHelpers';
 import { IN_GAME_REWARD_CATALOG, isLegendaryShoes } from '../utils/wheelHelpers';
 import {
   CUSTOM_GAME_OPTION,
@@ -110,7 +125,9 @@ const AdminScreen = ({
   isGlobalProcessing, setIsGlobalProcessing, setGlobalProgressText,
   setConfirmDialog, setFullScreenImage, setShowBossProfileModal, setShowBossStatModal,
   handleCheckBossPlayer, getGameInfo, copyToClipboard, sendDepositSuccessEmail,
-  handleUndoTransaction, isProcessingActionRef, handleToggleBoostingFeatured
+  handleUndoTransaction, isProcessingActionRef, handleToggleBoostingFeatured,
+  onlineUserIds = null, typingUsers = {}, sendChatTyping = null,
+  chatSoundEnabled = true, onToggleChatSound = null
 }) => {
   const [accGameSelection, setAccGameSelection] = useState('');
   const [accCustomGameName, setAccCustomGameName] = useState('');
@@ -121,6 +138,36 @@ const AdminScreen = ({
   const [rentModalAction, setRentModalAction] = useState('stop');
   const [rentPenaltyInput, setRentPenaltyInput] = useState('0');
   const [loadingKycId, setLoadingKycId] = useState(null);
+  const [adminChatFilter, setAdminChatFilter] = useState('all');
+  const [adminChatDraft, setAdminChatDraft] = useState('');
+  const [adminChatPendingImage, setAdminChatPendingImage] = useState(null);
+  const [isUploadingChatImg, setIsUploadingChatImg] = useState(false);
+  const [olderChatMeta, setOlderChatMeta] = useState({});
+  const [showQuickReplies, setShowQuickReplies] = useState(false);
+  const [isSendingAdminMsg, setIsSendingAdminMsg] = useState(false);
+  const [showScrollBottomBtn, setShowScrollBottomBtn] = useState(false);
+  const [unreadBelowCount, setUnreadBelowCount] = useState(0);
+  const [clearedChatTick, setClearedChatTick] = useState(0);
+  const chatScrollRef = useRef(null);
+  const chatInputRef = useRef(null);
+  const adminChatFileRef = useRef(null);
+  const isNearBottomRef = useRef(true);
+  const prevActiveChatIdRef = useRef(null);
+  const prevLastMsgIdRef = useRef(null);
+  const markingReadForRef = useRef(null);
+  const pendingImgPreviewUrlRef = useRef(null);
+
+  useEffect(() => {
+    pendingImgPreviewUrlRef.current = adminChatPendingImage?.previewUrl || null;
+  }, [adminChatPendingImage]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingImgPreviewUrlRef.current) {
+        try { URL.revokeObjectURL(pendingImgPreviewUrlRef.current); } catch { /* ignore */ }
+      }
+    };
+  }, []);
 
   const handleOpenRentKycPhotos = async (req, initialTarget = 'face') => {
     const faceKey = req?.info?.facePhotoKey || '';
@@ -157,6 +204,142 @@ const AdminScreen = ({
     () => (rentRequests || []).filter((r) => getOrderInfo(r.info)?.orderType === 'installment'),
     [rentRequests]
   );
+
+  const scrollAdminChatToBottom = useCallback((behavior = 'smooth') => {
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior });
+    } else {
+      chatMessagesEndRef.current?.scrollIntoView({ behavior });
+    }
+    isNearBottomRef.current = true;
+    setShowScrollBottomBtn(false);
+    setUnreadBelowCount(0);
+  }, [chatMessagesEndRef]);
+
+  const liveActiveChatUser = useMemo(() => {
+    if (!activeChatUser) return null;
+    return usersDb.find(u => u.id === activeChatUser.id) || activeChatUser;
+  }, [activeChatUser, usersDb]);
+
+  const chatInboxSummary = useMemo(() => {
+    void clearedChatTick;
+    return buildAdminChatThreads({
+      usersDb,
+      messagesDb,
+      currentUserId: currentUser?.id,
+      searchQuery: adminMessageSearch,
+      filterMode: adminChatFilter,
+      getClearedTime: (id) => getClearedChatTime(id),
+    });
+  }, [usersDb, messagesDb, currentUser?.id, adminMessageSearch, adminChatFilter, clearedChatTick]);
+
+  const displayChatThreads = chatInboxSummary.threads;
+  const totalUnreadAdmin = chatInboxSummary.totalUnreadMessages;
+
+  const activeMessages = useMemo(() => {
+    void clearedChatTick;
+    if (!liveActiveChatUser?.id || !currentUser?.id) return [];
+    const clearedTime = getClearedChatTime(liveActiveChatUser.id);
+    return messagesDb
+      .filter(m => {
+        const isPair =
+          (m.senderId === liveActiveChatUser.id && m.receiverId === currentUser.id) ||
+          (m.senderId === currentUser.id && m.receiverId === liveActiveChatUser.id);
+        return isPair && Number(m.timestamp || 0) > clearedTime;
+      })
+      .sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0));
+  }, [liveActiveChatUser?.id, currentUser?.id, messagesDb, clearedChatTick]);
+
+  const groupedActiveMessages = useMemo(
+    () => groupMessagesWithDividers(activeMessages),
+    [activeMessages]
+  );
+
+  const activeLastMessage = activeMessages.length > 0 ? activeMessages[activeMessages.length - 1] : null;
+  const activeLastMsgId = activeLastMessage?.id || null;
+  const activeLastMsgSenderId = activeLastMessage?.senderId || null;
+
+  useEffect(() => {
+    if (currentUser?.role !== 'admin' || adminTab !== 'messages' || !liveActiveChatUser?.id || !currentUser?.id) {
+      markingReadForRef.current = null;
+      return;
+    }
+    const clearedTime = getClearedChatTime(liveActiveChatUser.id);
+    const hasUnread = messagesDb.some(
+      m =>
+        m.senderId === liveActiveChatUser.id &&
+        m.receiverId === currentUser.id &&
+        !m.isRead &&
+        Number(m.timestamp || 0) > clearedTime
+    );
+    if (!hasUnread) {
+      markingReadForRef.current = null;
+      return;
+    }
+    const markKey = `${liveActiveChatUser.id}:${messagesDb.length}`;
+    if (markingReadForRef.current === markKey) return;
+    markingReadForRef.current = markKey;
+
+    setMessagesDb(prev =>
+      prev.map(m =>
+        m.senderId === liveActiveChatUser.id &&
+        m.receiverId === currentUser.id &&
+        !m.isRead &&
+        Number(m.timestamp || 0) > clearedTime
+          ? { ...m, isRead: true }
+          : m
+      )
+    );
+    supabase
+      .from('messages')
+      .update({ isRead: true })
+      .eq('senderId', liveActiveChatUser.id)
+      .eq('receiverId', currentUser.id)
+      .eq('isRead', false)
+      .then(({ error }) => {
+        if (error) markingReadForRef.current = null;
+      });
+  }, [adminTab, liveActiveChatUser?.id, currentUser?.id, currentUser?.role, messagesDb, clearedChatTick, setMessagesDb]);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'admin' || adminTab !== 'messages' || !liveActiveChatUser?.id) {
+      prevActiveChatIdRef.current = null;
+      prevLastMsgIdRef.current = null;
+      return;
+    }
+
+    const isConversationSwitch = prevActiveChatIdRef.current !== liveActiveChatUser.id;
+    prevActiveChatIdRef.current = liveActiveChatUser.id;
+
+    if (isConversationSwitch) {
+      if (prevActiveChatIdRef.current && sendChatTyping) {
+        sendChatTyping(prevActiveChatIdRef.current, false);
+      }
+      prevLastMsgIdRef.current = activeLastMsgId;
+      isNearBottomRef.current = true;
+      setShowScrollBottomBtn(false);
+      setUnreadBelowCount(0);
+      setShowQuickReplies(false);
+      const timer = setTimeout(() => {
+        scrollAdminChatToBottom('auto');
+      }, 30);
+      return () => clearTimeout(timer);
+    }
+
+    if (activeLastMsgId && activeLastMsgId !== prevLastMsgIdRef.current) {
+      prevLastMsgIdRef.current = activeLastMsgId;
+      if (activeLastMsgSenderId === currentUser?.id || isNearBottomRef.current) {
+        const timer = setTimeout(() => {
+          scrollAdminChatToBottom('smooth');
+        }, 30);
+        return () => clearTimeout(timer);
+      }
+      setShowScrollBottomBtn(true);
+      setUnreadBelowCount(prev => prev + 1);
+    }
+    return undefined;
+  }, [adminTab, liveActiveChatUser?.id, activeLastMsgId, activeLastMsgSenderId, currentUser?.id, currentUser?.role, scrollAdminChatToBottom, sendChatTyping]);
 
   const accGameOptions = useMemo(
     () => buildGameOptions(accountsDb, boostingDb, getGameInfo),
@@ -834,27 +1017,183 @@ const AdminScreen = ({
     }
   };
 
-  const handleAdminSendMessage = async (e) => {
-    e.preventDefault();
-    const input = e.target.message.value.trim();
-    if (!input || !activeChatUser || !currentUser) return;
+  const resetChatComposerHeight = () => {
+    if (chatInputRef.current) {
+      chatInputRef.current.style.height = 'auto';
+    }
+  };
+
+  const clearAdminChatPendingImage = () => {
+    setAdminChatPendingImage((prev) => {
+      if (prev?.previewUrl) {
+        try { URL.revokeObjectURL(prev.previewUrl); } catch { /* ignore */ }
+      }
+      return null;
+    });
+    if (adminChatFileRef.current) {
+      adminChatFileRef.current.value = '';
+    }
+  };
+
+  const handleSelectAdminChatImage = (file) => {
+    if (!file) return;
+    if (!String(file.type || '').startsWith('image/')) {
+      showToast('Vui lòng chỉ chọn tệp hình ảnh (PNG, JPG, WebP).', 'error');
+      return;
+    }
+    if (file.size > MAX_CHAT_RAW_IMAGE_BYTES) {
+      showToast('Ảnh gốc tối đa 10MB trước khi nén.', 'error');
+      return;
+    }
+    const previewUrl = URL.createObjectURL(file);
+    setAdminChatPendingImage((prev) => {
+      if (prev?.previewUrl) {
+        try { URL.revokeObjectURL(prev.previewUrl); } catch { /* ignore */ }
+      }
+      return { file, previewUrl };
+    });
+  };
+
+  const handleChatDraftChange = (e) => {
+    const val = e.target.value;
+    setAdminChatDraft(val);
+    const el = e.target;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+    if (liveActiveChatUser?.id) {
+      sendChatTyping?.(liveActiveChatUser.id, val.trim().length > 0);
+    }
+  };
+
+  const handleLoadOlderAdminMessages = async () => {
+    const targetId = liveActiveChatUser?.id;
+    if (!targetId || !currentUser?.id || activeMessages.length === 0) return;
+    if (olderChatMeta[targetId]?.loading) return;
+    const oldestTs = Number(activeMessages[0]?.timestamp || 0);
+    if (!oldestTs) return;
+    const clearedTime = getClearedChatTime(targetId);
+
+    const scrollEl = chatScrollRef.current;
+    const prevScrollHeight = scrollEl ? scrollEl.scrollHeight : 0;
+    const prevScrollTop = scrollEl ? scrollEl.scrollTop : 0;
+
+    setOlderChatMeta((prev) => ({
+      ...prev,
+      [targetId]: { ...(prev[targetId] || {}), loading: true },
+    }));
+
+    try {
+      let query = supabase
+        .from('messages')
+        .select('*')
+        .or(`and(senderId.eq.${targetId},receiverId.eq.${currentUser.id}),and(senderId.eq.${currentUser.id},receiverId.eq.${targetId})`)
+        .lt('timestamp', oldestTs)
+        .order('timestamp', { ascending: false })
+        .limit(50);
+      if (clearedTime > 0) {
+        query = query.gt('timestamp', clearedTime);
+      }
+      const { data, error } = await query;
+      if (error) {
+        showToast('Không thể tải tin nhắn cũ: ' + error.message, 'error');
+        setOlderChatMeta((prev) => ({
+          ...prev,
+          [targetId]: { loading: false, hasMore: true },
+        }));
+        return;
+      }
+      const rows = Array.isArray(data) ? data : [];
+      if (rows.length > 0) {
+        setMessagesDb((prev) => mergeMessagesById(prev, rows));
+        requestAnimationFrame(() => {
+          const el = chatScrollRef.current;
+          if (el) {
+            el.scrollTop = prevScrollTop + (el.scrollHeight - prevScrollHeight);
+          }
+        });
+      }
+      setOlderChatMeta((prev) => ({
+        ...prev,
+        [targetId]: { loading: false, hasMore: rows.length === 50 },
+      }));
+    } catch (err) {
+      showToast('Không thể tải tin nhắn cũ: ' + (err?.message || 'Lỗi kết nối'), 'error');
+      setOlderChatMeta((prev) => ({
+        ...prev,
+        [targetId]: { loading: false, hasMore: true },
+      }));
+    }
+  };
+
+  const submitAdminChatMessage = async () => {
+    const textContent = adminChatDraft.trim();
+    const pendingImg = adminChatPendingImage;
+    if ((!textContent && !pendingImg) || !liveActiveChatUser || !currentUser || isSendingAdminMsg) return;
+
+    setIsSendingAdminMsg(true);
+    let uploadedImageUrl = '';
+    if (pendingImg?.file) {
+      setIsUploadingChatImg(true);
+      try {
+        const compressed = await compressImageFile(
+          pendingImg.file,
+          getShopImageCompressionOptions('chat')
+        );
+        const dataUrl = await readBlobAsDataUrl(compressed);
+        uploadedImageUrl = await uploadToImgBB(dataUrl, 'chat');
+      } catch (err) {
+        showToast('Tải ảnh lên thất bại: ' + (err?.message || 'Lỗi không xác định'), 'error');
+        setIsUploadingChatImg(false);
+        setIsSendingAdminMsg(false);
+        return;
+      } finally {
+        setIsUploadingChatImg(false);
+      }
+    }
+
+    const finalContent = buildChatMessageContent({ text: textContent, imageUrl: uploadedImageUrl });
+    if (!finalContent) {
+      setIsSendingAdminMsg(false);
+      return;
+    }
 
     const newMsg = {
-      id: `MSG${Date.now()}`,
-      senderId: currentUser?.id,
-      receiverId: activeChatUser.id,
-      content: input,
+      id: createMessageId(),
+      senderId: currentUser.id,
+      receiverId: liveActiveChatUser.id,
+      content: finalContent,
       timestamp: Date.now(),
       isRead: false
     };
 
-    setMessagesDb(prev => {
-      if (prev.find(m => m.id === newMsg.id)) return prev;
-      return [...prev, newMsg];
-    });
-    await supabase.from('messages').insert([newMsg]);
-    e.target.reset();
-    setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
+    sendChatTyping?.(liveActiveChatUser.id, false);
+    setAdminChatDraft('');
+    setShowQuickReplies(false);
+    resetChatComposerHeight();
+    clearAdminChatPendingImage();
+    setMessagesDb(prev => (prev.find(m => m.id === newMsg.id) ? prev : [...prev, newMsg]));
+
+    try {
+      const { error } = await supabase.from('messages').insert([newMsg]);
+      if (error) {
+        setMessagesDb(prev => prev.filter(m => m.id !== newMsg.id));
+        setAdminChatDraft(textContent);
+        showToast('Gửi tin nhắn thất bại: ' + error.message, 'error');
+        return;
+      }
+      setTimeout(() => scrollAdminChatToBottom('smooth'), 40);
+    } catch (err) {
+      setMessagesDb(prev => prev.filter(m => m.id !== newMsg.id));
+      setAdminChatDraft(textContent);
+      showToast('Gửi tin nhắn thất bại: ' + (err?.message || 'Lỗi kết nối'), 'error');
+    } finally {
+      setIsSendingAdminMsg(false);
+    }
+  };
+
+  const handleAdminSendMessage = async (e) => {
+    e.preventDefault();
+    await submitAdminChatMessage();
   };
 
   const handleDeleteChatAdmin = (userId) => {
@@ -863,10 +1202,32 @@ const AdminScreen = ({
       message: 'Bạn có chắc muốn dọn dẹp khung chat với khách hàng này không? (Khách hàng vẫn sẽ thấy tin nhắn bình thường)',
       onConfirm: () => {
         localStorage.setItem(`admin_cleared_chat_${userId}`, Date.now().toString());
+        setClearedChatTick(t => t + 1);
         setActiveChatUser(null);
         showToast("Đã dọn dẹp lịch sử chat thành công!", "success");
       }
     });
+  };
+
+  const handleMarkAllReadAdmin = async () => {
+    if (!currentUser?.id) return;
+    const customerIds = new Set(usersDb.filter(u => String(u.role || '').toLowerCase() !== 'admin').map(u => u.id));
+    setMessagesDb(prev => prev.map(m => {
+      if (m.receiverId === currentUser.id && !m.isRead && customerIds.has(m.senderId)) {
+        return { ...m, isRead: true };
+      }
+      return m;
+    }));
+    const { error } = await supabase
+      .from('messages')
+      .update({ isRead: true })
+      .eq('receiverId', currentUser.id)
+      .eq('isRead', false);
+    if (error) {
+      showToast('Không thể cập nhật trạng thái đã đọc: ' + error.message, 'error');
+      return;
+    }
+    showToast('Đã đánh dấu tất cả tin nhắn là đã đọc!', 'success');
   };
 
   const totalRevenue = depositRequests
@@ -881,30 +1242,18 @@ const AdminScreen = ({
 
   const currentAdminWheelDb = adminWheelType === 'money' ? wheelItemsMoneyDb : wheelItemsSpinDb;
 
-  const usersWithMessagesIds = [...new Set(messagesDb.filter(m => {
-    const otherId = m.senderId === currentUser?.id ? m.receiverId : m.senderId;
-    const clearedTime = parseInt(localStorage.getItem(`admin_cleared_chat_${otherId}`) || '0');
-    return m.timestamp > clearedTime;
-  }).map(m => m.senderId === currentUser?.id ? m.receiverId : m.senderId))];
-  const chatUsersList = usersDb.filter(u => usersWithMessagesIds.includes(u.id) && u.role !== 'admin' && u.id !== currentUser?.id);
-
-  const displayChatUsers = adminMessageSearch.trim() !== ''
-    ? usersDb.filter(u => u.role !== 'admin' && u.id !== currentUser?.id && (u.name.toLowerCase().includes(adminMessageSearch.toLowerCase()) || u.phone.includes(adminMessageSearch)))
-    : chatUsersList;
-
-  const activeMessages = activeChatUser ? messagesDb.filter(m => {
-    if (!((m.senderId === activeChatUser.id && m.receiverId === currentUser?.id) || (m.senderId === currentUser?.id && m.receiverId === activeChatUser.id))) return false;
-    const clearedTime = parseInt(localStorage.getItem(`admin_cleared_chat_${activeChatUser.id}`) || '0');
-    return m.timestamp > clearedTime;
-  }).sort((a, b) => a.timestamp - b.timestamp) : [];
-
-  const totalUnreadAdmin = messagesDb.filter(m => {
-    if (m.receiverId !== currentUser?.id || m.isRead || m.senderId === currentUser?.id) return false;
-    const sender = usersDb.find(u => u.id === m.senderId);
-    if (!sender || sender.role === 'admin') return false;
-    const clearedTime = parseInt(localStorage.getItem(`admin_cleared_chat_${m.senderId}`) || '0');
-    return m.timestamp > clearedTime;
-  }).length;
+  const handleChatStreamScroll = (e) => {
+    const el = e.currentTarget;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const near = distanceFromBottom < 120;
+    isNearBottomRef.current = near;
+    if (near) {
+      setShowScrollBottomBtn(false);
+      setUnreadBelowCount(0);
+    } else {
+      setShowScrollBottomBtn(true);
+    }
+  };
 
   const pendingDepositsCount = depositRequests.filter(d => d.type !== 'live_donate' && d.status === 'Chờ duyệt').length;
   const activeRentReqsCount = regularRentRequests.filter(r => r.status === 'Chờ xử lý' || r.status === 'Đã giao acc').length;
@@ -1203,14 +1552,45 @@ const AdminScreen = ({
 
           {/* TAB HỘP THƯ TIN NHẮN — FULL-BLEED SPLIT PANE */}
           {adminTab === 'messages' ? (
-            <div className="flex-1 flex flex-col md:flex-row min-h-[540px] md:h-[calc(100vh-120px)]">
-              <div className={`w-full md:w-80 shrink-0 border-b md:border-b-0 md:border-r border-[#E2E6ED] bg-white flex flex-col ${activeChatUser ? 'hidden md:flex' : 'flex'}`}>
-                <div className="px-4 py-3 border-b border-[#E2E6ED] text-xs font-semibold text-[#0D1117] flex items-center justify-between shrink-0 bg-[#F6F7F9]">
-                  <span>Hội thoại khách hàng</span>
-                  <span className="tabular-nums text-[#4B5563]">{displayChatUsers.length}</span>
+            <div className="flex-1 flex flex-col md:flex-row min-h-[560px] md:h-[calc(100vh-120px)] overflow-hidden">
+              <div className={`w-full md:w-[340px] shrink-0 border-b md:border-b-0 md:border-r border-[#E2E6ED] bg-white flex flex-col ${liveActiveChatUser ? 'hidden md:flex' : 'flex'}`}>
+                <div className="px-4 py-3 border-b border-[#E2E6ED] flex items-center justify-between gap-2 shrink-0 bg-[#F6F7F9]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-semibold text-[#0D1117] truncate">Hội thoại khách hàng</span>
+                    <span className="tabular-nums text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-white border border-[#E2E6ED] text-[#4B5563]">
+                      {chatInboxSummary.allThreadsCount}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {totalUnreadAdmin > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllReadAdmin}
+                        className="text-[11px] font-semibold text-[#0A58CA] hover:underline cursor-pointer"
+                        title="Đánh dấu tất cả tin nhắn khách hàng là đã đọc"
+                      >
+                        Đọc hết
+                      </button>
+                    )}
+                    {onToggleChatSound && (
+                      <button
+                        type="button"
+                        onClick={onToggleChatSound}
+                        aria-label={chatSoundEnabled ? 'Tắt âm báo tin nhắn' : 'Bật âm báo tin nhắn'}
+                        title={chatSoundEnabled ? 'Đang bật âm báo tin nhắn (bấm để tắt)' : 'Đang tắt âm báo tin nhắn (bấm để bật)'}
+                        className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                          chatSoundEnabled
+                            ? 'bg-white border-[#E2E6ED] text-[#0A58CA] hover:bg-[#EFF6FF]'
+                            : 'bg-[#EEF1F5] border-[#E2E6ED] text-[#6B7280] hover:text-[#0D1117]'
+                        }`}
+                      >
+                        {chatSoundEnabled ? <Bell size={13} aria-hidden="true" /> : <BellOff size={13} aria-hidden="true" />}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="p-3 border-b border-[#E2E6ED] shrink-0">
+                <div className="p-3 border-b border-[#E2E6ED] space-y-2.5 shrink-0 bg-white">
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" size={14} aria-hidden="true" />
                     <input
@@ -1218,63 +1598,137 @@ const AdminScreen = ({
                       aria-label="Tìm khách để chat"
                       value={adminMessageSearch}
                       onChange={(e) => setAdminMessageSearch(e.target.value)}
-                      placeholder="Tìm khách (Tên, SĐT)…"
-                      className={`${inputCls} pl-9 text-xs`}
+                      placeholder="Tìm khách (Tên, SĐT, Email)…"
+                      className={`${inputCls} pl-9 ${adminMessageSearch ? 'pr-8' : ''} text-xs`}
                     />
+                    {adminMessageSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setAdminMessageSearch('')}
+                        aria-label="Xóa từ khóa tìm kiếm"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] transition-colors duration-150 cursor-pointer"
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 bg-[#EEF1F5] p-1 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setAdminChatFilter('all')}
+                      className={`h-7 px-2.5 rounded-md text-xs font-semibold tabular-nums transition-colors duration-150 cursor-pointer ${
+                        adminChatFilter === 'all'
+                          ? 'bg-white text-[#0D1117] shadow-sm'
+                          : 'text-[#4B5563] hover:text-[#0D1117]'
+                      }`}
+                    >
+                      Tất cả ({chatInboxSummary.allThreadsCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdminChatFilter('unread')}
+                      className={`h-7 px-2.5 rounded-md text-xs font-semibold tabular-nums transition-colors duration-150 cursor-pointer flex items-center justify-center gap-1.5 ${
+                        adminChatFilter === 'unread'
+                          ? 'bg-white text-[#0A58CA] shadow-sm'
+                          : 'text-[#4B5563] hover:text-[#0D1117]'
+                      }`}
+                    >
+                      <span>Chưa đọc</span>
+                      <span
+                        className={`text-[10px] tabular-nums min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-semibold ${
+                          chatInboxSummary.unreadThreadsCount > 0
+                            ? 'bg-[#C81B3A] text-white'
+                            : 'bg-[#E2E6ED] text-[#4B5563]'
+                        }`}
+                      >
+                        {chatInboxSummary.unreadThreadsCount}
+                      </span>
+                    </button>
                   </div>
                 </div>
 
                 <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-[#EEF1F5]">
-                  {displayChatUsers.length === 0 ? (
-                    <p className="text-center text-[#6B7280] p-6 text-xs">Không tìm thấy khách hàng</p>
+                  {displayChatThreads.length === 0 ? (
+                    <div className="p-8 text-center text-[#6B7280]">
+                      <MessageCircle size={28} className="mx-auto mb-2 text-[#94A3B8]" aria-hidden="true" />
+                      <p className="text-xs font-medium">
+                        {adminChatFilter === 'unread'
+                          ? 'Không có tin nhắn chưa đọc'
+                          : adminMessageSearch.trim() !== ''
+                            ? 'Không tìm thấy khách hàng'
+                            : 'Chưa có hội thoại nào'}
+                      </p>
+                    </div>
                   ) : (
-                    displayChatUsers.map(u => {
-                      const unread = messagesDb.filter(m => {
-                        if (m.senderId !== u.id || m.receiverId !== currentUser?.id || m.isRead) return false;
-                        const clearedTime = parseInt(localStorage.getItem(`admin_cleared_chat_${u.id}`) || '0');
-                        return m.timestamp > clearedTime;
-                      }).length;
-                      const isSelected = activeChatUser?.id === u.id;
-                      const activeStat = getActiveStatus(u.last_active);
+                    displayChatThreads.map(({ user: u, lastMessage, lastMessageTime, unreadCount: unread }) => {
+                      const isSelected = liveActiveChatUser?.id === u.id;
+                      const activeStat = resolveUserOnlineStatus(u, onlineUserIds, getActiveStatus);
+                      const isUserTyping = Boolean(typingUsers?.[u.id]);
+                      const preview = getMessagePreviewText(lastMessage, currentUser?.id);
+                      const timeLabel = formatChatRelativeTime(lastMessageTime);
                       return (
                         <button
                           type="button"
                           key={u.id}
-                          onClick={async () => {
-                            setActiveChatUser(u);
-                            setMessagesDb(messagesDb.map(m => m.senderId === u.id ? { ...m, isRead: true } : m));
-                            await supabase.from('messages').update({ isRead: true }).eq('senderId', u.id);
-                            setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
-                          }}
-                          className={`w-full text-left p-3.5 cursor-pointer hover:bg-[#F6F7F9] transition-colors duration-150 flex justify-between items-center gap-2 border-l-[3px] ${
-                            isSelected ? 'bg-[#EFF6FF] border-[#0A58CA]' : 'border-transparent'
+                          onClick={() => setActiveChatUser(u)}
+                          className={`w-full text-left px-3.5 py-3 cursor-pointer hover:bg-[#F6F7F9] transition-colors duration-150 flex items-start gap-3 border-l-[3px] ${
+                            isSelected
+                              ? 'bg-[#EFF6FF] border-[#0A58CA]'
+                              : unread > 0
+                                ? 'bg-[#FEF2F2]/60 border-[#C81B3A]'
+                                : 'border-transparent'
                           }`}
                         >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="relative shrink-0">
-                              {u.avatar_url ? (
-                                <img src={u.avatar_url} alt={u.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED]" />
-                              ) : (
-                                <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(u.name || 'K')}&background=EEF1F5&color=0D1117`} alt={u.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED]" />
-                              )}
-                              {activeStat.isOnline && <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-white" />}
-                            </div>
-                            <div className="min-w-0">
-                              <p className={`font-semibold text-sm truncate ${isSelected ? 'text-[#0A58CA]' : 'text-[#0D1117]'}`}>{u.name}</p>
-                              <p className="text-xs text-[#6B7280] tabular-nums flex items-center gap-1.5 mt-0.5">
-                                <span>{u.phone}</span>
-                                <span className="text-[#CBD5E1]">·</span>
-                                <span className={`font-sans text-[11px] font-medium ${activeStat.isOnline ? 'text-[#0D8A5E]' : 'text-[#6B7280]'}`}>
-                                  {activeStat.isOnline ? 'Online' : activeStat.text}
-                                </span>
-                              </p>
-                            </div>
+                          <div className="relative shrink-0 mt-0.5">
+                            {u.avatar_url ? (
+                              <img src={u.avatar_url} alt={u.name} className="w-10 h-10 rounded-full object-cover border border-[#E2E6ED]" />
+                            ) : (
+                              <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(u.name || 'K')}&background=EEF1F5&color=0D1117`} alt={u.name} className="w-10 h-10 rounded-full object-cover border border-[#E2E6ED]" />
+                            )}
+                            {activeStat.isOnline && (
+                              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-white" />
+                            )}
                           </div>
-                          {unread > 0 && (
-                            <span className="bg-[#C81B3A] text-white text-[10px] tabular-nums min-w-[20px] h-5 px-1.5 flex items-center justify-center rounded-full font-semibold shrink-0">
-                              {unread}
-                            </span>
-                          )}
+
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <p className={`text-sm truncate ${isSelected ? 'text-[#0A58CA] font-semibold' : unread > 0 ? 'text-[#0D1117] font-bold' : 'text-[#0D1117] font-semibold'}`}>
+                                {u.name}
+                              </p>
+                              {timeLabel && (
+                                <span className={`text-[11px] tabular-nums shrink-0 ${unread > 0 ? 'text-[#0A58CA] font-semibold' : 'text-[#6B7280]'}`}>
+                                  {timeLabel}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              {isUserTyping ? (
+                                <p className="text-xs italic font-medium text-[#0A58CA] truncate">
+                                  Đang nhập tin nhắn…
+                                </p>
+                              ) : (
+                                <p className={`text-xs truncate ${unread > 0 ? 'text-[#0D1117] font-semibold' : 'text-[#6B7280]'}`}>
+                                  {preview.prefix && <span className="font-medium text-[#4B5563]">{preview.prefix}</span>}
+                                  {preview.text}
+                                </p>
+                              )}
+                              {unread > 0 && (
+                                <span className="bg-[#C81B3A] text-white text-[10px] tabular-nums min-w-[20px] h-5 px-1.5 flex items-center justify-center rounded-full font-semibold shrink-0">
+                                  {unread > 99 ? '99+' : unread}
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-[11px] text-[#6B7280] tabular-nums flex items-center gap-1.5 truncate">
+                              <span>{u.phone || 'Chưa có SĐT'}</span>
+                              <span className="text-[#CBD5E1]">·</span>
+                              <span className={`font-sans font-medium ${activeStat.isOnline ? 'text-[#0D8A5E]' : 'text-[#6B7280]'}`}>
+                                {activeStat.isOnline ? 'Online' : activeStat.text}
+                              </span>
+                            </p>
+                          </div>
                         </button>
                       );
                     })
@@ -1282,11 +1736,11 @@ const AdminScreen = ({
                 </div>
               </div>
 
-              <div className={`flex-1 min-w-0 flex flex-col bg-[#F6F7F9] ${activeChatUser ? 'fixed inset-0 z-[60] md:relative md:inset-auto md:z-auto' : 'hidden md:flex'}`}>
-                {activeChatUser ? (
+              <div className={`flex-1 min-w-0 flex flex-col bg-[#F6F7F9] ${liveActiveChatUser ? 'fixed inset-0 h-[100dvh] z-[60] md:relative md:inset-auto md:h-auto md:z-auto' : 'hidden md:flex'}`}>
+                {liveActiveChatUser ? (
                   <>
-                    <div className="px-4 py-3 border-b border-[#E2E6ED] bg-white flex items-center justify-between gap-2 shrink-0">
-                      <div className="flex items-center gap-3 min-w-0">
+                    <div className="px-3.5 sm:px-4 py-3 border-b border-[#E2E6ED] bg-white flex items-center justify-between gap-2 shrink-0">
+                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                         <button
                           type="button"
                           onClick={() => setActiveChatUser(null)}
@@ -1295,87 +1749,341 @@ const AdminScreen = ({
                           <ArrowLeft size={14} aria-hidden="true" />
                           <span>Quay lại</span>
                         </button>
-                        {activeChatUser.avatar_url ? (
-                          <img src={activeChatUser.avatar_url} alt={activeChatUser.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED] shrink-0" />
-                        ) : (
-                          <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(activeChatUser.name || 'K')}&background=EEF1F5&color=0D1117`} alt={activeChatUser.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED] shrink-0" />
-                        )}
+                        <div className="relative shrink-0">
+                          {liveActiveChatUser.avatar_url ? (
+                            <img src={liveActiveChatUser.avatar_url} alt={liveActiveChatUser.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED]" />
+                          ) : (
+                            <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(liveActiveChatUser.name || 'K')}&background=EEF1F5&color=0D1117`} alt={liveActiveChatUser.name} className="w-9 h-9 rounded-full object-cover border border-[#E2E6ED]" />
+                          )}
+                          {resolveUserOnlineStatus(liveActiveChatUser, onlineUserIds, getActiveStatus).isOnline && (
+                            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#10B981] border-2 border-white" />
+                          )}
+                        </div>
                         <div className="min-w-0">
-                          <button
-                            type="button"
-                            className="font-semibold text-sm text-[#0D1117] cursor-pointer hover:underline truncate block text-left"
-                            onClick={() => {
-                              const foundUser = usersDb.find(u => u.id === activeChatUser.id);
-                              if (foundUser) {
-                                setEditingUser(foundUser);
-                                setShowUserModal(true);
-                              } else {
-                                showToast("Không tìm thấy thông tin chi tiết khách hàng!", "error");
-                              }
-                            }}
-                          >
-                            {activeChatUser.name}
-                          </button>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              className="font-semibold text-sm text-[#0D1117] cursor-pointer hover:underline truncate text-left"
+                              onClick={() => {
+                                const foundUser = usersDb.find(u => u.id === liveActiveChatUser.id);
+                                if (foundUser) {
+                                  setEditingUser(foundUser);
+                                  setShowUserModal(true);
+                                } else {
+                                  showToast("Không tìm thấy thông tin chi tiết khách hàng!", "error");
+                                }
+                              }}
+                            >
+                              {liveActiveChatUser.name}
+                            </button>
+                            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums bg-[#EAF8F2] text-[#065F46] border border-[#A7F3D0]">
+                              Ví: {formatVnd(liveActiveChatUser.balance)}
+                            </span>
+                          </div>
                           {(() => {
-                            const status = getActiveStatus(activeChatUser.last_active);
+                            const status = resolveUserOnlineStatus(liveActiveChatUser, onlineUserIds, getActiveStatus);
+                            const isTypingNow = Boolean(typingUsers?.[liveActiveChatUser.id]);
                             return (
-                              <p className={`text-xs flex items-center gap-1.5 ${status.isOnline ? 'text-[#0D8A5E] font-medium' : 'text-[#6B7280]'}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full block ${status.isOnline ? 'bg-[#10B981]' : 'bg-[#94A3B8]'}`} />
-                                {status.isOnline ? 'Đang trực tuyến' : (status.text === 'Ngoại tuyến' ? 'Ngoại tuyến' : `Hoạt động: ${status.text}`)}
-                              </p>
+                              <div className="flex items-center gap-2 flex-wrap text-xs mt-0.5">
+                                {isTypingNow ? (
+                                  <span className="text-[#0A58CA] font-medium italic">
+                                    Đang nhập tin nhắn…
+                                  </span>
+                                ) : (
+                                  <span className={`flex items-center gap-1.5 ${status.isOnline ? 'text-[#0D8A5E] font-medium' : 'text-[#6B7280]'}`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full block ${status.isOnline ? 'bg-[#10B981]' : 'bg-[#94A3B8]'}`} />
+                                    {status.isOnline ? 'Đang trực tuyến' : (status.text === 'Ngoại tuyến' ? 'Ngoại tuyến' : `Hoạt động: ${status.text}`)}
+                                  </span>
+                                )}
+                                {liveActiveChatUser.phone && (
+                                  <>
+                                    <span className="text-[#CBD5E1]">·</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => copyToClipboard(liveActiveChatUser.phone)}
+                                      className="inline-flex items-center gap-1 text-[#6B7280] hover:text-[#0A58CA] tabular-nums cursor-pointer"
+                                      title="Sao chép số điện thoại"
+                                    >
+                                      <span>{liveActiveChatUser.phone}</span>
+                                      <Copy size={11} aria-hidden="true" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
                             );
                           })()}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteChatAdmin(activeChatUser.id)}
-                        className="btn-crimson-danger rounded-lg !min-h-[34px] !px-2.5 !py-1 text-xs cursor-pointer shrink-0"
-                      >
-                        <Trash2 size={13} aria-hidden="true" /> Xóa chat
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const foundUser = usersDb.find(u => u.id === liveActiveChatUser.id);
+                            if (foundUser) {
+                              setEditingUser(foundUser);
+                              setShowUserModal(true);
+                            } else {
+                              showToast("Không tìm thấy thông tin chi tiết khách hàng!", "error");
+                            }
+                          }}
+                          className="hidden sm:inline-flex btn-surface-secondary rounded-lg !min-h-[34px] !px-2.5 !py-1 text-xs cursor-pointer"
+                          title="Xem hồ sơ khách hàng"
+                        >
+                          <User size={13} aria-hidden="true" /> Hồ sơ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteChatAdmin(liveActiveChatUser.id)}
+                          className="btn-crimson-danger rounded-lg !min-h-[34px] !px-2.5 !py-1 text-xs cursor-pointer"
+                        >
+                          <Trash2 size={13} aria-hidden="true" /> <span className="hidden sm:inline">Xóa chat</span>
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex-1 p-4 sm:p-5 overflow-y-auto custom-scrollbar space-y-3 bg-[#F6F7F9]">
-                      {activeMessages.map(m => {
-                        const isMine = m.senderId === currentUser?.id;
-                        return (
-                          <div key={m.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
-                            <div
-                              className={`max-w-[78%] rounded-xl px-3.5 py-2.5 border ${
-                                isMine
-                                  ? 'bg-[#0A58CA] border-[#0847A6] text-white shadow-sm'
-                                  : 'bg-white border-[#E2E6ED] text-[#0D1117] shadow-sm'
-                              }`}
+                    <div className="relative flex-1 min-h-0 flex flex-col">
+                      <div
+                        ref={chatScrollRef}
+                        onScroll={handleChatStreamScroll}
+                        className="flex-1 p-4 sm:p-5 overflow-y-auto custom-scrollbar bg-[#F6F7F9]"
+                      >
+                        {activeMessages.length >= 20 && olderChatMeta[liveActiveChatUser.id]?.hasMore !== false && (
+                          <div className="flex justify-center mb-3">
+                            <button
+                              type="button"
+                              disabled={Boolean(olderChatMeta[liveActiveChatUser.id]?.loading)}
+                              onClick={handleLoadOlderAdminMessages}
+                              className="px-3 py-1 rounded-full bg-white border border-[#E2E6ED] text-xs font-medium text-[#0A58CA] hover:bg-[#EFF6FF] transition-colors duration-150 cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
                             >
-                              <p className="text-sm leading-relaxed">{m.content}</p>
-                              <p className={`text-[10px] tabular-nums mt-1 text-right ${isMine ? 'text-white/80' : 'text-[#6B7280]'}`}>
-                                {new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} | {new Date(m.timestamp).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}
-                              </p>
+                              {olderChatMeta[liveActiveChatUser.id]?.loading ? (
+                                <>
+                                  <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                                  <span>Đang tải…</span>
+                                </>
+                              ) : (
+                                <span>Tải tin nhắn cũ hơn</span>
+                              )}
+                            </button>
+                          </div>
+                        )}
+
+                        {groupedActiveMessages.length === 0 ? (
+                          <div className="h-full flex flex-col items-center justify-center text-[#6B7280] py-12">
+                            <MessageCircle size={28} className="mb-2 text-[#94A3B8]" aria-hidden="true" />
+                            <p className="text-xs">Chưa có tin nhắn nào trong hội thoại này.</p>
+                          </div>
+                        ) : (
+                          groupedActiveMessages.map(({ message: m, showDateDivider, dateLabel, isFirstInGroup, isLastInGroup }) => {
+                            const isMine = m.senderId === currentUser?.id;
+                            const timeText = new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+                            const parsed = parseChatMessageContent(m.content);
+                            return (
+                              <React.Fragment key={m.id}>
+                                {showDateDivider && (
+                                  <div className="flex justify-center my-4">
+                                    <span className="bg-[#EEF1F5] text-[#4B5563] text-[11px] font-medium px-3 py-1 rounded-full border border-[#E2E6ED]">
+                                      {dateLabel}
+                                    </span>
+                                  </div>
+                                )}
+                                <div className={`flex ${isMine ? 'justify-end' : 'justify-start'} ${showDateDivider ? 'mt-0' : isFirstInGroup ? 'mt-3' : 'mt-1'}`}>
+                                  <div
+                                    className={`max-w-[82%] sm:max-w-[74%] rounded-2xl px-3.5 py-2 border shadow-sm ${
+                                      isMine
+                                        ? `bg-[#0A58CA] border-[#0847A6] text-white ${isLastInGroup ? 'rounded-br-md' : ''}`
+                                        : `bg-white border-[#E2E6ED] text-[#0D1117] ${isLastInGroup ? 'rounded-bl-md' : ''}`
+                                    }`}
+                                  >
+                                    {parsed.imageUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setFullScreenImage?.({
+                                          images: [parsed.imageUrl],
+                                          index: 0,
+                                          title: `Ảnh từ ${isMine ? 'Admin' : liveActiveChatUser.name}`,
+                                        })}
+                                        className="block overflow-hidden rounded-xl border border-black/10 cursor-pointer mb-1.5 last:mb-0"
+                                        title="Bấm để xem ảnh lớn"
+                                      >
+                                        <img
+                                          src={parsed.imageUrl}
+                                          alt="Ảnh đính kèm trong hội thoại"
+                                          loading="lazy"
+                                          className="max-h-64 max-w-full w-auto object-cover block"
+                                        />
+                                      </button>
+                                    )}
+                                    {parsed.text && (
+                                      <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{parsed.text}</p>
+                                    )}
+                                    {isLastInGroup && (
+                                      <p className={`text-[10px] tabular-nums mt-1 flex items-center justify-end gap-1 ${isMine ? 'text-white/80' : 'text-[#6B7280]'}`}>
+                                        <span>{timeText}</span>
+                                        {isMine && (
+                                          <span className="inline-flex items-center gap-0.5">
+                                            {m.isRead ? (
+                                              <>
+                                                <CheckCheck size={12} aria-hidden="true" />
+                                                <span>Đã xem</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Check size={12} aria-hidden="true" />
+                                                <span>Đã gửi</span>
+                                              </>
+                                            )}
+                                          </span>
+                                        )}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              </React.Fragment>
+                            );
+                          })
+                        )}
+
+                        {Boolean(typingUsers?.[liveActiveChatUser.id]) && (
+                          <div className="flex justify-start mt-3">
+                            <div className="px-3.5 py-2 rounded-2xl rounded-bl-md bg-white border border-[#E2E6ED] text-xs italic text-[#4B5563] shadow-sm">
+                              {liveActiveChatUser.name} đang nhập tin nhắn…
                             </div>
                           </div>
-                        );
-                      })}
-                      <div ref={chatMessagesEndRef} />
+                        )}
+                        <div ref={chatMessagesEndRef} />
+                      </div>
+
+                      {showScrollBottomBtn && (
+                        <button
+                          type="button"
+                          onClick={() => scrollAdminChatToBottom('smooth')}
+                          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 bg-white border border-[#E2E6ED] text-[#0D1117] hover:bg-[#F6F7F9] shadow-md rounded-full px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                        >
+                          <ChevronDown size={14} aria-hidden="true" />
+                          <span>{unreadBelowCount > 0 ? `Tin nhắn mới (${unreadBelowCount})` : 'Xuống cuối'}</span>
+                        </button>
+                      )}
                     </div>
 
-                    <div className="p-3.5 border-t border-[#E2E6ED] bg-white shrink-0">
-                      <form onSubmit={handleAdminSendMessage} className="flex gap-2">
+                    <div className="border-t border-[#E2E6ED] bg-white shrink-0">
+                      {showQuickReplies && (
+                        <div className="px-3.5 pt-2.5 pb-1 flex flex-wrap gap-1.5 border-b border-[#EEF1F5] bg-[#F6F7F9]">
+                          {ADMIN_QUICK_REPLIES.map((tpl) => (
+                            <button
+                              key={tpl}
+                              type="button"
+                              onClick={() => {
+                                setAdminChatDraft(tpl);
+                                setShowQuickReplies(false);
+                                setTimeout(() => chatInputRef.current?.focus(), 0);
+                              }}
+                              className="text-left text-xs px-2.5 py-1.5 rounded-lg bg-white border border-[#E2E6ED] text-[#0D1117] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] hover:text-[#0A58CA] transition-colors duration-150 cursor-pointer"
+                            >
+                              {tpl}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {adminChatPendingImage && (
+                        <div className="px-3.5 py-2 border-b border-[#EEF1F5] bg-[#F6F7F9] flex items-center gap-3">
+                          <img
+                            src={adminChatPendingImage.previewUrl}
+                            alt="Xem trước ảnh sắp gửi"
+                            className="w-12 h-12 rounded-lg object-cover border border-[#E2E6ED] shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium text-[#0D1117] truncate">{adminChatPendingImage.file.name || 'Ảnh dán từ clipboard'}</p>
+                            <p className="text-[11px] text-[#6B7280] tabular-nums">
+                              {isUploadingChatImg ? 'Đang nén & tải lên R2…' : `${Math.max(1, Math.round(adminChatPendingImage.file.size / 1024))} KB (sẽ tự nén gọn)`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={clearAdminChatPendingImage}
+                            disabled={isUploadingChatImg}
+                            aria-label="Bỏ ảnh đính kèm"
+                            className="p-1.5 rounded-md text-[#6B7280] hover:text-[#C81B3A] hover:bg-[#FEF2F2] transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+
+                      <form onSubmit={handleAdminSendMessage} className="p-3 sm:p-3.5 flex items-end gap-2">
                         <input
+                          ref={adminChatFileRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleSelectAdminChatImage(f);
+                            e.target.value = '';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => adminChatFileRef.current?.click()}
+                          disabled={isSendingAdminMsg}
+                          aria-label="Gửi hình ảnh"
+                          title="Đính kèm hoặc dán (Ctrl+V) hình ảnh"
+                          className="h-9 w-9 rounded-lg border bg-[#F6F7F9] border-[#E2E6ED] text-[#4B5563] hover:text-[#0A58CA] hover:bg-[#EFF6FF] hover:border-[#BFDBFE] flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                        >
+                          <ImageIcon size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowQuickReplies(v => !v)}
+                          aria-label="Mẫu trả lời nhanh"
+                          title="Mẫu trả lời nhanh"
+                          className={`h-9 w-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer ${
+                            showQuickReplies
+                              ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]'
+                              : 'bg-[#F6F7F9] border-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] hover:bg-[#EEF1F5]'
+                          }`}
+                        >
+                          <Zap size={15} aria-hidden="true" />
+                        </button>
+                        <textarea
+                          ref={chatInputRef}
                           name="message"
-                          type="text"
-                          aria-label={`Trả lời ${activeChatUser.name}`}
-                          placeholder={`Trả lời ${activeChatUser.name}…`}
-                          className={`${inputCls} flex-1`}
+                          rows={1}
+                          value={adminChatDraft}
+                          onChange={handleChatDraftChange}
+                          onPaste={(e) => {
+                            const items = e.clipboardData?.items;
+                            if (!items) return;
+                            for (let i = 0; i < items.length; i++) {
+                              if (items[i].type?.startsWith('image/')) {
+                                const blob = items[i].getAsFile();
+                                if (blob) {
+                                  e.preventDefault();
+                                  handleSelectAdminChatImage(blob);
+                                  break;
+                                }
+                              }
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              submitAdminChatMessage();
+                            }
+                          }}
+                          aria-label={`Trả lời ${liveActiveChatUser.name}`}
+                          placeholder={`Trả lời ${liveActiveChatUser.name}… (Enter gửi, Ctrl+V dán ảnh)`}
+                          className="input-light flex-1 min-h-[36px] max-h-[112px] px-3 py-2 text-sm resize-none leading-snug"
                           autoComplete="off"
                         />
                         <button
                           type="submit"
+                          disabled={(!adminChatDraft.trim() && !adminChatPendingImage) || isSendingAdminMsg}
                           aria-label="Gửi tin nhắn"
-                          className="btn-royal-primary rounded-lg !min-h-[36px] !h-9 !px-3.5 cursor-pointer shrink-0"
+                          className="btn-royal-primary rounded-lg !min-h-[36px] !h-9 !px-3.5 cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                           title="Gửi tin nhắn"
                         >
-                          <Send size={15} />
+                          {isSendingAdminMsg ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
                         </button>
                       </form>
                     </div>
@@ -1383,7 +2091,8 @@ const AdminScreen = ({
                 ) : (
                   <div className="flex-1 flex flex-col items-center justify-center text-[#6B7280] p-6 bg-[#F6F7F9]">
                     <MessageCircle size={32} className="mb-2.5 text-[#94A3B8]" aria-hidden="true" />
-                    <p className="text-sm">Chọn một khách hàng để xem tin nhắn</p>
+                    <p className="text-sm font-medium text-[#4B5563]">Chọn một khách hàng để xem tin nhắn</p>
+                    <p className="text-xs text-[#6B7280] mt-1">Hội thoại có tin nhắn mới nhất luôn nằm ở trên cùng.</p>
                   </div>
                 )}
               </div>

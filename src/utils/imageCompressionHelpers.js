@@ -49,6 +49,13 @@ const COMPRESSION_PRESETS = {
     initialQuality: 0.88,
     alwaysKeepResolution: true,
   },
+  chat: {
+    maxSizeMB: 0.35,
+    maxWidthOrHeight: 1440,
+    useWebWorker: true,
+    initialQuality: 0.86,
+    alwaysKeepResolution: true,
+  },
 };
 
 export const getShopImageCompressionOptions = (preset = 'account', doc) => {

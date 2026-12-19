@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   User, Lock, Phone, Mail, ShieldCheck, ArrowRight, CheckCircle2,
   LogOut, Key, Wallet, Search, Gamepad2, X, Menu, Clock, Flame,
@@ -41,6 +41,14 @@ import {
   formatCupTierInlineSummary
 } from './utils/cupBoostHelpers';
 import { findGamePreset } from './utils/gamePresets';
+import {
+  extractOnlineUserIdsFromPresence,
+  getChatSoundEnabled,
+  getClearedChatTime,
+  getMessagePreviewText,
+  playChatNotificationSound,
+  setChatSoundEnabled
+} from './utils/chatInboxHelpers';
 
 const WizardCardFlip = lazy(() => import('./components/WizardCardFlip'));
 const MongThienCuuShowcase = lazy(() => import('./components/MongThienCuuShowcase'));
@@ -1664,6 +1672,63 @@ const App = () => {
   const [editRentModal, setEditRentModal] = useState(null);
   const [activeChatUser, setActiveChatUser] = useState(null);
   const chatMessagesEndRef = useRef(null);
+  const [onlineUserIds, setOnlineUserIds] = useState(() => new Set());
+  const [typingUsers, setTypingUsers] = useState({});
+  const [chatSoundEnabled, setChatSoundEnabledState] = useState(() => getChatSoundEnabled());
+  const publicChannelRef = useRef(null);
+  const publicChannelReadyRef = useRef(false);
+  const typingTimersRef = useRef({});
+  const lastTypingSentRef = useRef({});
+  const currentViewRef = useRef(currentView);
+  const adminTabRef = useRef(adminTab);
+  const profileTabRef = useRef(profileTab);
+  const activeChatUserRef = useRef(activeChatUser);
+  const usersDbRef = useRef(usersDb);
+  const chatSoundEnabledRef = useRef(chatSoundEnabled);
+  const showToastRef = useRef(null);
+
+  useEffect(() => { currentViewRef.current = currentView; }, [currentView]);
+  useEffect(() => { adminTabRef.current = adminTab; }, [adminTab]);
+  useEffect(() => { profileTabRef.current = profileTab; }, [profileTab]);
+  useEffect(() => { activeChatUserRef.current = activeChatUser; }, [activeChatUser]);
+  useEffect(() => { usersDbRef.current = usersDb; }, [usersDb]);
+  useEffect(() => { chatSoundEnabledRef.current = chatSoundEnabled; }, [chatSoundEnabled]);
+
+  const handleToggleChatSound = useCallback(() => {
+    setChatSoundEnabledState((prev) => {
+      const next = !prev;
+      setChatSoundEnabled(next);
+      if (next) {
+        playChatNotificationSound();
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+          Notification.requestPermission().catch(() => {});
+        }
+        showToastRef.current?.('Đã bật âm báo & thông báo tin nhắn mới!', 'success');
+      } else {
+        showToastRef.current?.('Đã tắt âm báo tin nhắn mới.', 'info');
+      }
+      return next;
+    });
+  }, []);
+
+  const sendChatTyping = useCallback((toUserId, isTyping = true) => {
+    if (!publicChannelReadyRef.current || !publicChannelRef.current) return;
+    const fromId = currentUserRef.current?.id;
+    if (!fromId || !toUserId) return;
+    const nowMs = Date.now();
+    if (isTyping) {
+      const lastSent = lastTypingSentRef.current[toUserId] || 0;
+      if (nowMs - lastSent < 2500) return;
+      lastTypingSentRef.current[toUserId] = nowMs;
+    } else {
+      delete lastTypingSentRef.current[toUserId];
+    }
+    publicChannelRef.current.send({
+      type: 'broadcast',
+      event: 'chat_typing',
+      payload: { fromId, toId: toUserId, isTyping: Boolean(isTyping) },
+    });
+  }, []);
   // --- ĐOẠN NÀY ĐỂ HÚT DỮ LIỆU TỪ MÁY CHỦ SUPABASE ---
   // Tự động kiểm tra mỗi khi khách chuyển trang
   // STATE: Ghi nhớ việc khách bấm "Không hiển thị lại" (Lưu trên RAM, F5 là tự reset về false)
@@ -1970,14 +2035,14 @@ const App = () => {
                 supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300),
                 supabase.from('deposit_requests').select('*').neq('type', 'live_donate').order('created_at', { ascending: false }).limit(300),
                 supabase.from('rent_requests').select('*').order('created_at', { ascending: false }).limit(200),
-                supabase.from('messages').select('*').order('timestamp', { ascending: true }).limit(500),
+                supabase.from('messages').select('*').order('timestamp', { ascending: false }).limit(1000),
                 supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
               ]);
 
               if (usersRes.data) { setUsersDb(usersRes.data); try { localStorage.setItem('shop_users_db', JSON.stringify(usersRes.data)); } catch { /* ignore */ } }
               if (txRes.data) { setTransactionsDb(txRes.data); try { localStorage.setItem('shop_tx_db', JSON.stringify(txRes.data)); } catch { /* ignore */ } }
               if (depRes.data) { setDepositRequests(depRes.data); try { localStorage.setItem('shop_dep_db', JSON.stringify(depRes.data)); } catch { /* ignore */ } }
-              if (msgRes.data) { setMessagesDb(msgRes.data); try { localStorage.setItem('shop_msg_db', JSON.stringify(msgRes.data)); } catch { /* ignore */ } }
+              if (msgRes.data) { const orderedMsgs = [...msgRes.data].reverse(); setMessagesDb(orderedMsgs); try { localStorage.setItem('shop_msg_db', JSON.stringify(orderedMsgs)); } catch { /* ignore */ } }
               if (boostReqRes.data) {
                 const fixedBoostReqs = boostReqRes.data.map(r => {
                   let parsedInfo = r.info;
@@ -2005,14 +2070,14 @@ const App = () => {
                 supabase.from('transactions').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100),
                 supabase.from('deposit_requests').select('*').eq('userId', session.user.id).neq('type', 'live_donate').order('created_at', { ascending: false }).limit(100),
                 supabase.from('rent_requests').select('*').eq('userId', session.user.id).order('created_at', { ascending: false }).limit(100),
-                supabase.from('messages').select('*').or(`senderId.eq.${session.user.id},receiverId.eq.${session.user.id}`).order('timestamp', { ascending: true }).limit(2000),
+                supabase.from('messages').select('*').or(`senderId.eq.${session.user.id},receiverId.eq.${session.user.id}`).order('timestamp', { ascending: false }).limit(500),
                 supabase.from('boosting_requests').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100), // <--- Đã thêm lệnh lấy Cày Thuê
                 supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').eq('role', 'admin').limit(1).maybeSingle()
               ]);
 
               if (myTx.data) { setTransactionsDb(myTx.data); try { localStorage.setItem('shop_tx_db', JSON.stringify(myTx.data)); } catch { /* ignore */ } }
               if (myDep.data) { setDepositRequests(myDep.data); try { localStorage.setItem('shop_dep_db', JSON.stringify(myDep.data)); } catch { /* ignore */ } }
-              if (myMsg.data) { setMessagesDb(myMsg.data); try { localStorage.setItem('shop_msg_db', JSON.stringify(myMsg.data)); } catch { /* ignore */ } }
+              if (myMsg.data) { const orderedMyMsgs = [...myMsg.data].reverse(); setMessagesDb(orderedMyMsgs); try { localStorage.setItem('shop_msg_db', JSON.stringify(orderedMyMsgs)); } catch { /* ignore */ } }
               if (adminRes.data) { setUsersDb([adminRes.data]); try { localStorage.setItem('shop_users_db', JSON.stringify([adminRes.data])); } catch { /* ignore */ } }
               if (myRent.data) {
                 const fixedRentReqs = myRent.data.map(normalizeRentRequestRow);
@@ -2104,7 +2169,53 @@ const App = () => {
   // --- HỆ THỐNG LẮNG NGHE DỮ LIỆU REALTIME (GOM KÊNH ĐỂ TIẾT KIỆM FREE TIER SUPABASE) ---
   // Kênh 1: Dữ liệu công khai chung (1 kênh duy nhất cho wheel_items, comments, accounts, boosting)
   useEffect(() => {
-    const publicChannel = supabase.channel('realtime-public')
+    const publicChannel = supabase.channel('realtime-public', {
+      config: { broadcast: { self: false } },
+    })
+      .on('presence', { event: 'sync' }, () => {
+        const nextIds = extractOnlineUserIdsFromPresence(publicChannel.presenceState());
+        setOnlineUserIds((prev) => {
+          if (prev.size === nextIds.size) {
+            let identical = true;
+            for (const id of nextIds) {
+              if (!prev.has(id)) {
+                identical = false;
+                break;
+              }
+            }
+            if (identical) return prev;
+          }
+          return nextIds;
+        });
+      })
+      .on('broadcast', { event: 'chat_typing' }, ({ payload }) => {
+        const meId = currentUserRef.current?.id;
+        if (!meId || !payload?.fromId || payload?.toId !== meId) return;
+        const fromId = payload.fromId;
+        if (typingTimersRef.current[fromId]) {
+          clearTimeout(typingTimersRef.current[fromId]);
+          delete typingTimersRef.current[fromId];
+        }
+        if (payload.isTyping === false) {
+          setTypingUsers((prev) => {
+            if (!prev[fromId]) return prev;
+            const next = { ...prev };
+            delete next[fromId];
+            return next;
+          });
+          return;
+        }
+        setTypingUsers((prev) => ({ ...prev, [fromId]: Date.now() + 4000 }));
+        typingTimersRef.current[fromId] = setTimeout(() => {
+          delete typingTimersRef.current[fromId];
+          setTypingUsers((prev) => {
+            if (!prev[fromId]) return prev;
+            const next = { ...prev };
+            delete next[fromId];
+            return next;
+          });
+        }, 4000);
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wheel_items' }, async () => {
         try {
           if (isSpinningRef.current) return;
@@ -2219,12 +2330,38 @@ const App = () => {
           setBoostingDb(prev => prev.filter(b => b.id !== payload.old.id));
         }
       })
-      .subscribe();
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          publicChannelReadyRef.current = true;
+          const me = currentUserRef.current;
+          if (me?.id) {
+            try {
+              await publicChannel.track({ userId: me.id, role: me.role || 'user' });
+            } catch { /* ignore presence errors */ }
+          }
+        }
+      });
+
+    publicChannelRef.current = publicChannel;
+    const typingTimersSnapshot = typingTimersRef.current;
 
     return () => {
+      Object.values(typingTimersSnapshot).forEach((t) => clearTimeout(t));
+      publicChannelReadyRef.current = false;
+      publicChannelRef.current = null;
       supabase.removeChannel(publicChannel);
     };
   }, []);
+
+  // Cập nhật Presence khi đăng nhập / đăng xuất (không track khách ẩn danh để bảo vệ Free Tier)
+  useEffect(() => {
+    if (!publicChannelReadyRef.current || !publicChannelRef.current) return;
+    if (currentUser?.id) {
+      publicChannelRef.current.track({ userId: currentUser.id, role: currentUser.role || 'user' }).catch(() => {});
+    } else {
+      publicChannelRef.current.untrack().catch(() => {});
+    }
+  }, [currentUser?.id, currentUser?.role]);
 
   // Kênh 2: Dữ liệu riêng tư (CHỈ mở khi đã đăng nhập, khách lọc users theo đúng ID mình)
   useEffect(() => {
@@ -2236,10 +2373,66 @@ const App = () => {
 
     const privateChannel = supabase.channel(`realtime-user-${currentUser.id}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
+        const msg = payload.new;
         setMessagesDb(prev => {
-          if (prev.find(m => m.id === payload.new.id)) return prev;
-          return [...prev, payload.new];
+          if (prev.find(m => m.id === msg.id)) return prev;
+          return [...prev, msg];
         });
+
+        if (msg?.senderId) {
+          if (typingTimersRef.current[msg.senderId]) {
+            clearTimeout(typingTimersRef.current[msg.senderId]);
+            delete typingTimersRef.current[msg.senderId];
+          }
+          setTypingUsers((prev) => {
+            if (!prev[msg.senderId]) return prev;
+            const next = { ...prev };
+            delete next[msg.senderId];
+            return next;
+          });
+        }
+
+        const me = currentUserRef.current;
+        if (me?.id && msg?.receiverId === me.id && msg?.senderId !== me.id) {
+          const isAdmin = String(me.role || '').toLowerCase() === 'admin';
+          const senderObj = usersDbRef.current.find((u) => u.id === msg.senderId);
+          if (isAdmin) {
+            if (senderObj && String(senderObj.role || '').toLowerCase() === 'admin') return;
+            if (Number(msg.timestamp || 0) <= getClearedChatTime(msg.senderId)) return;
+          }
+
+          const isTabHidden = typeof document !== 'undefined' && document.hidden;
+          const isViewingThread = !isTabHidden && (
+            isAdmin
+              ? (currentViewRef.current === 'admin' && adminTabRef.current === 'messages' && activeChatUserRef.current?.id === msg.senderId)
+              : (currentViewRef.current === 'security' && profileTabRef.current === 'inbox')
+          );
+
+          if (!isViewingThread) {
+            if (chatSoundEnabledRef.current) {
+              playChatNotificationSound();
+            }
+            const senderName = senderObj?.name || (isAdmin ? 'Khách hàng' : 'Admin Shop');
+            const preview = getMessagePreviewText(msg, me.id);
+            if (!isTabHidden) {
+              showToastRef.current?.(`Tin nhắn mới từ ${senderName}: ${preview.text.slice(0, 60)}`, 'info');
+            } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+              try {
+                const notif = new Notification(`Tin nhắn mới từ ${senderName}`, {
+                  body: preview.text.slice(0, 120),
+                  tag: `chat-${msg.senderId}`,
+                });
+                notif.onclick = () => {
+                  window.focus();
+                  notif.close();
+                };
+              } catch { /* ignore notification errors */ }
+            }
+          }
+        }
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, (payload) => {
+        setMessagesDb(prev => prev.map(m => m.id === payload.new.id ? { ...m, ...payload.new } : m));
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'deposit_requests' }, (payload) => {
         const me = currentUserRef.current;
@@ -2527,13 +2720,6 @@ const App = () => {
     }
   }, [currentView, profileTab, messagesDb, currentUser]);
 
-  // Xử lý cuộn tự động cho Admin khi có tin nhắn mới
-  useEffect(() => {
-    if (currentView === 'admin' && adminTab === 'messages' && activeChatUser) {
-      setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100);
-    }
-  }, [messagesDb, currentView, adminTab, activeChatUser]);
-
   // Cập nhật trạng thái "Đang hoạt động" cho currentUser (Ping mỗi 5 phút khi tab đang mở để bảo vệ Free Tier)
   useEffect(() => {
     if (!currentUser) return;
@@ -2552,6 +2738,7 @@ const App = () => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3000);
   };
+  showToastRef.current = showToast;
 
   const handleChangeAvatar = async (e) => {
     if (!currentUser) return;
@@ -2757,7 +2944,7 @@ const App = () => {
             supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300),
             supabase.from('deposit_requests').select('*').neq('type', 'live_donate').order('created_at', { ascending: false }).limit(300),
             supabase.from('rent_requests').select('*').order('created_at', { ascending: false }).limit(200),
-            supabase.from('messages').select('*').order('timestamp', { ascending: true }).limit(500),
+            supabase.from('messages').select('*').order('timestamp', { ascending: false }).limit(1000),
             supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
           ]);
           if (usersRes.data) { setUsersDb(usersRes.data); try { localStorage.setItem('shop_users_db', JSON.stringify(usersRes.data)); } catch { /* ignore */ } }
@@ -2769,7 +2956,7 @@ const App = () => {
             setRentRequests(fixedRentReqs);
             try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
           }
-          if (msgRes.data) { setMessagesDb(msgRes.data); try { localStorage.setItem('shop_msg_db', JSON.stringify(msgRes.data)); } catch { /* ignore */ } }
+          if (msgRes.data) { const orderedMsgs = [...msgRes.data].reverse(); setMessagesDb(orderedMsgs); try { localStorage.setItem('shop_msg_db', JSON.stringify(orderedMsgs)); } catch { /* ignore */ } }
           if (boostReqRes.data) {
             const fixedBoostReqs = boostReqRes.data.map(r => ({
               ...r,
@@ -5736,6 +5923,12 @@ const App = () => {
               unreadCount={unreadCount} sendAdminAlert={sendAdminAlert}
               setConfirmDialog={setConfirmDialog} renderNavbar={renderNavbar}
               setRentRequests={setRentRequests}
+              setFullScreenImage={setFullScreenImage}
+              onlineUserIds={onlineUserIds}
+              typingUsers={typingUsers}
+              sendChatTyping={sendChatTyping}
+              chatSoundEnabled={chatSoundEnabled}
+              onToggleChatSound={handleToggleChatSound}
             />
           )}
           {currentView === 'admin' && (
@@ -5807,6 +6000,11 @@ const App = () => {
               copyToClipboard={copyToClipboard} sendDepositSuccessEmail={sendDepositSuccessEmail}
               handleUndoTransaction={handleUndoTransaction} isProcessingActionRef={isProcessingActionRef}
               handleToggleBoostingFeatured={handleToggleBoostingFeatured}
+              onlineUserIds={onlineUserIds}
+              typingUsers={typingUsers}
+              sendChatTyping={sendChatTyping}
+              chatSoundEnabled={chatSoundEnabled}
+              onToggleChatSound={handleToggleChatSound}
             />
           )}
           {currentView === 'naptien' && (
@@ -8312,7 +8510,7 @@ const App = () => {
           <FloatingContact
             currentUser={currentUser}
             unreadCount={unreadCount}
-            isAdminOnline={usersDb.some(u => u.role === 'admin' && getActiveStatus(u.last_active).isOnline)}
+            isAdminOnline={usersDb.some(u => u.role === 'admin' && (onlineUserIds.has(u.id) || getActiveStatus(u.last_active).isOnline))}
             onOpenInbox={() => {
               if (currentUser?.role === 'admin') {
                 setCurrentView('admin');
