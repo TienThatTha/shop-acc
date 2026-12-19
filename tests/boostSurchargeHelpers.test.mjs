@@ -1,0 +1,247 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  VEHICLE_S_MODELS,
+  RIDE_PET_OPTIONS,
+  SECRET_PET_OPTIONS,
+  requiresBoostSurcharge,
+  createInitialBoostSurchargeState,
+  toggleVehicleT,
+  toggleVehicleSMinus,
+  toggleVehicleSModel,
+  toggleNoVehicle,
+  proceedToPetStep,
+  backToVehicleStep,
+  toggleRidePet,
+  toggleRidePetOption,
+  setRidePetOther,
+  toggleSecretPet,
+  toggleSecretPetOption,
+  toggleNoPet,
+  evaluateBoostSurcharge,
+  applyBoostSurcharge,
+  buildBoostSurchargePayload,
+  resolveBoostSurcharge,
+} from '../src/utils/boostSurchargeHelpers.js';
+
+describe('1. Constants & scope detection', () => {
+  it('defines exact models and pet options', () => {
+    assert.deepEqual(VEHICLE_S_MODELS, ['S12', 'S13', 'S14', 'S15', 'S16', 'S17']);
+    assert.deepEqual(RIDE_PET_OPTIONS, [
+      'Gấu Trúc',
+      'Rắn',
+      'Xích Diệm',
+      'Ngự Thiên',
+      'Thụy Trạch',
+      'Khác',
+    ]);
+    assert.deepEqual(SECRET_PET_OPTIONS, ['Ngọc Tì', 'Huyền Hỏa', 'Sương Mù']);
+  });
+
+  it('applies ONLY to Zingspeed Mobile rank services', () => {
+    assert.equal(requiresBoostSurcharge({ type: 'rank', game: 'Zingspeed Mobile' }), true);
+    assert.equal(requiresBoostSurcharge({ type: 'rank', game: '{"name":"zsm"}' }), true);
+    assert.equal(requiresBoostSurcharge({ game: 'ZingSpeed' }), true);
+    assert.equal(requiresBoostSurcharge({ type: 'event', game: 'Zingspeed Mobile' }), false);
+    assert.equal(requiresBoostSurcharge({ type: 'cup', game: 'Zingspeed Mobile' }), false);
+    assert.equal(requiresBoostSurcharge({ type: 'rank', game: 'Liên Quân Mobile' }), false);
+    assert.equal(requiresBoostSurcharge({ type: 'rank', game: '' }), false);
+    assert.equal(requiresBoostSurcharge(null), false);
+  });
+});
+
+describe('2. Ô 1 — Vehicle logic & step transitions', () => {
+  it('starts incomplete at step 1', () => {
+    const s = createInitialBoostSurchargeState();
+    assert.equal(s.step, 1);
+    const res = evaluateBoostSurcharge(s);
+    assert.equal(res.completed, false);
+    assert.equal(res.valid, false);
+  });
+
+  it('immediately skips Ô 2 with 0% when Có xe T is selected (even with xe S-)', () => {
+    let s = createInitialBoostSurchargeState();
+    s = toggleVehicleSMinus(s);
+    s = toggleVehicleSModel(s, 'S15');
+    s = toggleVehicleT(s);
+    assert.equal(s.step, 1);
+    const res = evaluateBoostSurcharge(s);
+    assert.equal(res.completed, true);
+    assert.equal(res.valid, true);
+    assert.equal(res.skippedStep2, true);
+    assert.equal(res.percent, 0);
+    assert.match(res.vehicleSummary, /Có xe T/);
+    assert.match(res.vehicleSummary, /S15/);
+  });
+
+  it('overrides stale Ô 2 pet selections when user goes back and checks Có xe T', () => {
+    let s = createInitialBoostSurchargeState();
+    s = toggleNoVehicle(s);
+    assert.equal(s.step, 2);
+    s = toggleNoPet(s);
+    assert.equal(evaluateBoostSurcharge(s).percent, 30);
+
+    s = backToVehicleStep(s);
+    s = toggleVehicleT(s);
+    assert.equal(s.step, 1);
+    assert.equal(s.vehicles.noVehicle, false);
+    const res = evaluateBoostSurcharge(s);
+    assert.equal(res.valid, true);
+    assert.equal(res.skippedStep2, true);
+    assert.equal(res.percent, 0);
+  });
+
+  it('requires >= 1 S- model before advancing to Ô 2', () => {
+    let s = createInitialBoostSurchargeState();
+    s = toggleVehicleSMinus(s);
+    const blocked = proceedToPetStep(s);
+    assert.equal(blocked.step, 1);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+
+    s = toggleVehicleSModel(s, 'S12');
+    s = toggleVehicleSModel(s, 'S17');
+    assert.equal(s.step, 1);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+
+    s = proceedToPetStep(s);
+    assert.equal(s.step, 2);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+  });
+
+  it('advances straight to Ô 2 when Không có xe nào cả is selected', () => {
+    let s = createInitialBoostSurchargeState();
+    s = toggleVehicleSMinus(s);
+    s = toggleVehicleSModel(s, 'S14');
+    s = toggleNoVehicle(s);
+    assert.equal(s.step, 2);
+    assert.equal(s.vehicles.noVehicle, true);
+    assert.equal(s.vehicles.hasSMinus, false);
+    assert.deepEqual(s.vehicles.sModels, []);
+  });
+});
+
+describe('3. Ô 2 — Pet surcharge rules matrix', () => {
+  it('S- + 2 secret pets => +15%; S- + 1 secret pet => +20%', () => {
+    let s = createInitialBoostSurchargeState();
+    s = toggleVehicleSModel(s, 'S13');
+    s = proceedToPetStep(s);
+
+    s = toggleSecretPetOption(s, 'Ngọc Tì');
+    let res = evaluateBoostSurcharge(s);
+    assert.equal(res.valid, true);
+    assert.equal(res.percent, 20);
+
+    s = toggleSecretPetOption(s, 'Huyền Hỏa');
+    res = evaluateBoostSurcharge(s);
+    assert.equal(res.valid, true);
+    assert.equal(res.percent, 15);
+  });
+
+  it('No vehicle + 2 secret pets => +20%; No vehicle + 1 secret pet => +30%', () => {
+    let s = createInitialBoostSurchargeState();
+    s = toggleNoVehicle(s);
+
+    s = toggleSecretPetOption(s, 'Sương Mù');
+    let res = evaluateBoostSurcharge(s);
+    assert.equal(res.valid, true);
+    assert.equal(res.percent, 30);
+
+    s = toggleSecretPetOption(s, 'Ngọc Tì');
+    res = evaluateBoostSurcharge(s);
+    assert.equal(res.valid, true);
+    assert.equal(res.percent, 20);
+  });
+
+  it('No pet => +30% regardless of whether Ô 1 was S- or No vehicle', () => {
+    let s1 = proceedToPetStep(toggleVehicleSModel(createInitialBoostSurchargeState(), 'S16'));
+    s1 = toggleNoPet(s1);
+    assert.equal(evaluateBoostSurcharge(s1).percent, 30);
+
+    let s2 = toggleNoVehicle(createInitialBoostSurchargeState());
+    s2 = toggleNoPet(s2);
+    assert.equal(evaluateBoostSurcharge(s2).percent, 30);
+  });
+
+  it('Ride pet => 0% surcharge even with No vehicle or combined with secret pets', () => {
+    let s = toggleNoVehicle(createInitialBoostSurchargeState());
+    s = toggleSecretPetOption(s, 'Huyền Hỏa');
+    assert.equal(evaluateBoostSurcharge(s).percent, 30);
+
+    s = toggleRidePetOption(s, 'Gấu Trúc');
+    const res = evaluateBoostSurcharge(s);
+    assert.equal(res.valid, true);
+    assert.equal(res.percent, 0);
+  });
+
+  it('requires text when ride pet Khác is checked and clears when unchecked', () => {
+    let s = toggleNoVehicle(createInitialBoostSurchargeState());
+    s = toggleRidePetOption(s, 'Khác');
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+
+    s = setRidePetOther(s, '   ');
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+
+    s = setRidePetOther(s, 'Tiểu Bạch');
+    const res = evaluateBoostSurcharge(s);
+    assert.equal(res.valid, true);
+    assert.equal(res.percent, 0);
+    assert.match(res.petSummary, /Khác: Tiểu Bạch/);
+
+    s = toggleRidePetOption(s, 'Khác');
+    assert.equal(s.pets.ridePetOther, '');
+  });
+
+  it('rejects empty expanded pet categories and clears them when toggled off', () => {
+    let s = toggleNoVehicle(createInitialBoostSurchargeState());
+    s = toggleRidePet(s);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+    s = toggleRidePet(s);
+
+    s = toggleSecretPet(s);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+  });
+});
+
+describe('4. Pricing math, payload builder & order parser', () => {
+  it('computes rounded surcharge amounts accurately', () => {
+    assert.deepEqual(applyBoostSurcharge(100000, 15), {
+      basePrice: 100000,
+      surchargePercent: 15,
+      surchargeAmount: 15000,
+      finalPrice: 115000,
+    });
+    assert.deepEqual(applyBoostSurcharge(33333, 20), {
+      basePrice: 33333,
+      surchargePercent: 20,
+      surchargeAmount: 6667,
+      finalPrice: 40000,
+    });
+    assert.deepEqual(applyBoostSurcharge(100000, 0), {
+      basePrice: 100000,
+      surchargePercent: 0,
+      surchargeAmount: 0,
+      finalPrice: 100000,
+    });
+  });
+
+  it('builds and resolves surcharge payload safely and returns null for legacy orders', () => {
+    let s = toggleVehicleSModel(createInitialBoostSurchargeState(), 'S15');
+    s = proceedToPetStep(s);
+    s = toggleSecretPetOption(s, 'Ngọc Tì');
+    s = toggleSecretPetOption(s, 'Sương Mù');
+
+    const payload = buildBoostSurchargePayload(s, 200000);
+    assert.equal(payload.surchargePercent, 15);
+    assert.equal(payload.surchargeAmount, 30000);
+    assert.equal(payload.surcharge.basePrice, 200000);
+
+    const resolvedFromJson = resolveBoostSurcharge(JSON.stringify(payload));
+    assert.equal(resolvedFromJson?.percent, 15);
+    assert.equal(resolvedFromJson?.amount, 30000);
+    assert.match(resolvedFromJson?.summary || '', /S15/);
+
+    assert.equal(resolveBoostSurcharge({ loginMethod: 'Garena', username: 'legacy' }), null);
+    assert.deepEqual(buildBoostSurchargePayload(createInitialBoostSurchargeState(), 100000), {});
+  });
+});

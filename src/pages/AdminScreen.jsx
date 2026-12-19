@@ -12,6 +12,7 @@ import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
 import cayCupPromoImg from '../assets/cay_cup_promo.webp';
 import { createDefaultCupService, resolveCupTiers } from '../utils/cupBoostHelpers';
 import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgencyHelpers';
+import { resolveBoostSurcharge } from '../utils/boostSurchargeHelpers';
 import { isGameTopupRequest } from '../utils/gameTopupHelpers';
 const WizardAdminPanel = lazy(() => import('../components/WizardAdminPanel'));
 import {
@@ -3723,6 +3724,20 @@ const AdminScreen = ({
                                     Chi tiết map: {reqInfo.cupMaps.easy || 0} Dễ · {reqInfo.cupMaps.normal || 0} Thường · {reqInfo.cupMaps.hard || 0} Khó ({reqInfo.totalMaps || 0} map · {new Intl.NumberFormat('vi-VN').format(reqInfo.amount || 0)}đ)
                                   </p>
                                 )}
+                                {(() => {
+                                  const surchargeMeta = resolveBoostSurcharge(reqInfo);
+                                  if (!surchargeMeta) return null;
+                                  return (
+                                    <p className="text-xs text-[#4B5563] mt-1">
+                                      Phụ thu:{' '}
+                                      <span className={`font-semibold tabular-nums ${surchargeMeta.percent > 0 ? 'text-[#C83717]' : 'text-[#065F46]'}`}>
+                                        {surchargeMeta.percent > 0 ? `+${surchargeMeta.percent}%` : '0%'}
+                                        {surchargeMeta.amount > 0 ? ` (+${new Intl.NumberFormat('vi-VN').format(surchargeMeta.amount)}đ)` : ''}
+                                      </span>
+                                      {surchargeMeta.summary && <span className="text-[#6B7280]"> · {surchargeMeta.summary}</span>}
+                                    </p>
+                                  );
+                                })()}
                                 {reqInfo.note && <p className="text-xs text-[#8A4B00] font-medium mt-1">Ghi chú: {reqInfo.note}</p>}
                               </div>
                             </div>

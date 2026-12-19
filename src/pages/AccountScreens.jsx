@@ -30,6 +30,7 @@ import { formatVnd } from '../utils/installmentHelpers';
 import { findGamePreset } from '../utils/gamePresets';
 import CupBoostingSection from '../components/CupBoostingSection';
 import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgencyHelpers';
+import { resolveBoostSurcharge } from '../utils/boostSurchargeHelpers';
 import { isGameTopupRequest } from '../utils/gameTopupHelpers';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
@@ -2696,6 +2697,7 @@ export const LichsuScreen = ({
                 const isCancelled = req.status === 'Đã hủy';
                 const reqInfo = parseBoostRequestInfo(req.info);
                 const urgencyMeta = resolveBoostUrgency(reqInfo);
+                const surchargeMeta = resolveBoostSurcharge(reqInfo);
                 return (
                   <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[#F6F7F9] transition-colors duration-150">
                     <div className="min-w-0">
@@ -2715,6 +2717,16 @@ export const LichsuScreen = ({
                           <span className={`font-semibold ${urgencyMeta.id === 'urgent' ? 'text-[#C83717]' : 'text-[#0A58CA]'}`}>
                             {urgencyMeta.fullLabel}
                           </span>
+                        </p>
+                      )}
+                      {surchargeMeta && (
+                        <p className="text-xs text-[#4B5563] mt-0.5">
+                          Phụ thu:{' '}
+                          <span className={`font-semibold ${surchargeMeta.percent > 0 ? 'text-[#C83717]' : 'text-[#065F46]'}`}>
+                            {surchargeMeta.percent > 0 ? `+${surchargeMeta.percent}%` : '0%'}
+                            {surchargeMeta.amount > 0 ? ` (+${formatCurrency(surchargeMeta.amount)})` : ''}
+                          </span>
+                          {surchargeMeta.summary && <span className="text-[#6B7280]"> · {surchargeMeta.summary}</span>}
                         </p>
                       )}
                       <p className="tabular-nums text-xs text-[#6B7280] mt-0.5">{req.date}</p>
@@ -3039,6 +3051,7 @@ export const CayThueScreen = ({
                 const isCancelled = req.status === 'Đã hủy';
                 const reqInfo = parseBoostRequestInfo(req.info);
                 const urgencyMeta = resolveBoostUrgency(reqInfo);
+                const surchargeMeta = resolveBoostSurcharge(reqInfo);
                 return (
                   <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150">
                     <div className="min-w-0">
@@ -3058,6 +3071,15 @@ export const CayThueScreen = ({
                             Tiến độ:{' '}
                             <span className={`font-semibold ${urgencyMeta.id === 'urgent' ? 'text-[#C83717]' : 'text-[#0A58CA]'}`}>
                               {urgencyMeta.fullLabel}
+                            </span>
+                          </span>
+                        )}
+                        {surchargeMeta && (
+                          <span>
+                            Phụ thu:{' '}
+                            <span className={`font-semibold ${surchargeMeta.percent > 0 ? 'text-[#C83717]' : 'text-[#065F46]'}`}>
+                              {surchargeMeta.percent > 0 ? `+${surchargeMeta.percent}%` : '0%'}
+                              {surchargeMeta.amount > 0 ? ` (+${formatCurrency(surchargeMeta.amount)})` : ''}
                             </span>
                           </span>
                         )}

@@ -41,11 +41,19 @@ import {
   formatCupTierInlineSummary
 } from './utils/cupBoostHelpers';
 import BoostUrgencySelector from './components/BoostUrgencySelector';
+import BoostSurchargeSelector from './components/BoostSurchargeSelector';
 import {
   buildBoostUrgencyPayload,
   parseBoostRequestInfo,
   validateBoostUrgency
 } from './utils/boostUrgencyHelpers';
+import {
+  requiresBoostSurcharge,
+  createInitialBoostSurchargeState,
+  evaluateBoostSurcharge,
+  applyBoostSurcharge,
+  buildBoostSurchargePayload
+} from './utils/boostSurchargeHelpers';
 import {
   DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
   DEFAULT_GAME_TOPUP_SERVICE_ID,
@@ -1649,6 +1657,8 @@ const App = () => {
   const [boostQuantity, setBoostQuantity] = useState(1);
   const [boostUrgency, setBoostUrgency] = useState('');
   const [boostUrgencyError, setBoostUrgencyError] = useState('');
+  const [boostSurcharge, setBoostSurcharge] = useState(createInitialBoostSurchargeState);
+  const [boostSurchargeError, setBoostSurchargeError] = useState('');
   const [adminBoostingImage, setAdminBoostingImage] = useState([]);
   const [adminGameAvatar, setAdminGameAvatar] = useState(null);
   const [adminAccGameAvatar, setAdminAccGameAvatar] = useState(null);
@@ -1721,7 +1731,7 @@ const App = () => {
       if (next) {
         playChatNotificationSound();
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-          Notification.requestPermission().catch(() => {});
+          Notification.requestPermission().catch(() => { });
         }
         showToastRef.current?.('Đã bật âm báo & thông báo tin nhắn mới!', 'success');
       } else {
@@ -1953,200 +1963,200 @@ const App = () => {
       // 2. KIỂM TRA ĐĂNG NHẬP NGẦM & TẢI DỮ LIỆU THEO CHỨC VỤ (CHẠY SONG SONG VỚI PUBLIC DATA)
       const userDataPromise = (async () => {
         try {
-        const { data: { session } } = await supabase.auth.getSession();
+          const { data: { session } } = await supabase.auth.getSession();
 
-        if (session) {
-          // Tìm xem ai đang đăng nhập
-          const { data: user } = await supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').eq('id', session.user.id).single();
+          if (session) {
+            // Tìm xem ai đang đăng nhập
+            const { data: user } = await supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').eq('id', session.user.id).single();
 
-          if (user && !user.is_locked) {
-            // Tra cứu linked_game_id từ Supabase game_orders (OTP completed) - ưu tiên server để tránh cache sai lệch giữa các tài khoản
-            let linkedGameId = null;
-            try {
-              const { data: completedOtp } = await supabase
-                .from('game_orders')
-                .select('result, user_id')
-                .eq('package_id', 'account_link_otp')
-                .eq('status', 'completed')
-                .or(`web_user.eq."${user.id}",rewards->>web_user_id.eq."${user.id}"`)
-                .order('completed_at', { ascending: false })
-                .limit(1)
-                .maybeSingle();
-              if (completedOtp) {
-                linkedGameId = completedOtp.result?.game_user_id || completedOtp.user_id;
+            if (user && !user.is_locked) {
+              // Tra cứu linked_game_id từ Supabase game_orders (OTP completed) - ưu tiên server để tránh cache sai lệch giữa các tài khoản
+              let linkedGameId = null;
+              try {
+                const { data: completedOtp } = await supabase
+                  .from('game_orders')
+                  .select('result, user_id')
+                  .eq('package_id', 'account_link_otp')
+                  .eq('status', 'completed')
+                  .or(`web_user.eq."${user.id}",rewards->>web_user_id.eq."${user.id}"`)
+                  .order('completed_at', { ascending: false })
+                  .limit(1)
+                  .maybeSingle();
+                if (completedOtp) {
+                  linkedGameId = completedOtp.result?.game_user_id || completedOtp.user_id;
+                }
+              } catch (e) {
+                console.log("OTP link lookup:", e);
               }
-            } catch (e) {
-              console.log("OTP link lookup:", e);
-            }
 
-            if (!linkedGameId && user.linked_game_id) {
-              linkedGameId = user.linked_game_id;
-            }
-            if (!linkedGameId) {
-              linkedGameId = localStorage.getItem(`shop_linked_game_id_${user.id}`);
-            }
-
-            if (linkedGameId) {
-              localStorage.setItem(`shop_linked_game_id_${user.id}`, linkedGameId);
-              if (!user.linked_game_id) {
-                supabase.from('users').update({ linked_game_id: linkedGameId }).eq('id', user.id).then(() => {});
+              if (!linkedGameId && user.linked_game_id) {
+                linkedGameId = user.linked_game_id;
               }
-            } else {
-              localStorage.removeItem(`shop_linked_game_id_${user.id}`);
-            }
-            const enrichedUser = linkedGameId ? { ...user, linked_game_id: linkedGameId } : user;
+              if (!linkedGameId) {
+                linkedGameId = localStorage.getItem(`shop_linked_game_id_${user.id}`);
+              }
 
-            // TỰ ĐỘNG CỘNG LƯỢT QUAY KHI MUA VÉ VÒNG QUAY TỪ GAME
-            try {
-              let spinFilter = `web_user.eq."${user.id}"`;
               if (linkedGameId) {
-                const cleanL = linkedGameId.toLowerCase().replace(/^@/, '');
-                spinFilter += `,user_id.eq."${cleanL}",user_id.eq."@${cleanL}"`;
+                localStorage.setItem(`shop_linked_game_id_${user.id}`, linkedGameId);
+                if (!user.linked_game_id) {
+                  supabase.from('users').update({ linked_game_id: linkedGameId }).eq('id', user.id).then(() => { });
+                }
+              } else {
+                localStorage.removeItem(`shop_linked_game_id_${user.id}`);
               }
-              const { data: pendingSpinOrders } = await supabase
-                .from('game_orders')
-                .select('id, rewards')
-                .eq('package_id', 'add_spin_tickets')
-                .eq('status', 'pending')
-                .or(spinFilter);
+              const enrichedUser = linkedGameId ? { ...user, linked_game_id: linkedGameId } : user;
 
-              if (pendingSpinOrders && pendingSpinOrders.length > 0) {
-                const pendingIds = pendingSpinOrders.map(spo => spo.id).filter(Boolean);
-                if (pendingIds.length > 0) {
-                  const { data: claimRes, error: claimErr } = await supabase.rpc('rpc_claim_spin_tickets', {
-                    p_order_ids: pendingIds
-                  });
-                  if (!claimErr && claimRes?.success && claimRes.claimed_spins > 0) {
-                    enrichedUser.spins = claimRes.new_spins;
-                    setTimeout(() => {
-                      showToast(`🎉 Bạn vừa nhận được +${claimRes.claimed_spins} Lượt Quay Vòng Quay từ nhân vật game!`, 'success');
-                    }, 1200);
+              // TỰ ĐỘNG CỘNG LƯỢT QUAY KHI MUA VÉ VÒNG QUAY TỪ GAME
+              try {
+                let spinFilter = `web_user.eq."${user.id}"`;
+                if (linkedGameId) {
+                  const cleanL = linkedGameId.toLowerCase().replace(/^@/, '');
+                  spinFilter += `,user_id.eq."${cleanL}",user_id.eq."@${cleanL}"`;
+                }
+                const { data: pendingSpinOrders } = await supabase
+                  .from('game_orders')
+                  .select('id, rewards')
+                  .eq('package_id', 'add_spin_tickets')
+                  .eq('status', 'pending')
+                  .or(spinFilter);
+
+                if (pendingSpinOrders && pendingSpinOrders.length > 0) {
+                  const pendingIds = pendingSpinOrders.map(spo => spo.id).filter(Boolean);
+                  if (pendingIds.length > 0) {
+                    const { data: claimRes, error: claimErr } = await supabase.rpc('rpc_claim_spin_tickets', {
+                      p_order_ids: pendingIds
+                    });
+                    if (!claimErr && claimRes?.success && claimRes.claimed_spins > 0) {
+                      enrichedUser.spins = claimRes.new_spins;
+                      setTimeout(() => {
+                        showToast(`🎉 Bạn vừa nhận được +${claimRes.claimed_spins} Lượt Quay Vòng Quay từ nhân vật game!`, 'success');
+                      }, 1200);
+                    }
                   }
                 }
+              } catch (e_spin) {
+                console.warn("Lỗi đồng bộ vé quay từ game:", e_spin);
               }
-            } catch (e_spin) {
-              console.warn("Lỗi đồng bộ vé quay từ game:", e_spin);
+
+              setCurrentUser(enrichedUser);
+              localStorage.setItem('shop_cached_user', JSON.stringify(enrichedUser));
+              const pendingView = initialDeepLinkRef.current?.isDepositDeepLink
+                ? 'naptien'
+                : sessionStorage.getItem('post_login_view');
+              const pendingMethod = initialDeepLinkRef.current?.method
+                || sessionStorage.getItem('post_login_deposit_method');
+              initialDeepLinkRef.current = { isDepositDeepLink: false, method: null, hasQuery: false };
+              sessionStorage.removeItem('post_login_view');
+              sessionStorage.removeItem('post_login_deposit_method');
+              if (pendingMethod === 'card' || pendingMethod === 'banking') {
+                setDepositMethod(pendingMethod);
+              }
+              if (pendingView) {
+                setCurrentView(pendingView);
+              }
+
+              // GIẢI QUYẾT LỖI MẤT QUYỀN ADMIN (Chữ Hoa/Thường)
+              const role = (user.role || 'user').toLowerCase();
+
+              if (role === 'admin') {
+                // QUYỀN ADMIN: TẢI TOÀN BỘ DATABASE VỀ PANEL
+                const [usersRes, txRes, depRes, rentRes, msgRes, boostReqRes] = await Promise.all([
+                  supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').order('id', { ascending: false }),
+                  supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300),
+                  supabase.from('deposit_requests').select('*').neq('type', 'live_donate').order('created_at', { ascending: false }).limit(300),
+                  supabase.from('rent_requests').select('*').order('created_at', { ascending: false }).limit(200),
+                  supabase.from('messages').select('*').order('timestamp', { ascending: false }).limit(1000),
+                  supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
+                ]);
+
+                if (usersRes.data) { setUsersDb(usersRes.data); try { localStorage.setItem('shop_users_db', JSON.stringify(usersRes.data)); } catch { /* ignore */ } }
+                if (txRes.data) { setTransactionsDb(txRes.data); try { localStorage.setItem('shop_tx_db', JSON.stringify(txRes.data)); } catch { /* ignore */ } }
+                if (depRes.data) { setDepositRequests(depRes.data); try { localStorage.setItem('shop_dep_db', JSON.stringify(depRes.data)); } catch { /* ignore */ } }
+                if (msgRes.data) { const orderedMsgs = [...msgRes.data].reverse(); setMessagesDb(orderedMsgs); try { localStorage.setItem('shop_msg_db', JSON.stringify(orderedMsgs)); } catch { /* ignore */ } }
+                if (boostReqRes.data) {
+                  const fixedBoostReqs = boostReqRes.data.map(r => {
+                    let parsedInfo = r.info;
+                    if (typeof parsedInfo === 'string') {
+                      try { parsedInfo = JSON.parse(parsedInfo); } catch { parsedInfo = {}; }
+                    }
+                    return {
+                      ...r,
+                      info: parsedInfo || {},
+                      boostingTitle: r.boostingTitle || r.boostingtitle || '',
+                      boostingId: r.boostingId || r.boostingid || ''
+                    };
+                  });
+                  setBoostingRequests(fixedBoostReqs);
+                  try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
+                }
+                if (rentRes.data) {
+                  const fixedRentReqs = rentRes.data.map(normalizeRentRequestRow);
+                  setRentRequests(fixedRentReqs);
+                  try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
+                }
+              } else {
+                // QUYỀN KHÁCH: CHỈ TẢI CỦA KHÁCH
+                const [myTx, myDep, myRent, myMsg, myBoostReq, adminRes] = await Promise.all([
+                  supabase.from('transactions').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100),
+                  supabase.from('deposit_requests').select('*').eq('userId', session.user.id).neq('type', 'live_donate').order('created_at', { ascending: false }).limit(100),
+                  supabase.from('rent_requests').select('*').eq('userId', session.user.id).order('created_at', { ascending: false }).limit(100),
+                  supabase.from('messages').select('*').or(`senderId.eq.${session.user.id},receiverId.eq.${session.user.id}`).order('timestamp', { ascending: false }).limit(500),
+                  supabase.from('boosting_requests').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100), // <--- Đã thêm lệnh lấy Cày Thuê
+                  supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').eq('role', 'admin').limit(1).maybeSingle()
+                ]);
+
+                if (myTx.data) { setTransactionsDb(myTx.data); try { localStorage.setItem('shop_tx_db', JSON.stringify(myTx.data)); } catch { /* ignore */ } }
+                if (myDep.data) { setDepositRequests(myDep.data); try { localStorage.setItem('shop_dep_db', JSON.stringify(myDep.data)); } catch { /* ignore */ } }
+                if (myMsg.data) { const orderedMyMsgs = [...myMsg.data].reverse(); setMessagesDb(orderedMyMsgs); try { localStorage.setItem('shop_msg_db', JSON.stringify(orderedMyMsgs)); } catch { /* ignore */ } }
+                if (adminRes.data) { setUsersDb([adminRes.data]); try { localStorage.setItem('shop_users_db', JSON.stringify([adminRes.data])); } catch { /* ignore */ } }
+                if (myRent.data) {
+                  const fixedRentReqs = myRent.data.map(normalizeRentRequestRow);
+                  setRentRequests(fixedRentReqs);
+                  try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
+                }
+                // Lọc và hiển thị Cày Thuê cho khách
+                if (myBoostReq.data) {
+                  const fixedBoostReqs = myBoostReq.data.map(r => {
+                    let parsedInfo = r.info;
+                    if (typeof parsedInfo === 'string') {
+                      try { parsedInfo = JSON.parse(parsedInfo); } catch { parsedInfo = {}; }
+                    }
+                    return {
+                      ...r,
+                      info: parsedInfo || {},
+                      boostingTitle: r.boostingTitle || r.boostingtitle || '',
+                      boostingId: r.boostingId || r.boostingid || ''
+                    };
+                  });
+                  setBoostingRequests(fixedBoostReqs);
+                  try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
+                }
+              }
             }
-
-            setCurrentUser(enrichedUser);
-            localStorage.setItem('shop_cached_user', JSON.stringify(enrichedUser));
-            const pendingView = initialDeepLinkRef.current?.isDepositDeepLink
-              ? 'naptien'
-              : sessionStorage.getItem('post_login_view');
-            const pendingMethod = initialDeepLinkRef.current?.method
-              || sessionStorage.getItem('post_login_deposit_method');
-            initialDeepLinkRef.current = { isDepositDeepLink: false, method: null, hasQuery: false };
-            sessionStorage.removeItem('post_login_view');
-            sessionStorage.removeItem('post_login_deposit_method');
-            if (pendingMethod === 'card' || pendingMethod === 'banking') {
-              setDepositMethod(pendingMethod);
-            }
-            if (pendingView) {
-              setCurrentView(pendingView);
-            }
-
-            // GIẢI QUYẾT LỖI MẤT QUYỀN ADMIN (Chữ Hoa/Thường)
-            const role = (user.role || 'user').toLowerCase();
-
-            if (role === 'admin') {
-              // QUYỀN ADMIN: TẢI TOÀN BỘ DATABASE VỀ PANEL
-              const [usersRes, txRes, depRes, rentRes, msgRes, boostReqRes] = await Promise.all([
-                supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').order('id', { ascending: false }),
-                supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300),
-                supabase.from('deposit_requests').select('*').neq('type', 'live_donate').order('created_at', { ascending: false }).limit(300),
-                supabase.from('rent_requests').select('*').order('created_at', { ascending: false }).limit(200),
-                supabase.from('messages').select('*').order('timestamp', { ascending: false }).limit(1000),
-                supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
-              ]);
-
-              if (usersRes.data) { setUsersDb(usersRes.data); try { localStorage.setItem('shop_users_db', JSON.stringify(usersRes.data)); } catch { /* ignore */ } }
-              if (txRes.data) { setTransactionsDb(txRes.data); try { localStorage.setItem('shop_tx_db', JSON.stringify(txRes.data)); } catch { /* ignore */ } }
-              if (depRes.data) { setDepositRequests(depRes.data); try { localStorage.setItem('shop_dep_db', JSON.stringify(depRes.data)); } catch { /* ignore */ } }
-              if (msgRes.data) { const orderedMsgs = [...msgRes.data].reverse(); setMessagesDb(orderedMsgs); try { localStorage.setItem('shop_msg_db', JSON.stringify(orderedMsgs)); } catch { /* ignore */ } }
-              if (boostReqRes.data) {
-                const fixedBoostReqs = boostReqRes.data.map(r => {
-                  let parsedInfo = r.info;
-                  if (typeof parsedInfo === 'string') {
-                    try { parsedInfo = JSON.parse(parsedInfo); } catch { parsedInfo = {}; }
-                  }
-                  return {
-                    ...r,
-                    info: parsedInfo || {},
-                    boostingTitle: r.boostingTitle || r.boostingtitle || '',
-                    boostingId: r.boostingId || r.boostingid || ''
-                  };
-                });
-                setBoostingRequests(fixedBoostReqs);
-                try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
-              }
-              if (rentRes.data) {
-                const fixedRentReqs = rentRes.data.map(normalizeRentRequestRow);
-                setRentRequests(fixedRentReqs);
-                try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
-              }
-            } else {
-              // QUYỀN KHÁCH: CHỈ TẢI CỦA KHÁCH
-              const [myTx, myDep, myRent, myMsg, myBoostReq, adminRes] = await Promise.all([
-                supabase.from('transactions').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100),
-                supabase.from('deposit_requests').select('*').eq('userId', session.user.id).neq('type', 'live_donate').order('created_at', { ascending: false }).limit(100),
-                supabase.from('rent_requests').select('*').eq('userId', session.user.id).order('created_at', { ascending: false }).limit(100),
-                supabase.from('messages').select('*').or(`senderId.eq.${session.user.id},receiverId.eq.${session.user.id}`).order('timestamp', { ascending: false }).limit(500),
-                supabase.from('boosting_requests').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100), // <--- Đã thêm lệnh lấy Cày Thuê
-                supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').eq('role', 'admin').limit(1).maybeSingle()
-              ]);
-
-              if (myTx.data) { setTransactionsDb(myTx.data); try { localStorage.setItem('shop_tx_db', JSON.stringify(myTx.data)); } catch { /* ignore */ } }
-              if (myDep.data) { setDepositRequests(myDep.data); try { localStorage.setItem('shop_dep_db', JSON.stringify(myDep.data)); } catch { /* ignore */ } }
-              if (myMsg.data) { const orderedMyMsgs = [...myMsg.data].reverse(); setMessagesDb(orderedMyMsgs); try { localStorage.setItem('shop_msg_db', JSON.stringify(orderedMyMsgs)); } catch { /* ignore */ } }
-              if (adminRes.data) { setUsersDb([adminRes.data]); try { localStorage.setItem('shop_users_db', JSON.stringify([adminRes.data])); } catch { /* ignore */ } }
-              if (myRent.data) {
-                const fixedRentReqs = myRent.data.map(normalizeRentRequestRow);
-                setRentRequests(fixedRentReqs);
-                try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
-              }
-              // Lọc và hiển thị Cày Thuê cho khách
-              if (myBoostReq.data) {
-                const fixedBoostReqs = myBoostReq.data.map(r => {
-                  let parsedInfo = r.info;
-                  if (typeof parsedInfo === 'string') {
-                    try { parsedInfo = JSON.parse(parsedInfo); } catch { parsedInfo = {}; }
-                  }
-                  return {
-                    ...r,
-                    info: parsedInfo || {},
-                    boostingTitle: r.boostingTitle || r.boostingtitle || '',
-                    boostingId: r.boostingId || r.boostingid || ''
-                  };
-                });
-                setBoostingRequests(fixedBoostReqs);
-                try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
-              }
-            }
-          }
-        } else {
-          if (localStorage.getItem('shop_cached_user')) {
-            localStorage.removeItem('shop_cached_user');
-            localStorage.removeItem('shop_tx_db');
-            localStorage.removeItem('shop_dep_db');
-            localStorage.removeItem('shop_rent_db');
-            localStorage.removeItem('shop_boost_db');
-            localStorage.removeItem('shop_users_db');
-            localStorage.removeItem('shop_msg_db');
-            localStorage.removeItem('shop_comments_db');
-            setRentRequests([]);
-            setCurrentUser(null);
-            if (initialDeepLinkRef.current?.isDepositDeepLink) {
-              sessionStorage.setItem('post_login_view', 'naptien');
-              if (initialDeepLinkRef.current.method) {
+          } else {
+            if (localStorage.getItem('shop_cached_user')) {
+              localStorage.removeItem('shop_cached_user');
+              localStorage.removeItem('shop_tx_db');
+              localStorage.removeItem('shop_dep_db');
+              localStorage.removeItem('shop_rent_db');
+              localStorage.removeItem('shop_boost_db');
+              localStorage.removeItem('shop_users_db');
+              localStorage.removeItem('shop_msg_db');
+              localStorage.removeItem('shop_comments_db');
+              setRentRequests([]);
+              setCurrentUser(null);
+              if (initialDeepLinkRef.current?.isDepositDeepLink) {
+                sessionStorage.setItem('post_login_view', 'naptien');
+                if (initialDeepLinkRef.current.method) {
+                  sessionStorage.setItem('post_login_deposit_method', initialDeepLinkRef.current.method);
+                }
+              } else if (initialDeepLinkRef.current?.method) {
                 sessionStorage.setItem('post_login_deposit_method', initialDeepLinkRef.current.method);
               }
-            } else if (initialDeepLinkRef.current?.method) {
-              sessionStorage.setItem('post_login_deposit_method', initialDeepLinkRef.current.method);
+              setCurrentView('login');
+              showToast("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!", "error");
             }
-            setCurrentView('login');
-            showToast("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!", "error");
           }
-        }
         } finally {
           setMtcAuthChecked(true);
         }
@@ -2377,9 +2387,9 @@ const App = () => {
   useEffect(() => {
     if (!publicChannelReadyRef.current || !publicChannelRef.current) return;
     if (currentUser?.id) {
-      publicChannelRef.current.track({ userId: currentUser.id, role: currentUser.role || 'user' }).catch(() => {});
+      publicChannelRef.current.track({ userId: currentUser.id, role: currentUser.role || 'user' }).catch(() => { });
     } else {
-      publicChannelRef.current.untrack().catch(() => {});
+      publicChannelRef.current.untrack().catch(() => { });
     }
   }, [currentUser?.id, currentUser?.role]);
 
@@ -3527,28 +3537,26 @@ const App = () => {
                     setCurrentView(item.view);
                   }
                 }}
-                className={`min-h-[42px] px-3 py-2 rounded-xl text-sm flex items-center gap-3 transition-colors duration-150 text-left border ${
-                  currentView === item.view
-                    ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
-                    : item.adminOnly
-                      ? 'text-[#C81B3A] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2] font-semibold'
-                      : 'bg-transparent border-transparent text-[#4B5563] hover:bg-[#EEF1F5] hover:text-[#0D1117] font-medium'
-                }`}
+                className={`min-h-[42px] px-3 py-2 rounded-xl text-sm flex items-center gap-3 transition-colors duration-150 text-left border ${currentView === item.view
+                  ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
+                  : item.adminOnly
+                    ? 'text-[#C81B3A] bg-[#FEF2F2] border-[#FECACA] hover:bg-[#FEE2E2] font-semibold'
+                    : 'bg-transparent border-transparent text-[#4B5563] hover:bg-[#EEF1F5] hover:text-[#0D1117] font-medium'
+                  }`}
               >
                 <span className={currentView === item.view ? 'text-[#0A58CA]' : item.adminOnly ? 'text-[#C81B3A]' : 'text-[#6B7280]'}>{item.icon}</span>
                 <span className="truncate">{item.name}</span>
                 {item.badge && (
-                  <span className={`ml-auto text-[10px] px-1.5 py-0.5 rounded-md font-semibold border shrink-0 ${
-                    item.badge === 'Admin Test'
-                      ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
-                      : item.badge === 'Đang ẩn' || item.badge === 'Ẩn'
-                        ? 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
-                        : 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
-                  }`}>
+                  <span className={`ml-auto text-[10px] px-1.5 py-0.5 rounded-md font-semibold border shrink-0 ${item.badge === 'Admin Test'
+                    ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                    : item.badge === 'Đang ẩn' || item.badge === 'Ẩn'
+                      ? 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                      : 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                    }`}>
                     {item.badge}
                   </span>
                 )}
-              {currentView === item.view && <ChevronRight size={15} className="text-[#0A58CA] shrink-0 ml-auto" aria-hidden="true" />}
+                {currentView === item.view && <ChevronRight size={15} className="text-[#0A58CA] shrink-0 ml-auto" aria-hidden="true" />}
               </button>
             ))}
 
@@ -3562,11 +3570,10 @@ const App = () => {
                 {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} className="text-[#0A58CA]" aria-hidden="true" />}
                 <span>{isDarkMode ? 'Giao diện sáng' : 'Giao diện tối'}</span>
               </span>
-              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                isDarkMode
-                  ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35'
-                  : 'bg-white text-[#4B5563] border-[#E2E6ED]'
-              }`}>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${isDarkMode
+                ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35'
+                : 'bg-white text-[#4B5563] border-[#E2E6ED]'
+                }`}>
                 {isDarkMode ? 'Tối' : 'Sáng'}
               </span>
             </button>
@@ -3608,11 +3615,10 @@ const App = () => {
   const renderMobileBottomNav = () => {
     const isCinemaView = ['bossgame', 'vongquay', 'wizard', 'mongthiencuu'].includes(currentView) || isDarkMode;
     return (
-      <div className={`md:hidden fixed bottom-0 left-0 right-0 border-t z-[45] grid grid-cols-5 items-center h-[64px] pb-safe px-1 ${
-        isCinemaView
-          ? 'bg-[#0B0D11]/95 border-white/[0.09] shadow-[0_-4px_20px_rgba(0,0,0,0.45)]'
-          : 'bg-white/95 border-[#E2E6ED] shadow-[0_-4px_16px_rgba(13,17,23,0.06)]'
-      }`}>
+      <div className={`md:hidden fixed bottom-0 left-0 right-0 border-t z-[45] grid grid-cols-5 items-center h-[64px] pb-safe px-1 ${isCinemaView
+        ? 'bg-[#0B0D11]/95 border-white/[0.09] shadow-[0_-4px_20px_rgba(0,0,0,0.45)]'
+        : 'bg-white/95 border-[#E2E6ED] shadow-[0_-4px_16px_rgba(13,17,23,0.06)]'
+        }`}>
         {[
           { id: 'dashboard', name: 'Trang chủ', icon: <Gamepad2 size={18} aria-hidden="true" />, auth: false },
           { id: 'napgame', name: 'Nạp Zing', icon: <Zap size={18} aria-hidden="true" />, auth: false, isDiscountTag: true },
@@ -3629,11 +3635,10 @@ const App = () => {
                 if (item.auth) requireAuth(item.id);
                 else setCurrentView(item.id);
               }}
-              className={`flex flex-col items-center justify-center min-w-0 min-h-[48px] h-full px-1 transition-colors duration-150 relative ${
-                isCinemaView
-                  ? (isActive ? 'text-[#38BDF8]' : 'text-[#94A3B8] hover:text-[#F8FAFC]')
-                  : (isActive ? 'text-[#0A58CA]' : 'text-[#6B7280] hover:text-[#0D1117]')
-              }`}
+              className={`flex flex-col items-center justify-center min-w-0 min-h-[48px] h-full px-1 transition-colors duration-150 relative ${isCinemaView
+                ? (isActive ? 'text-[#38BDF8]' : 'text-[#94A3B8] hover:text-[#F8FAFC]')
+                : (isActive ? 'text-[#0A58CA]' : 'text-[#6B7280] hover:text-[#0D1117]')
+                }`}
             >
               {isActive && <div className={`absolute top-0 w-8 h-0.5 rounded-full ${isCinemaView ? 'bg-[#38BDF8]' : 'bg-[#0A58CA]'}`}></div>}
               <div className="relative z-10">
@@ -3658,21 +3663,19 @@ const App = () => {
   const renderNavbar = () => {
     const isCinemaView = ['bossgame', 'vongquay', 'wizard', 'mongthiencuu'].includes(currentView) || isDarkMode;
     return (
-      <header className={`h-[68px] sm:h-[78px] border-b sticky top-0 z-30 transition-colors duration-150 ${
-        isCinemaView
-          ? 'bg-[#0B0D11]/95 border-white/[0.09] text-[#F8FAFC]'
-          : 'bg-white/95 border-[#E2E6ED] text-[#0D1117]'
-      }`}>
+      <header className={`h-[68px] sm:h-[78px] border-b sticky top-0 z-30 transition-colors duration-150 ${isCinemaView
+        ? 'bg-[#0B0D11]/95 border-white/[0.09] text-[#F8FAFC]'
+        : 'bg-white/95 border-[#E2E6ED] text-[#0D1117]'
+        }`}>
         <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-2 sm:gap-2.5">
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(true)}
-              className={`lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg transition-colors duration-150 ${
-                isCinemaView
-                  ? 'bg-[#1B202C] hover:bg-[#252B3B] text-[#F8FAFC] border border-white/[0.1]'
-                  : 'bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#0D1117]'
-              }`}
+              className={`lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg transition-colors duration-150 ${isCinemaView
+                ? 'bg-[#1B202C] hover:bg-[#252B3B] text-[#F8FAFC] border border-white/[0.1]'
+                : 'bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#0D1117]'
+                }`}
               aria-label="Mở menu"
             >
               <Menu size={20} aria-hidden="true" />
@@ -3681,11 +3684,10 @@ const App = () => {
               <img
                 src="/Tiengaming.png"
                 alt="Shop Tiến Gaming"
-                className={`h-[52px] sm:h-[60px] lg:h-[66px] w-auto object-contain transition-[filter] duration-150 ${
-                  isCinemaView
-                    ? 'drop-shadow-[0_2px_10px_rgba(245,166,35,0.28)]'
-                    : 'drop-shadow-[0_1px_2px_rgba(13,17,23,0.18)]'
-                }`}
+                className={`h-[52px] sm:h-[60px] lg:h-[66px] w-auto object-contain transition-[filter] duration-150 ${isCinemaView
+                  ? 'drop-shadow-[0_2px_10px_rgba(245,166,35,0.28)]'
+                  : 'drop-shadow-[0_1px_2px_rgba(13,17,23,0.18)]'
+                  }`}
               />
             </button>
           </div>
@@ -3714,35 +3716,30 @@ const App = () => {
                     setCurrentView(item.view);
                   }
                 }}
-                className={`text-[13.5px] whitespace-nowrap px-2.5 h-full flex items-center gap-1.5 border-b-2 transition-colors duration-150 shrink-0 ${
-                  currentView === item.view
-                    ? (isCinemaView ? 'border-[#38BDF8] text-[#FFFFFF] font-semibold' : 'border-[#0A58CA] text-[#0A58CA] font-semibold')
-                    : (isCinemaView ? 'border-transparent text-[#CBD5E1] hover:text-[#FFFFFF] font-medium' : 'border-transparent text-[#4B5563] hover:text-[#0A58CA] font-medium')
-                }`}
+                className={`text-[13.5px] whitespace-nowrap px-2.5 h-full flex items-center gap-1.5 border-b-2 transition-colors duration-150 shrink-0 ${currentView === item.view
+                  ? (isCinemaView ? 'border-[#38BDF8] text-[#FFFFFF] font-semibold' : 'border-[#0A58CA] text-[#0A58CA] font-semibold')
+                  : (isCinemaView ? 'border-transparent text-[#CBD5E1] hover:text-[#FFFFFF] font-medium' : 'border-transparent text-[#4B5563] hover:text-[#0A58CA] font-medium')
+                  }`}
               >
                 {item.isDonateLive && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isCinemaView ? 'bg-[#F43F5E]' : 'bg-[#C81B3A]'}`} aria-hidden="true"></span>}
                 <span>{item.name}</span>
                 {item.isGameTopup && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold tabular-nums leading-none ${
-                    isCinemaView
-                      ? 'bg-[#C83717]/25 text-[#FDA4AF] border-[#F43F5E]/40'
-                      : 'bg-[#FEF2F0] text-[#C83717] border-[#FECACA]'
-                  }`}>-{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold tabular-nums leading-none ${isCinemaView
+                    ? 'bg-[#C83717]/25 text-[#FDA4AF] border-[#F43F5E]/40'
+                    : 'bg-[#FEF2F0] text-[#C83717] border-[#FECACA]'
+                    }`}>-{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%</span>
                 )}
                 {item.isWizard && !isWizardEventOpen && currentUser?.role?.toLowerCase() === 'admin' && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${
-                    isCinemaView ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35' : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
-                  }`}>Admin</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${isCinemaView ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35' : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                    }`}>Admin</span>
                 )}
                 {item.isMtcGame && !isMtcGameOpen && currentUser?.role?.toLowerCase() === 'admin' && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${
-                    isCinemaView ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40' : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
-                  }`}>Ẩn</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${isCinemaView ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40' : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                    }`}>Ẩn</span>
                 )}
                 {item.isWheel && isWheelAdminPreview && (
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${
-                    isCinemaView ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40' : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
-                  }`}>Ẩn</span>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${isCinemaView ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40' : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                    }`}>Ẩn</span>
                 )}
               </button>
             ))}
@@ -3755,11 +3752,10 @@ const App = () => {
               data-testid="theme-toggle"
               aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
               title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-              className={`min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border transition-colors duration-150 active:scale-[0.96] shrink-0 ${
-                isCinemaView
-                  ? 'bg-[#131720] hover:bg-[#1B202C] border-white/[0.14] text-[#F8FAFC]'
-                  : 'bg-[#F6F7F9] hover:bg-[#EEF1F5] border-[#E2E6ED] text-[#0D1117]'
-              }`}
+              className={`min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border transition-colors duration-150 active:scale-[0.96] shrink-0 ${isCinemaView
+                ? 'bg-[#131720] hover:bg-[#1B202C] border-white/[0.14] text-[#F8FAFC]'
+                : 'bg-[#F6F7F9] hover:bg-[#EEF1F5] border-[#E2E6ED] text-[#0D1117]'
+                }`}
             >
               {isDarkMode ? (
                 <Sun size={17} className="text-[#F5A623]" aria-hidden="true" />
@@ -3771,20 +3767,18 @@ const App = () => {
               <button
                 type="button"
                 onClick={() => setCurrentView('admin')}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors duration-150 shrink-0 border ${
-                  currentView === 'admin'
-                    ? 'bg-[#C81B3A] text-white border-[#C81B3A]'
-                    : isCinemaView
-                      ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40 hover:bg-[#C81B3A]/30'
-                      : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA] hover:bg-[#FEE2E2]'
-                }`}
+                className={`hidden lg:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors duration-150 shrink-0 border ${currentView === 'admin'
+                  ? 'bg-[#C81B3A] text-white border-[#C81B3A]'
+                  : isCinemaView
+                    ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40 hover:bg-[#C81B3A]/30'
+                    : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA] hover:bg-[#FEE2E2]'
+                  }`}
               >
                 <Settings size={13} className="shrink-0" aria-hidden="true" />
                 <span>Admin</span>
                 {unreadCount > 0 && (
-                  <span className={`tabular-nums text-[10px] min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full ${
-                    currentView === 'admin' ? 'bg-white text-[#C81B3A]' : 'bg-[#C81B3A] text-white'
-                  }`}>{unreadCount}</span>
+                  <span className={`tabular-nums text-[10px] min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full ${currentView === 'admin' ? 'bg-white text-[#C81B3A]' : 'bg-[#C81B3A] text-white'
+                    }`}>{unreadCount}</span>
                 )}
               </button>
             )}
@@ -3795,11 +3789,10 @@ const App = () => {
                   <button
                     type="button"
                     onClick={() => requireAuth('naptien')}
-                    className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${
-                      isCinemaView
-                        ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/35 text-[#34D399]'
-                        : 'bg-[#EAF8F2] hover:bg-[#D1FAE5] border-[#A7F3D0] text-[#065F46]'
-                    }`}
+                    className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${isCinemaView
+                      ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/35 text-[#34D399]'
+                      : 'bg-[#EAF8F2] hover:bg-[#D1FAE5] border-[#A7F3D0] text-[#065F46]'
+                      }`}
                     title="Số dư ví"
                   >
                     <Wallet className={`w-3.5 h-3.5 shrink-0 ${isCinemaView ? 'text-[#34D399]' : 'text-[#0D8A5E]'}`} aria-hidden="true" />
@@ -3813,11 +3806,10 @@ const App = () => {
                     <button
                       type="button"
                       onClick={() => setCurrentView(isWizardEventVisible ? 'wizard' : 'vongquay')}
-                      className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${
-                        isCinemaView
-                          ? 'bg-[#F5A623]/15 hover:bg-[#F5A623]/25 border-[#F5A623]/35 text-[#F5A623]'
-                          : 'bg-[#FEF6E6] hover:bg-[#FEF3C7] border-[#FDE68A] text-[#8A4B00]'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${isCinemaView
+                        ? 'bg-[#F5A623]/15 hover:bg-[#F5A623]/25 border-[#F5A623]/35 text-[#F5A623]'
+                        : 'bg-[#FEF6E6] hover:bg-[#FEF3C7] border-[#FDE68A] text-[#8A4B00]'
+                        }`}
                       title="Thẻ may mắn (Lượt chơi chung Vòng Quay & Sự Kiện Phù Thủy)"
                     >
                       <Ticket className={`w-3.5 h-3.5 shrink-0 ${isCinemaView ? 'text-[#F5A623]' : 'text-[#D9820B]'}`} aria-hidden="true" />
@@ -3833,11 +3825,10 @@ const App = () => {
                   <button
                     type="button"
                     onClick={() => setShowUserDropdown(!showUserDropdown)}
-                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 border transition-colors duration-150 relative ${
-                      isCinemaView
-                        ? 'text-[#F8FAFC] bg-[#131720] hover:bg-[#1B202C] border-white/[0.12]'
-                        : 'text-[#0D1117] bg-[#F6F7F9] hover:bg-[#EEF1F5] border-[#E2E6ED]'
-                    }`}
+                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 border transition-colors duration-150 relative ${isCinemaView
+                      ? 'text-[#F8FAFC] bg-[#131720] hover:bg-[#1B202C] border-white/[0.12]'
+                      : 'text-[#0D1117] bg-[#F6F7F9] hover:bg-[#EEF1F5] border-[#E2E6ED]'
+                      }`}
                   >
                     {currentUser.avatar_url ? (
                       <img src={currentUser.avatar_url} alt="Avatar" className="w-5 h-5 rounded-full object-cover" />
@@ -3847,32 +3838,28 @@ const App = () => {
                     <div className="flex items-center gap-1.5">
                       <span className="text-[13px] font-semibold max-w-[84px] xl:max-w-[100px] truncate">{currentUser.name}</span>
                       {calculateTotalRecharged(currentUser?.id) >= 3000000 && (
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold border ${
-                          isCinemaView
-                            ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35'
-                            : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
-                        }`}>VIP</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold border ${isCinemaView
+                          ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35'
+                          : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                          }`}>VIP</span>
                       )}
                     </div>
                     <ChevronDown size={13} className={`${isCinemaView ? 'text-[#94A3B8]' : 'text-[#6B7280]'} transition-transform duration-150 ${showUserDropdown ? 'rotate-180' : ''}`} aria-hidden="true" />
                     {currentUser.role !== 'admin' && unreadCount > 0 && (
-                      <span className={`absolute -top-1.5 -right-1.5 bg-[#C81B3A] text-white tabular-nums text-[10px] min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full border ${
-                        isCinemaView ? 'border-[#0B0D11]' : 'border-white'
-                      }`}>{unreadCount}</span>
+                      <span className={`absolute -top-1.5 -right-1.5 bg-[#C81B3A] text-white tabular-nums text-[10px] min-w-[16px] h-4 px-1 flex items-center justify-center rounded-full border ${isCinemaView ? 'border-[#0B0D11]' : 'border-white'
+                        }`}>{unreadCount}</span>
                     )}
                   </button>
 
                   {showUserDropdown && (
                     <>
                       <div className="fixed inset-0 z-[29]" onClick={() => setShowUserDropdown(false)}></div>
-                      <div className={`absolute right-0 top-full mt-2 w-60 border shadow-xl rounded-2xl dropdown-enter z-[30] py-1.5 overflow-hidden ${
-                        isCinemaView
-                          ? 'bg-[#131720] border-white/[0.12] text-[#F8FAFC]'
-                          : 'bg-white border-[#E2E6ED] text-[#0D1117]'
-                      }`}>
-                        <div className={`p-4 border-b flex flex-col items-center justify-center gap-2 ${
-                          isCinemaView ? 'border-white/[0.09] bg-[#1B202C]/60' : 'border-[#E2E6ED] bg-[#F6F7F9]'
+                      <div className={`absolute right-0 top-full mt-2 w-60 border shadow-xl rounded-2xl dropdown-enter z-[30] py-1.5 overflow-hidden ${isCinemaView
+                        ? 'bg-[#131720] border-white/[0.12] text-[#F8FAFC]'
+                        : 'bg-white border-[#E2E6ED] text-[#0D1117]'
                         }`}>
+                        <div className={`p-4 border-b flex flex-col items-center justify-center gap-2 ${isCinemaView ? 'border-white/[0.09] bg-[#1B202C]/60' : 'border-[#E2E6ED] bg-[#F6F7F9]'
+                          }`}>
                           <div className="relative group cursor-pointer">
                             <img src={currentUser.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUser.name)}&background=EFF6FF&color=0A58CA`} alt="Avatar" className={`w-12 h-12 rounded-full object-cover border group-hover:opacity-60 transition-opacity duration-150 ${isCinemaView ? 'border-white/15' : 'border-[#E2E6ED]'}`} />
                             <label className="absolute inset-0 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 cursor-pointer">
@@ -3962,9 +3949,8 @@ const App = () => {
                 <button
                   type="button"
                   onClick={() => setCurrentView('login')}
-                  className={`inline-flex items-center justify-center min-h-[40px] font-semibold text-xs sm:text-sm px-2 sm:px-3 py-2 rounded-full transition-colors duration-150 whitespace-nowrap ${
-                    isCinemaView ? 'text-[#F8FAFC] hover:text-[#38BDF8]' : 'text-[#0D1117] hover:text-[#0A58CA]'
-                  }`}
+                  className={`inline-flex items-center justify-center min-h-[40px] font-semibold text-xs sm:text-sm px-2 sm:px-3 py-2 rounded-full transition-colors duration-150 whitespace-nowrap ${isCinemaView ? 'text-[#F8FAFC] hover:text-[#38BDF8]' : 'text-[#0D1117] hover:text-[#0A58CA]'
+                    }`}
                 >
                   Đăng nhập
                 </button>
@@ -4639,6 +4625,8 @@ const App = () => {
       setBoostQuantity(1);
       setBoostUrgency('');
       setBoostUrgencyError('');
+      setBoostSurcharge(createInitialBoostSurchargeState());
+      setBoostSurchargeError('');
       setBoostingModalData(b);
     };
 
@@ -5650,11 +5638,10 @@ const App = () => {
                       type="button"
                       key={slide.railTitle}
                       onClick={() => setHeroSlideIdx(idx)}
-                      className={`relative overflow-hidden flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-left transition-colors duration-150 ${
-                        isActive
-                          ? 'bg-[#1B202C] text-white border border-white/[0.09]'
-                          : 'bg-transparent text-[#94A3B8] hover:bg-[#131720] hover:text-white border border-transparent'
-                      }`}
+                      className={`relative overflow-hidden flex-1 min-w-0 px-3.5 py-2.5 rounded-xl text-left transition-colors duration-150 ${isActive
+                        ? 'bg-[#1B202C] text-white border border-white/[0.09]'
+                        : 'bg-transparent text-[#94A3B8] hover:bg-[#131720] hover:text-white border border-transparent'
+                        }`}
                     >
                       <p className={`text-[11px] font-medium truncate ${isActive ? 'text-[#38BDF8]' : 'text-[#94A3B8]'}`}>
                         {slide.railSub}
@@ -5683,9 +5670,8 @@ const App = () => {
                       className="min-h-[40px] min-w-[28px] px-1 flex items-center justify-center"
                     >
                       <span
-                        className={`block h-2 rounded-full transition-[width,background-color] duration-200 ${
-                          isActive ? 'w-7 bg-[#0A58CA]' : 'w-2 bg-white/25 hover:bg-white/45'
-                        }`}
+                        className={`block h-2 rounded-full transition-[width,background-color] duration-200 ${isActive ? 'w-7 bg-[#0A58CA]' : 'w-2 bg-white/25 hover:bg-white/45'
+                          }`}
                       />
                     </button>
                   );
@@ -5848,11 +5834,10 @@ const App = () => {
                     type="button"
                     key={tab}
                     onClick={() => setActiveTab(tab)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold whitespace-nowrap border flex items-center gap-2 transition-colors duration-150 ${
-                      activeTab === tab
-                        ? 'bg-[#0D1117] text-white border-[#0D1117] dark:bg-[#0A58CA] dark:border-[#0A58CA]'
-                        : 'bg-[#EEF1F5] text-[#4B5563] border-transparent hover:bg-[#E2E6ED] hover:text-[#0D1117]'
-                    }`}
+                    className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-semibold whitespace-nowrap border flex items-center gap-2 transition-colors duration-150 ${activeTab === tab
+                      ? 'bg-[#0D1117] text-white border-[#0D1117] dark:bg-[#0A58CA] dark:border-[#0A58CA]'
+                      : 'bg-[#EEF1F5] text-[#4B5563] border-transparent hover:bg-[#E2E6ED] hover:text-[#0D1117]'
+                      }`}
                   >
                     {tab !== 'Tất cả' && uniqueGamesMap.get(tab) && <img src={uniqueGamesMap.get(tab)} className="w-4 h-4 rounded object-cover" alt="" />}
                     <span>{tab}</span>
@@ -5990,13 +5975,12 @@ const App = () => {
                       <div className="absolute top-2 left-2 z-20 pointer-events-none flex items-center gap-1 bg-[#0B0D11]/90 border border-white/15 rounded-full px-2 py-0.5">
                         <span className="tabular-nums text-[11px] font-semibold text-white">#{acc.code}</span>
                         {acc.tier && (
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase leading-none ${
-                            acc.tier === 'ULVIP'
-                              ? 'bg-[#C81B3A] text-white'
-                              : acc.tier === 'SVIP'
-                                ? 'bg-[#F5A623] text-[#0D1117]'
-                                : 'bg-[#0A58CA] text-white'
-                          }`}>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase leading-none ${acc.tier === 'ULVIP'
+                            ? 'bg-[#C81B3A] text-white'
+                            : acc.tier === 'SVIP'
+                              ? 'bg-[#F5A623] text-[#0D1117]'
+                              : 'bg-[#0A58CA] text-white'
+                            }`}>
                             {acc.tier}
                           </span>
                         )}
@@ -6549,24 +6533,22 @@ const App = () => {
         {/* Non-Blocking Sonner-Style Floating Toast */}
         {toast && (
           <div aria-live="polite" className="fixed top-[88px] right-4 left-4 sm:left-auto sm:w-full sm:max-w-sm z-[110] pointer-events-none flex justify-end">
-            <div className={`pointer-events-auto w-full flex items-start gap-3 px-4 py-3.5 rounded-2xl border bg-white modal-enter shadow-[0_16px_36px_-6px_rgba(13,17,23,0.18)] text-[#0D1117] ${
-              toast.type === 'error'
-                ? 'border-[#FECACA]'
-                : toast.type === 'warning'
-                  ? 'border-[#FDE68A]'
-                  : toast.type === 'info'
-                    ? 'border-[#BFDBFE]'
-                    : 'border-[#A7F3D0]'
-            }`}>
-              <div className={`shrink-0 p-2 rounded-xl border ${
-                toast.type === 'error'
-                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81B3A]'
-                  : toast.type === 'warning'
-                    ? 'bg-[#FEF6E6] border-[#FDE68A] text-[#D9820B]'
-                    : toast.type === 'info'
-                      ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]'
-                      : 'bg-[#EAF8F2] border-[#A7F3D0] text-[#0D8A5E]'
+            <div className={`pointer-events-auto w-full flex items-start gap-3 px-4 py-3.5 rounded-2xl border bg-white modal-enter shadow-[0_16px_36px_-6px_rgba(13,17,23,0.18)] text-[#0D1117] ${toast.type === 'error'
+              ? 'border-[#FECACA]'
+              : toast.type === 'warning'
+                ? 'border-[#FDE68A]'
+                : toast.type === 'info'
+                  ? 'border-[#BFDBFE]'
+                  : 'border-[#A7F3D0]'
               }`}>
+              <div className={`shrink-0 p-2 rounded-xl border ${toast.type === 'error'
+                ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81B3A]'
+                : toast.type === 'warning'
+                  ? 'bg-[#FEF6E6] border-[#FDE68A] text-[#D9820B]'
+                  : toast.type === 'info'
+                    ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]'
+                    : 'bg-[#EAF8F2] border-[#A7F3D0] text-[#0D8A5E]'
+                }`}>
                 {toast.type === 'error' ? (
                   <AlertCircle size={18} aria-hidden="true" />
                 ) : toast.type === 'warning' ? (
@@ -6944,11 +6926,10 @@ const App = () => {
                         }));
                         setSelectedImageIndex(idx);
                       }}
-                      className={`relative flex-shrink-0 w-12 h-9 md:w-16 md:h-11 rounded-md overflow-hidden border transition-opacity duration-150 ${
-                        activeFullScreenData.index === idx
-                          ? 'border-[#0074E4] opacity-100'
-                          : 'border-transparent opacity-55 hover:opacity-100'
-                      }`}
+                      className={`relative flex-shrink-0 w-12 h-9 md:w-16 md:h-11 rounded-md overflow-hidden border transition-opacity duration-150 ${activeFullScreenData.index === idx
+                        ? 'border-[#0074E4] opacity-100'
+                        : 'border-transparent opacity-55 hover:opacity-100'
+                        }`}
                     >
                       <img src={img} className="w-full h-full object-cover" alt={`Thumbnail ${idx + 1}`} />
                     </button>
@@ -7076,7 +7057,7 @@ const App = () => {
                         onTouchEnd={(e) => handleModalTouchEnd(e, viewingAllImages.length)}
                       >
                         <img src={viewingAllImages[selectedImageIndex] || viewingAllImages[0]} className="w-full h-auto block select-none pointer-events-none" alt="Main View" />
-                        
+
                         {/* Lớp phủ hover với icon phóng to */}
                         <div className="absolute inset-0 bg-[#0D1117]/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity duration-150 pointer-events-none">
                           <div className="bg-white border border-[#E2E6ED] p-2.5 rounded-full text-[#0A58CA] shadow-md"><ZoomIn size={20} aria-hidden="true" /></div>
@@ -7203,11 +7184,10 @@ const App = () => {
                                   <span>Mô phỏng &amp; Mua trả góp</span>
                                 </h3>
                                 <span
-                                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border tabular-nums ${
-                                    installmentPlan.monthlyInterestRate === 0
-                                      ? 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
-                                      : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
-                                  }`}
+                                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border tabular-nums ${installmentPlan.monthlyInterestRate === 0
+                                    ? 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                                    : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                                    }`}
                                 >
                                   {installmentPlan.monthlyInterestRate === 0
                                     ? '0% lãi suất'
@@ -7300,11 +7280,10 @@ const App = () => {
                                           setDownPaymentDraft(null);
                                           setCustomInstallmentDownPayment(null);
                                         }}
-                                        className={`min-h-[30px] px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums transition-colors duration-150 ${
-                                          !installmentPlan.isCustomDownPayment
-                                            ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
-                                            : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA]'
-                                        }`}
+                                        className={`min-h-[30px] px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums transition-colors duration-150 ${!installmentPlan.isCustomDownPayment
+                                          ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                          : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA]'
+                                          }`}
                                       >
                                         Tối thiểu
                                       </button>
@@ -7320,11 +7299,10 @@ const App = () => {
                                               setDownPaymentDraft(null);
                                               setCustomInstallmentDownPayment(targetAmt);
                                             }}
-                                            className={`min-h-[30px] px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums transition-colors duration-150 ${
-                                              isActive
-                                                ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
-                                                : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA]'
-                                            }`}
+                                            className={`min-h-[30px] px-2.5 py-0.5 rounded-full text-[11px] font-semibold border tabular-nums transition-colors duration-150 ${isActive
+                                              ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                              : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA]'
+                                              }`}
                                           >
                                             {pct}%
                                           </button>
@@ -7382,11 +7360,10 @@ const App = () => {
                                           data-testid={`installment-month-pill-${m}`}
                                           aria-pressed={isSelected}
                                           onClick={() => setSelectedInstallmentMonths(m)}
-                                          className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold border tabular-nums active:scale-[0.96] transition-[background-color,border-color,color,transform] duration-150 ${
-                                            isSelected
-                                              ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
-                                              : 'bg-[#F6F7F9] text-[#0D1117] border-[#E2E6ED] hover:border-[#0A58CA]'
-                                          }`}
+                                          className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-semibold border tabular-nums active:scale-[0.96] transition-[background-color,border-color,color,transform] duration-150 ${isSelected
+                                            ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                            : 'bg-[#F6F7F9] text-[#0D1117] border-[#E2E6ED] hover:border-[#0A58CA]'
+                                            }`}
                                         >
                                           {m} tháng
                                         </button>
@@ -7630,328 +7607,328 @@ const App = () => {
                     Tiền cọc bắt buộc (chỉ hoàn sau 5 ngày kể từ lần thuê cuối cùng): <strong className="tabular-nums text-[#8A4B00]">+{new Intl.NumberFormat('vi-VN').format(depositAmount)}đ</strong>
                   </div>
 
-                <form onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
-                  if (isProcessingActionRef.current || isSubmittingRent) return;
+                  <form onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
+                    if (isProcessingActionRef.current || isSubmittingRent) return;
 
-                  const targetForm = e.target;
-                  const capturedPhone = (targetForm.phone?.value || '').trim();
-                  const capturedContact = (targetForm.contactChannel?.value || '').trim();
+                    const targetForm = e.target;
+                    const capturedPhone = (targetForm.phone?.value || '').trim();
+                    const capturedContact = (targetForm.contactChannel?.value || '').trim();
 
-                  if (!rentFacePhoto?.file || !rentCccdPhoto?.file) {
-                    return showToast("Vui lòng tải đủ ảnh khuôn mặt và ảnh CCCD trước khi đặt thuê!", "error");
-                  }
-                  if (!isValidVnPhone(capturedPhone)) {
-                    return showToast("Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số!", "error");
-                  }
-                  if (!capturedContact) {
-                    return showToast("Vui lòng nhập SĐT Zalo hoặc Link Facebook để Admin liên hệ cấp TK/MK!", "error");
-                  }
+                    if (!rentFacePhoto?.file || !rentCccdPhoto?.file) {
+                      return showToast("Vui lòng tải đủ ảnh khuôn mặt và ảnh CCCD trước khi đặt thuê!", "error");
+                    }
+                    if (!isValidVnPhone(capturedPhone)) {
+                      return showToast("Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số!", "error");
+                    }
+                    if (!capturedContact) {
+                      return showToast("Vui lòng nhập SĐT Zalo hoặc Link Facebook để Admin liên hệ cấp TK/MK!", "error");
+                    }
 
-                  const alreadyRenting = accountsDb.find(a => a.currentRenterId === currentUser.id && a.rentedUntil && a.rentedUntil > Date.now());
-                  if (alreadyRenting) {
-                    return showToast(`Bạn đang thuê nick mã #${alreadyRenting.code} rồi! Vui lòng đợi hết phiên thuê hiện tại trước khi thuê nick mới.`, 'error');
-                  }
+                    const alreadyRenting = accountsDb.find(a => a.currentRenterId === currentUser.id && a.rentedUntil && a.rentedUntil > Date.now());
+                    if (alreadyRenting) {
+                      return showToast(`Bạn đang thuê nick mã #${alreadyRenting.code} rồi! Vui lòng đợi hết phiên thuê hiện tại trước khi thuê nick mới.`, 'error');
+                    }
 
-                  const { acc, opt } = rentModalData;
-                  const rentPartFromMain = opt.price;
-                  const depositFromMain = depositAmount;
-                  const totalCostFromMain = rentPartFromMain + depositFromMain;
+                    const { acc, opt } = rentModalData;
+                    const rentPartFromMain = opt.price;
+                    const depositFromMain = depositAmount;
+                    const totalCostFromMain = rentPartFromMain + depositFromMain;
 
-                  if (currentUser.balance < totalCostFromMain) {
-                    return showToast(`Số dư không đủ! Cần ${new Intl.NumberFormat('vi-VN').format(totalCostFromMain)}đ (gồm tiền thuê + cọc ${new Intl.NumberFormat('vi-VN').format(depositFromMain)}đ).`, 'error');
-                  }
+                    if (currentUser.balance < totalCostFromMain) {
+                      return showToast(`Số dư không đủ! Cần ${new Intl.NumberFormat('vi-VN').format(totalCostFromMain)}đ (gồm tiền thuê + cọc ${new Intl.NumberFormat('vi-VN').format(depositFromMain)}đ).`, 'error');
+                    }
 
-                  isProcessingActionRef.current = true;
-                  setIsSubmittingRent(true);
+                    isProcessingActionRef.current = true;
+                    setIsSubmittingRent(true);
 
-                  const processRent = async () => {
-                    try {
-                      const rentReqId = `RNT${Date.now()}`;
-
-                      // 1. Gửi ảnh khuôn mặt & ảnh CCCD về Telegram Admin (0 MB R2/DB) trước khi trừ tiền
-                      let kycUpload;
+                    const processRent = async () => {
                       try {
-                        kycUpload = await uploadRentKycPhotosToTelegram(
-                          rentFacePhoto.file,
-                          rentCccdPhoto.file,
+                        const rentReqId = `RNT${Date.now()}`;
+
+                        // 1. Gửi ảnh khuôn mặt & ảnh CCCD về Telegram Admin (0 MB R2/DB) trước khi trừ tiền
+                        let kycUpload;
+                        try {
+                          kycUpload = await uploadRentKycPhotosToTelegram(
+                            rentFacePhoto.file,
+                            rentCccdPhoto.file,
+                            {
+                              rentReqId,
+                              userName: currentUser.name || currentUser.phone || 'Khách hàng',
+                              phone: capturedPhone,
+                              contactChannel: capturedContact,
+                              accCode: acc.code,
+                              time: opt.time,
+                              depositAmount: depositFromMain
+                            }
+                          );
+                        } catch (uploadErr) {
+                          return showToast(uploadErr?.message || 'Lỗi gửi ảnh xác minh! Vui lòng thử lại.', 'error');
+                        }
+
+                        // 2. Tính số dư & tạo lịch sử giao dịch
+                        const newBalance = currentUser.balance - totalCostFromMain;
+                        const txs = [
                           {
-                            rentReqId,
-                            userName: currentUser.name || currentUser.phone || 'Khách hàng',
+                            id: `TX${Date.now()}1`, user: currentUser.name,
+                            action: `Thuê nick ${acc.code} (${opt.time})`,
+                            amount: rentPartFromMain,
+                            date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                            status: 'Thành công', type: 'rent_acc',
+                            accDetails: { balanceAfter: newBalance }
+                          }
+                        ];
+
+                        if (depositFromMain > 0) {
+                          txs.push({
+                            id: `TX${Date.now()}3`, user: currentUser.name,
+                            action: `Cọc thuê nick ${acc.code}`,
+                            amount: depositFromMain,
+                            date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                            status: 'Đang giữ cọc', type: 'deposit_hold',
+                            accDetails: { balanceAfter: newBalance }
+                          });
+                        }
+
+                        // 3. GỌI RPC TRỪ TIỀN VÀ GHI LỊCH SỬ AN TOÀN
+                        const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_client_spend', {
+                          p_amount: totalCostFromMain,
+                          p_fund_amount: 0,
+                          p_tx_data: txs
+                        });
+
+                        if (rpcError || !rpcData?.success) {
+                          return showToast(rpcError?.message || rpcData?.message || 'Lỗi thanh toán thuê nick!', 'error');
+                        }
+
+                        // 4. GỬI ĐƠN THUÊ LÊN HỆ THỐNG (100% DUYỆT TAY BỞI ADMIN)
+                        const newRentReq = {
+                          id: rentReqId,
+                          user: currentUser.name,
+                          userId: currentUser.id,
+                          accCode: acc.code,
+                          time: opt.time,
+                          status: 'Chờ xử lý',
+                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                          info: {
+                            bonusTime: opt.bonusTime || '',
+                            kycMethod: 'manual_admin_kyc',
+                            kycStorage: 'telegram',
+                            facePhotoKey: kycUpload.faceFileId,
+                            cccdPhotoKey: kycUpload.cccdFileId,
+                            telegramMessageIds: kycUpload.messageIds,
                             phone: capturedPhone,
                             contactChannel: capturedContact,
-                            accCode: acc.code,
-                            time: opt.time,
-                            depositAmount: depositFromMain
+                            depositAmount: depositFromMain,
+                            paidFromFund: 0,
+                            paidFromMain: rentPartFromMain
                           }
-                        );
-                      } catch (uploadErr) {
-                        return showToast(uploadErr?.message || 'Lỗi gửi ảnh xác minh! Vui lòng thử lại.', 'error');
-                      }
-
-                      // 2. Tính số dư & tạo lịch sử giao dịch
-                      const newBalance = currentUser.balance - totalCostFromMain;
-                      const txs = [
-                        {
-                          id: `TX${Date.now()}1`, user: currentUser.name,
-                          action: `Thuê nick ${acc.code} (${opt.time})`,
-                          amount: rentPartFromMain,
-                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                          status: 'Thành công', type: 'rent_acc',
-                          accDetails: { balanceAfter: newBalance }
-                        }
-                      ];
-
-                      if (depositFromMain > 0) {
-                        txs.push({
-                          id: `TX${Date.now()}3`, user: currentUser.name,
-                          action: `Cọc thuê nick ${acc.code}`,
-                          amount: depositFromMain,
-                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                          status: 'Đang giữ cọc', type: 'deposit_hold',
-                          accDetails: { balanceAfter: newBalance }
-                        });
-                      }
-
-                      // 3. GỌI RPC TRỪ TIỀN VÀ GHI LỊCH SỬ AN TOÀN
-                      const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_client_spend', {
-                        p_amount: totalCostFromMain,
-                        p_fund_amount: 0,
-                        p_tx_data: txs
-                      });
-
-                      if (rpcError || !rpcData?.success) {
-                        return showToast(rpcError?.message || rpcData?.message || 'Lỗi thanh toán thuê nick!', 'error');
-                      }
-
-                      // 4. GỬI ĐƠN THUÊ LÊN HỆ THỐNG (100% DUYỆT TAY BỞI ADMIN)
-                      const newRentReq = {
-                        id: rentReqId,
-                        user: currentUser.name,
-                        userId: currentUser.id,
-                        accCode: acc.code,
-                        time: opt.time,
-                        status: 'Chờ xử lý',
-                        date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                        info: {
-                          bonusTime: opt.bonusTime || '',
-                          kycMethod: 'manual_admin_kyc',
-                          kycStorage: 'telegram',
-                          facePhotoKey: kycUpload.faceFileId,
-                          cccdPhotoKey: kycUpload.cccdFileId,
-                          telegramMessageIds: kycUpload.messageIds,
-                          phone: capturedPhone,
-                          contactChannel: capturedContact,
-                          depositAmount: depositFromMain,
-                          paidFromFund: 0,
-                          paidFromMain: rentPartFromMain
-                        }
-                      };
-
-                      const { data: rentData, error: rentError } = await supabase.from('rent_requests').insert([newRentReq]).select();
-
-                      if (rentError) return showToast("Lỗi gửi đơn: " + rentError.message, 'error');
-
-                      // 5. CẬP NHẬT GIAO DIỆN & ĐÓNG CỬA SỔ
-                      if (rentData) {
-                        const updatedUser = {
-                          ...currentUser,
-                          balance: newBalance
                         };
-                        setCurrentUser(updatedUser);
-                        localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser));
 
-                        setRentRequests([rentData[0], ...rentRequests]);
-                        setTransactionsDb(prev => [...txs, ...prev]);
+                        const { data: rentData, error: rentError } = await supabase.from('rent_requests').insert([newRentReq]).select();
 
-                        resetRentKycPhotos();
-                        setRentModalData(null);
-                        setViewingAcc(null);
+                        if (rentError) return showToast("Lỗi gửi đơn: " + rentError.message, 'error');
 
-                        showToast("Đã gửi đơn thuê & ảnh xác minh! Chờ Admin duyệt tay và liên hệ Zalo/Facebook cấp TK/MK.", "success");
-                        sendAdminAlert('THUÊ NICK', `Khách ${currentUser.name} (${capturedPhone}) thuê nick #${acc.code} · Cọc ${new Intl.NumberFormat('vi-VN').format(depositFromMain)}đ · Ảnh mặt & CCCD đã gửi về Telegram · Zalo/FB: ${capturedContact}`);
+                        // 5. CẬP NHẬT GIAO DIỆN & ĐÓNG CỬA SỔ
+                        if (rentData) {
+                          const updatedUser = {
+                            ...currentUser,
+                            balance: newBalance
+                          };
+                          setCurrentUser(updatedUser);
+                          localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser));
 
-                        setTimeout(() => {
-                          setCurrentView('lichsu');
-                        }, 1000);
+                          setRentRequests([rentData[0], ...rentRequests]);
+                          setTransactionsDb(prev => [...txs, ...prev]);
+
+                          resetRentKycPhotos();
+                          setRentModalData(null);
+                          setViewingAcc(null);
+
+                          showToast("Đã gửi đơn thuê & ảnh xác minh! Chờ Admin duyệt tay và liên hệ Zalo/Facebook cấp TK/MK.", "success");
+                          sendAdminAlert('THUÊ NICK', `Khách ${currentUser.name} (${capturedPhone}) thuê nick #${acc.code} · Cọc ${new Intl.NumberFormat('vi-VN').format(depositFromMain)}đ · Ảnh mặt & CCCD đã gửi về Telegram · Zalo/FB: ${capturedContact}`);
+
+                          setTimeout(() => {
+                            setCurrentView('lichsu');
+                          }, 1000);
+                        }
+                      } finally {
+                        isProcessingActionRef.current = false;
+                        setIsSubmittingRent(false);
                       }
-                    } finally {
-                      isProcessingActionRef.current = false;
-                      setIsSubmittingRent(false);
-                    }
-                  };
+                    };
 
-                  processRent();
-                }} className="space-y-4">
+                    processRent();
+                  }} className="space-y-4">
 
-                  {/* XÁC MINH & TIỀN CỌC BẮT BUỘC */}
-                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl space-y-3">
-                    <h4 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
-                      <ShieldCheck size={15} className="text-[#D9820B] shrink-0" aria-hidden="true" />
-                      <span>Cọc bắt buộc &amp; Xác minh danh tính</span>
-                    </h4>
+                    {/* XÁC MINH & TIỀN CỌC BẮT BUỘC */}
+                    <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl space-y-3">
+                      <h4 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
+                        <ShieldCheck size={15} className="text-[#D9820B] shrink-0" aria-hidden="true" />
+                        <span>Cọc bắt buộc &amp; Xác minh danh tính</span>
+                      </h4>
 
-                    <div className="text-xs text-[#8A4B00] bg-[#FEF6E6] p-3 rounded-xl border border-[#FDE68A] leading-relaxed space-y-1">
-                      <p>
-                        • Hệ thống tạm giữ tiền cọc tối thiểu <strong className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(depositAmount)}đ</strong> từ số dư ví (chỉ hoàn cọc sau 5 ngày kể từ lần thuê cuối cùng khi tài khoản nguyên vẹn).
-                      </p>
-                      <p>
-                        • Toàn bộ đơn thuê đều do <strong>Admin duyệt tay</strong> (không ngoại lệ, không phê duyệt trước). Vui lòng tải đủ <strong>ảnh khuôn mặt</strong> và <strong>ảnh CCCD</strong> ở mỗi lần thuê.
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {/* Ô 1: ẢNH KHUÔN MẶT */}
-                      <div className="bg-white border border-[#E2E6ED] rounded-xl p-3 flex flex-col">
-                        <span className="text-xs font-semibold text-[#0D1117] mb-2 flex items-center gap-1.5">
-                          <Camera size={13} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                          <span>Ảnh khuôn mặt *</span>
-                        </span>
-                        <input
-                          id="rent-face-file"
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) handleSelectRentKycFile(f, 'face');
-                            e.target.value = '';
-                          }}
-                        />
-                        {rentFacePhoto ? (
-                          <div className="space-y-2">
-                            <div className="relative rounded-lg overflow-hidden img-outline-light bg-[#EEF1F5]">
-                              <img src={rentFacePhoto.previewUrl} alt="Ảnh khuôn mặt" className="w-full h-28 object-cover block" />
-                              <button
-                                type="button"
-                                aria-label="Xóa ảnh khuôn mặt"
-                                onClick={() => {
-                                  if (rentFacePhoto?.previewUrl) URL.revokeObjectURL(rentFacePhoto.previewUrl);
-                                  setRentFacePhoto(null);
-                                }}
-                                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#0B0D11]/80 text-white flex items-center justify-center hover:bg-[#C81B3A] transition-colors duration-150"
-                              >
-                                <X size={13} aria-hidden="true" />
-                              </button>
-                            </div>
-                            <label htmlFor="rent-face-file" className="block text-center text-[11px] font-semibold text-[#0A58CA] hover:underline cursor-pointer">
-                              Đổi ảnh khuôn mặt
-                            </label>
-                          </div>
-                        ) : (
-                          <label
-                            htmlFor="rent-face-file"
-                            className="flex-1 min-h-[116px] border border-dashed border-[#CBD5E1] hover:border-[#0A58CA] bg-[#F6F7F9] hover:bg-[#EFF6FF] rounded-lg p-3 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-colors duration-150"
-                          >
-                            <Upload size={18} className="text-[#0A58CA]" aria-hidden="true" />
-                            <span className="text-xs font-semibold text-[#0D1117]">Tải ảnh khuôn mặt</span>
-                            <span className="text-[11px] text-[#6B7280]">Chụp rõ mặt người thuê</span>
-                          </label>
-                        )}
+                      <div className="text-xs text-[#8A4B00] bg-[#FEF6E6] p-3 rounded-xl border border-[#FDE68A] leading-relaxed space-y-1">
+                        <p>
+                          • Hệ thống tạm giữ tiền cọc tối thiểu <strong className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(depositAmount)}đ</strong> từ số dư ví (chỉ hoàn cọc sau 5 ngày kể từ lần thuê cuối cùng khi tài khoản nguyên vẹn).
+                        </p>
+                        <p>
+                          • Toàn bộ đơn thuê đều do <strong>Admin duyệt tay</strong> (không ngoại lệ, không phê duyệt trước). Vui lòng tải đủ <strong>ảnh khuôn mặt</strong> và <strong>ảnh CCCD</strong> ở mỗi lần thuê.
+                        </p>
                       </div>
 
-                      {/* Ô 2: ẢNH CCCD */}
-                      <div className="bg-white border border-[#E2E6ED] rounded-xl p-3 flex flex-col">
-                        <span className="text-xs font-semibold text-[#0D1117] mb-2 flex items-center gap-1.5">
-                          <ImageIcon size={13} className="text-[#0D8A5E] shrink-0" aria-hidden="true" />
-                          <span>Ảnh CCCD *</span>
-                        </span>
-                        <input
-                          id="rent-cccd-file"
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) handleSelectRentKycFile(f, 'cccd');
-                            e.target.value = '';
-                          }}
-                        />
-                        {rentCccdPhoto ? (
-                          <div className="space-y-2">
-                            <div className="relative rounded-lg overflow-hidden img-outline-light bg-[#EEF1F5]">
-                              <img src={rentCccdPhoto.previewUrl} alt="Ảnh CCCD" className="w-full h-28 object-cover block" />
-                              <button
-                                type="button"
-                                aria-label="Xóa ảnh CCCD"
-                                onClick={() => {
-                                  if (rentCccdPhoto?.previewUrl) URL.revokeObjectURL(rentCccdPhoto.previewUrl);
-                                  setRentCccdPhoto(null);
-                                }}
-                                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#0B0D11]/80 text-white flex items-center justify-center hover:bg-[#C81B3A] transition-colors duration-150"
-                              >
-                                <X size={13} aria-hidden="true" />
-                              </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* Ô 1: ẢNH KHUÔN MẶT */}
+                        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3 flex flex-col">
+                          <span className="text-xs font-semibold text-[#0D1117] mb-2 flex items-center gap-1.5">
+                            <Camera size={13} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                            <span>Ảnh khuôn mặt *</span>
+                          </span>
+                          <input
+                            id="rent-face-file"
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleSelectRentKycFile(f, 'face');
+                              e.target.value = '';
+                            }}
+                          />
+                          {rentFacePhoto ? (
+                            <div className="space-y-2">
+                              <div className="relative rounded-lg overflow-hidden img-outline-light bg-[#EEF1F5]">
+                                <img src={rentFacePhoto.previewUrl} alt="Ảnh khuôn mặt" className="w-full h-28 object-cover block" />
+                                <button
+                                  type="button"
+                                  aria-label="Xóa ảnh khuôn mặt"
+                                  onClick={() => {
+                                    if (rentFacePhoto?.previewUrl) URL.revokeObjectURL(rentFacePhoto.previewUrl);
+                                    setRentFacePhoto(null);
+                                  }}
+                                  className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#0B0D11]/80 text-white flex items-center justify-center hover:bg-[#C81B3A] transition-colors duration-150"
+                                >
+                                  <X size={13} aria-hidden="true" />
+                                </button>
+                              </div>
+                              <label htmlFor="rent-face-file" className="block text-center text-[11px] font-semibold text-[#0A58CA] hover:underline cursor-pointer">
+                                Đổi ảnh khuôn mặt
+                              </label>
                             </div>
-                            <label htmlFor="rent-cccd-file" className="block text-center text-[11px] font-semibold text-[#0A58CA] hover:underline cursor-pointer">
-                              Đổi ảnh CCCD
+                          ) : (
+                            <label
+                              htmlFor="rent-face-file"
+                              className="flex-1 min-h-[116px] border border-dashed border-[#CBD5E1] hover:border-[#0A58CA] bg-[#F6F7F9] hover:bg-[#EFF6FF] rounded-lg p-3 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-colors duration-150"
+                            >
+                              <Upload size={18} className="text-[#0A58CA]" aria-hidden="true" />
+                              <span className="text-xs font-semibold text-[#0D1117]">Tải ảnh khuôn mặt</span>
+                              <span className="text-[11px] text-[#6B7280]">Chụp rõ mặt người thuê</span>
                             </label>
-                          </div>
-                        ) : (
-                          <label
-                            htmlFor="rent-cccd-file"
-                            className="flex-1 min-h-[116px] border border-dashed border-[#CBD5E1] hover:border-[#0D8A5E] bg-[#F6F7F9] hover:bg-[#EAF8F2] rounded-lg p-3 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-colors duration-150"
-                          >
-                            <Upload size={18} className="text-[#0D8A5E]" aria-hidden="true" />
-                            <span className="text-xs font-semibold text-[#0D1117]">Tải ảnh CCCD</span>
-                            <span className="text-[11px] text-[#6B7280]">Chụp rõ thông tin CCCD</span>
-                          </label>
-                        )}
+                          )}
+                        </div>
+
+                        {/* Ô 2: ẢNH CCCD */}
+                        <div className="bg-white border border-[#E2E6ED] rounded-xl p-3 flex flex-col">
+                          <span className="text-xs font-semibold text-[#0D1117] mb-2 flex items-center gap-1.5">
+                            <ImageIcon size={13} className="text-[#0D8A5E] shrink-0" aria-hidden="true" />
+                            <span>Ảnh CCCD *</span>
+                          </span>
+                          <input
+                            id="rent-cccd-file"
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleSelectRentKycFile(f, 'cccd');
+                              e.target.value = '';
+                            }}
+                          />
+                          {rentCccdPhoto ? (
+                            <div className="space-y-2">
+                              <div className="relative rounded-lg overflow-hidden img-outline-light bg-[#EEF1F5]">
+                                <img src={rentCccdPhoto.previewUrl} alt="Ảnh CCCD" className="w-full h-28 object-cover block" />
+                                <button
+                                  type="button"
+                                  aria-label="Xóa ảnh CCCD"
+                                  onClick={() => {
+                                    if (rentCccdPhoto?.previewUrl) URL.revokeObjectURL(rentCccdPhoto.previewUrl);
+                                    setRentCccdPhoto(null);
+                                  }}
+                                  className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-[#0B0D11]/80 text-white flex items-center justify-center hover:bg-[#C81B3A] transition-colors duration-150"
+                                >
+                                  <X size={13} aria-hidden="true" />
+                                </button>
+                              </div>
+                              <label htmlFor="rent-cccd-file" className="block text-center text-[11px] font-semibold text-[#0A58CA] hover:underline cursor-pointer">
+                                Đổi ảnh CCCD
+                              </label>
+                            </div>
+                          ) : (
+                            <label
+                              htmlFor="rent-cccd-file"
+                              className="flex-1 min-h-[116px] border border-dashed border-[#CBD5E1] hover:border-[#0D8A5E] bg-[#F6F7F9] hover:bg-[#EAF8F2] rounded-lg p-3 flex flex-col items-center justify-center text-center gap-1.5 cursor-pointer transition-colors duration-150"
+                            >
+                              <Upload size={18} className="text-[#0D8A5E]" aria-hidden="true" />
+                              <span className="text-xs font-semibold text-[#0D1117]">Tải ảnh CCCD</span>
+                              <span className="text-[11px] text-[#6B7280]">Chụp rõ thông tin CCCD</span>
+                            </label>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* THÔNG TIN LIÊN HỆ NHẬN NICK */}
-                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl space-y-3">
-                    <h4 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
-                      <Phone size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                      <span>Thông tin liên hệ nhận nick</span>
-                    </h4>
+                    {/* THÔNG TIN LIÊN HỆ NHẬN NICK */}
+                    <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl space-y-3">
+                      <h4 className="text-sm font-bold text-[#0D1117] flex items-center gap-2">
+                        <Phone size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                        <span>Thông tin liên hệ nhận nick</span>
+                      </h4>
 
-                    <div>
-                      <label htmlFor="rent-phone" className="block text-xs font-semibold text-[#0D1117] mb-1">SĐT liên hệ *</label>
-                      <input
-                        id="rent-phone"
-                        name="phone"
-                        type="tel"
-                        inputMode="tel"
-                        pattern="0[0-9]{9,10}"
-                        maxLength="11"
-                        onInput={enforcePhoneZeroInput}
-                        defaultValue={currentUser?.phone || ''}
-                        placeholder="0912345678…"
-                        title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số"
-                        className="input-light w-full p-2.5 text-sm tabular-nums"
-                        required
-                      />
+                      <div>
+                        <label htmlFor="rent-phone" className="block text-xs font-semibold text-[#0D1117] mb-1">SĐT liên hệ *</label>
+                        <input
+                          id="rent-phone"
+                          name="phone"
+                          type="tel"
+                          inputMode="tel"
+                          pattern="0[0-9]{9,10}"
+                          maxLength="11"
+                          onInput={enforcePhoneZeroInput}
+                          defaultValue={currentUser?.phone || ''}
+                          placeholder="0912345678…"
+                          title="Số điện thoại phải bắt đầu bằng số 0 và gồm 10-11 chữ số"
+                          className="input-light w-full p-2.5 text-sm tabular-nums"
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="rent-contact-channel" className="block text-xs font-semibold text-[#0D1117] mb-1">Zalo hoặc Facebook nhận TK/MK *</label>
+                        <input
+                          id="rent-contact-channel"
+                          name="contactChannel"
+                          placeholder="Nhập SĐT Zalo hoặc Link Facebook để Admin liên hệ cấp TK/MK…"
+                          className="input-light w-full p-2.5 text-sm"
+                          required
+                        />
+                      </div>
                     </div>
 
-                    <div>
-                      <label htmlFor="rent-contact-channel" className="block text-xs font-semibold text-[#0D1117] mb-1">Zalo hoặc Facebook nhận TK/MK *</label>
-                      <input
-                        id="rent-contact-channel"
-                        name="contactChannel"
-                        placeholder="Nhập SĐT Zalo hoặc Link Facebook để Admin liên hệ cấp TK/MK…"
-                        className="input-light w-full p-2.5 text-sm"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <button type="submit" disabled={isSubmittingRent} className="w-full btn-royal-primary rounded-full mt-2 text-sm disabled:opacity-60">
-                    {isSubmittingRent ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-                        <span>Đang tải ảnh &amp; xử lý…</span>
-                      </>
-                    ) : (
-                      <>
-                        Thanh toán &amp; Đặt cọc <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(totalRentCost)}đ</span>
-                      </>
-                    )}
-                  </button>
-                </form>
+                    <button type="submit" disabled={isSubmittingRent} className="w-full btn-royal-primary rounded-full mt-2 text-sm disabled:opacity-60">
+                      {isSubmittingRent ? (
+                        <>
+                          <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                          <span>Đang tải ảnh &amp; xử lý…</span>
+                        </>
+                      ) : (
+                        <>
+                          Thanh toán &amp; Đặt cọc <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(totalRentCost)}đ</span>
+                        </>
+                      )}
+                    </button>
+                  </form>
                 </div>
               </div>
             </div>
@@ -8207,7 +8184,7 @@ const App = () => {
             <div className="w-full max-w-md bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] flex flex-col shadow-2xl text-[#0D1117]">
               <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
                 <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Target size={16} className="text-[#0A58CA]" aria-hidden="true" /> Đặt đơn cày thuê</h3>
-                <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); }} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
+                <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); }} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
               {(() => {
                 const hasOptions = boostingModalData.rankOptions && boostingModalData.rankOptions.length > 0;
@@ -8306,6 +8283,19 @@ const App = () => {
                   activePrice = activePrice * boostQuantity;
                 }
 
+                // --- APPLY SURCHARGE (Zingspeed Mobile Rank) ---
+                const needsSurcharge = requiresBoostSurcharge(boostingModalData);
+                const surchargeEval = needsSurcharge
+                  ? evaluateBoostSurcharge(boostSurcharge)
+                  : { completed: true, valid: true, percent: 0, summary: '', reason: null };
+                const basePrice = activePrice;
+                const surchargePricing = applyBoostSurcharge(
+                  basePrice,
+                  needsSurcharge && surchargeEval.valid ? surchargeEval.percent : 0
+                );
+                const surchargeAmount = surchargePricing.surchargeAmount;
+                activePrice = surchargePricing.finalPrice;
+
                 return (
                   <form
                     className="flex flex-col flex-1 min-h-0"
@@ -8314,6 +8304,11 @@ const App = () => {
                       if (!currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
                       if (isGlobalProcessing) return;
                       if (activePrice <= 0) { showToast('Phí thanh toán không hợp lệ (0đ). Vui lòng kiểm tra lại thông tin điểm hoặc bậc.', 'error'); return; }
+                      if (needsSurcharge && !surchargeEval.valid) {
+                        setBoostSurchargeError(surchargeEval.error);
+                        showToast(surchargeEval.error, 'error');
+                        return;
+                      }
                       const urgencyCheck = validateBoostUrgency(boostUrgency);
                       if (!urgencyCheck.valid) {
                         setBoostUrgencyError(urgencyCheck.error);
@@ -8327,10 +8322,19 @@ const App = () => {
                         const password = e.target.password ? e.target.password.value : 'Bảo Mật Bằng Mã';
                         const note = e.target.note ? e.target.note.value : '';
 
+                        const surchargePayload = needsSurcharge
+                          ? buildBoostSurchargePayload(boostSurcharge, basePrice)
+                          : {};
+                        const surchargeAlertText = needsSurcharge
+                          ? ` · Phụ thu: ${surchargeEval.percent > 0 ? `+${surchargeEval.percent}% (${surchargeEval.summary})` : `0% (${surchargeEval.summary})`}`
+                          : '';
+
                         const targetModal = boostingModalData;
                         setBoostingModalData(null);
                         setBoostUrgency('');
                         setBoostUrgencyError('');
+                        setBoostSurcharge(createInitialBoostSurchargeState());
+                        setBoostSurchargeError('');
 
                         if (currentUser.balance < activePrice) {
                           showToast("Số dư không đủ! Vui lòng nạp thêm tiền.", 'error');
@@ -8401,7 +8405,8 @@ const App = () => {
                           amount: activePrice,
                           quantity: targetModal.allow_quantity ? boostQuantity : 1,
                           serviceType: targetModal.type || 'rank',
-                          ...buildBoostUrgencyPayload(urgencyCheck.option.id)
+                          ...buildBoostUrgencyPayload(urgencyCheck.option.id),
+                          ...surchargePayload
                         };
 
                         const dbPayload = {
@@ -8433,7 +8438,7 @@ const App = () => {
                         setBoostingRequests([newBoostReq, ...boostingRequests]);
 
                         showToast("Đặt đơn thành công! Admin sẽ sớm xử lý.");
-                        sendAdminAlert('ĐẶT CÀY THUÊ', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle} · Tiến độ: ${urgencyCheck.option.fullLabel}.`);
+                        sendAdminAlert('ĐẶT CÀY THUÊ', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle} · Tiến độ: ${urgencyCheck.option.fullLabel}${surchargeAlertText}.`);
                         setHistoryTab('boost');
                         setCurrentView('lichsu');
                       } finally { setIsGlobalProcessing(false); }
@@ -8668,8 +8673,47 @@ const App = () => {
                           </>
                         )}
 
+                        {needsSurcharge && (
+                          <BoostSurchargeSelector
+                            idPrefix="modal-boost-surcharge"
+                            value={boostSurcharge}
+                            onChange={(nextState) => {
+                              setBoostSurcharge(nextState);
+                              setBoostSurchargeError('');
+                            }}
+                            disabled={isGlobalProcessing}
+                            error={boostSurchargeError}
+                          />
+                        )}
+
                         <div className="mt-3.5 border-t border-[#E2E6ED] pt-3">
                           {optionInputType === 'diem' && <p className="text-[#4B5563] flex items-center justify-between text-sm mb-1.5">Đơn giá: <strong className="tabular-nums text-[#065F46] text-base">{new Intl.NumberFormat('vi-VN').format(perUnitPrice)}đ/điểm</strong></p>}
+                          {needsSurcharge && (basePrice > 0 || surchargeEval.valid) && (
+                            <div className="space-y-1 mb-2 pb-2 border-b border-dashed border-[#E2E6ED] text-xs">
+                              {basePrice > 0 && (
+                                <p className="text-[#4B5563] flex items-center justify-between">
+                                  <span>Phí gốc:</span>
+                                  <span className="tabular-nums font-semibold text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(basePrice)}đ</span>
+                                </p>
+                              )}
+                              <p className="text-[#4B5563] flex items-center justify-between">
+                                <span>Phụ thu:</span>
+                                {surchargeEval.valid ? (
+                                  surchargeEval.percent > 0 ? (
+                                    <span className="tabular-nums font-semibold text-[#C83717]">
+                                      +{surchargeEval.percent}%{basePrice > 0 ? ` (+${new Intl.NumberFormat('vi-VN').format(surchargeAmount)}đ)` : ''}
+                                    </span>
+                                  ) : (
+                                    <span className="tabular-nums font-semibold text-[#065F46]">
+                                      0%{basePrice > 0 ? ' (0đ)' : ''}
+                                    </span>
+                                  )
+                                ) : (
+                                  <span className="text-[#6B7280] font-medium">Chưa chọn</span>
+                                )}
+                              </p>
+                            </div>
+                          )}
                           <p className="text-[#4B5563] flex items-center justify-between text-sm">
                             <span className="font-medium">Phí thanh toán:</span>
                             <span className="text-right">
@@ -8735,7 +8779,7 @@ const App = () => {
                     </div>
 
                     <div className="shrink-0 border-t border-[#E2E6ED] bg-[#F6F7F9] px-5 py-3.5 flex gap-2.5">
-                      <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); }} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
+                      <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); }} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
                       <button type="submit" disabled={isGlobalProcessing} className="flex-[2] btn-royal-primary rounded-full text-sm">
                         {isGlobalProcessing ? (
                           <><RefreshCw className="animate-spin" size={16} aria-hidden="true" /> Đang xử lý…</>
