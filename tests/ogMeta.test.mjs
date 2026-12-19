@@ -56,6 +56,7 @@ test('homepage, API, assets, play, static files, and non-GET requests are skippe
   assert.equal(shouldSkipOgRewrite('/api/upload-r2', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/assets/index.js', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/og-shop-v2.jpg', 'GET'), true);
+  assert.equal(shouldSkipOgRewrite('/og-shop-v3.jpg', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/play/index.html', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/game-assets/foo.png', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/mtc-showcase/bar.webp', 'GET'), true);

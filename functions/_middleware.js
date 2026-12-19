@@ -5,7 +5,7 @@
  */
 
 export const SITE_ORIGIN = 'https://shoptiengaming.com';
-export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/og-shop-v2.jpg`;
+export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/og-shop-v3.jpg`;
 export const NAP_GAME_OG_IMAGE = `${SITE_ORIGIN}/og-nap-game-v2.jpg`;
 
 const DEFAULT_IMAGE_ALT = 'Shop Tiến Gaming - Shop Acc VIP và Nạp Game Tự Động Uy Tín';
