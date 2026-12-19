@@ -46,6 +46,12 @@ import {
   parseBoostRequestInfo,
   validateBoostUrgency
 } from './utils/boostUrgencyHelpers';
+import {
+  DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
+  DEFAULT_GAME_TOPUP_SERVICE_ID,
+  buildGameTopupOrderTitle,
+  validateGameTopupInput
+} from './utils/gameTopupHelpers';
 import { findGamePreset } from './utils/gamePresets';
 import {
   extractOnlineUserIdsFromPresence,
@@ -66,10 +72,11 @@ const NaptienScreen = lazy(() => import('./pages/AccountScreens').then((m) => ({
 const LichsuScreen = lazy(() => import('./pages/AccountScreens').then((m) => ({ default: m.LichsuScreen })));
 const CayThueScreen = lazy(() => import('./pages/AccountScreens').then((m) => ({ default: m.CayThueScreen })));
 const SecurityScreen = lazy(() => import('./pages/AccountScreens').then((m) => ({ default: m.SecurityScreen })));
+const GameTopupScreen = lazy(() => import('./pages/GameTopupScreen'));
 
 const VALID_VIEWS = new Set([
   'dashboard', 'login', 'register', 'forgot-password', 'security', 'admin',
-  'naptien', 'lichsu', 'caythue', 'vongquay', 'wizard', 'bossgame',
+  'naptien', 'napgame', 'lichsu', 'caythue', 'vongquay', 'wizard', 'bossgame',
   'mongthiencuu', 'vip_info', 'donate'
 ]);
 
@@ -77,6 +84,7 @@ const VIEW_TO_PATH = {
   dashboard: '/',
   donate: '/donate',
   naptien: '/nap-tien',
+  napgame: '/nap-game',
   bossgame: '/mong-thien-huyen',
   caythue: '/cay-thue',
   lichsu: '/lich-su',
@@ -95,6 +103,7 @@ const VIEW_TO_TITLE = {
   dashboard: 'SHOP TIẾN GAMING - SHOP ACC TỰ ĐỘNG UY TÍN',
   donate: 'Donate Live - Shop Tiến Gaming',
   naptien: 'Nạp Tiền - Shop Tiến Gaming',
+  napgame: 'Nạp Zingspeed Mobile -5% - Shop Tiến Gaming',
   bossgame: 'Nạp Game Mộng Thiên Huyễn - Shop Tiến Gaming',
   caythue: 'Cày Thuê - Shop Tiến Gaming',
   lichsu: 'Lịch Sử Giao Dịch - Shop Tiến Gaming',
@@ -117,6 +126,9 @@ const PATH_TO_VIEW = {
   '/ung-ho': 'donate',
   '/nap-tien': 'naptien',
   '/naptien': 'naptien',
+  '/nap-game': 'napgame',
+  '/napgame': 'napgame',
+  '/nap-game-gia-re': 'napgame',
   '/mong-thien-huyen': 'bossgame',
   '/bossgame': 'bossgame',
   '/boss-game': 'bossgame',
@@ -3428,6 +3440,7 @@ const App = () => {
             {[
               { name: 'Trang chủ', view: 'dashboard', auth: false, icon: <Gamepad2 size={17} aria-hidden="true" /> },
               { name: 'Nạp tiền VNĐ', view: 'naptien', auth: true, icon: <Wallet size={17} aria-hidden="true" /> },
+              { name: 'Nạp Zingspeed Mobile', view: 'napgame', auth: false, icon: <Zap size={17} aria-hidden="true" />, badge: '-5%' },
               { name: 'Nạp Game Mộng Thiên Huyễn', view: 'bossgame', auth: true, icon: <Swords size={17} aria-hidden="true" /> },
               {
                 name: 'Sàn đấu giá (Chợ Xu)',
@@ -3602,7 +3615,7 @@ const App = () => {
       }`}>
         {[
           { id: 'dashboard', name: 'Trang chủ', icon: <Gamepad2 size={18} aria-hidden="true" />, auth: false },
-          { id: 'bossgame', name: 'Nạp Game', icon: <Swords size={18} aria-hidden="true" />, auth: true },
+          { id: 'napgame', name: 'Nạp Zing', icon: <Zap size={18} aria-hidden="true" />, auth: false, isDiscountTag: true },
           { id: 'caythue', name: 'Cày thuê', icon: <Target size={18} aria-hidden="true" />, auth: false },
           { id: 'naptien', name: 'Nạp tiền', icon: <Wallet size={18} aria-hidden="true" />, auth: true },
           { id: 'security', name: 'Cá nhân', icon: <User size={18} aria-hidden="true" />, auth: true }
@@ -3625,11 +3638,16 @@ const App = () => {
               {isActive && <div className={`absolute top-0 w-8 h-0.5 rounded-full ${isCinemaView ? 'bg-[#38BDF8]' : 'bg-[#0A58CA]'}`}></div>}
               <div className="relative z-10">
                 {item.icon}
+                {item.isDiscountTag && (
+                  <span className="absolute -top-1.5 -right-3 px-1 py-px rounded bg-[#C83717] text-white text-[9px] font-bold leading-none tabular-nums">
+                    -5%
+                  </span>
+                )}
                 {item.id === 'security' && unreadCount > 0 && (
                   <span className={`absolute -top-1 -right-1 w-2 h-2 bg-[#C81B3A] rounded-full ring-2 ${isCinemaView ? 'ring-[#0B0D11]' : 'ring-white'}`}></span>
                 )}
               </div>
-              <span className={`text-[11px] mt-1 whitespace-nowrap truncate max-w-full ${isActive ? 'font-semibold' : 'font-medium'}`}>{item.name}</span>
+              <span className="text-[11px] mt-1 whitespace-nowrap truncate max-w-full font-medium" style={isActive ? { fontWeight: 600 } : undefined}>{item.name}</span>
             </button>
           );
         })}
@@ -3676,7 +3694,7 @@ const App = () => {
             {[
               { name: 'Mua Nick', view: 'dashboard', auth: false },
               { name: 'Nạp Tiền', view: 'naptien', auth: true },
-              { name: 'Nạp M.T.Huyễn', view: 'bossgame', auth: true },
+              { name: 'Nạp ZingSpeed', view: 'napgame', auth: false, isGameTopup: true },
               { name: 'Cày Thuê', view: 'caythue', auth: false },
               { name: 'Donate Live', view: 'donate', auth: false, isDonateLive: true },
               ...(hasActiveWheelRewards && !isWheelEventExpired ? [{ name: 'Vòng Quay', view: 'vongquay', auth: false, isWheel: true }] : []),
@@ -3704,6 +3722,13 @@ const App = () => {
               >
                 {item.isDonateLive && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isCinemaView ? 'bg-[#F43F5E]' : 'bg-[#C81B3A]'}`} aria-hidden="true"></span>}
                 <span>{item.name}</span>
+                {item.isGameTopup && (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-bold tabular-nums leading-none ${
+                    isCinemaView
+                      ? 'bg-[#C83717]/25 text-[#FDA4AF] border-[#F43F5E]/40'
+                      : 'bg-[#FEF2F0] text-[#C83717] border-[#FECACA]'
+                  }`}>-{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%</span>
+                )}
                 {item.isWizard && !isWizardEventOpen && currentUser?.role?.toLowerCase() === 'admin' && (
                   <span className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${
                     isCinemaView ? 'bg-[#F5A623]/15 text-[#F5A623] border-[#F5A623]/35' : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
@@ -4166,6 +4191,12 @@ const App = () => {
                 </button>
               </li>
               <li>
+                <button type="button" onClick={() => { setCurrentView('napgame'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left inline-flex items-center gap-1.5">
+                  <span>Nạp Zingspeed Mobile</span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#C83717] text-white tabular-nums leading-none">-{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%</span>
+                </button>
+              </li>
+              <li>
                 <button type="button" onClick={() => { requireAuth('bossgame'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="hover:text-white transition-colors duration-150 text-left">
                   Nạp Mộng Thiên Huyễn
                 </button>
@@ -4422,6 +4453,155 @@ const App = () => {
       showToast('Đặt đơn cày cup thành công! Admin sẽ sớm xử lý.');
       sendAdminAlert('ĐẶT CÀY CUP', `Khách ${currentUser.name} vừa đặt đơn: ${packageTitle} (${loginMethod}) · Tiến độ: ${urgencyOption.fullLabel}.`);
       setHistoryTab('boost');
+      setCurrentView('lichsu');
+      return true;
+    } finally {
+      setIsGlobalProcessing(false);
+    }
+  };
+
+  const handleSubmitGameTopupOrder = async ({
+    gameId,
+    mode = 'package',
+    packageId = 'pack_100',
+    faceValue,
+    quantity = 1,
+    stockpilePoints = 0,
+    loginMethod,
+    username,
+    password,
+    characterId,
+    note,
+    discountPercent = DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
+  }) => {
+    if (!currentUser) {
+      requireAuth('login');
+      return false;
+    }
+    if (!currentUser.is_email_verified) {
+      showToast('Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!', 'error');
+      return false;
+    }
+    if (isGlobalProcessing) return false;
+
+    const validation = validateGameTopupInput({
+      gameId,
+      mode,
+      packageId,
+      faceValue,
+      quantity,
+      stockpilePoints,
+      loginMethod,
+      username,
+      password,
+      characterId,
+      discountPercent,
+    });
+    if (!validation.valid) {
+      showToast(validation.error, 'error');
+      return false;
+    }
+
+    const { game, pricing, selectedPackage, totalPoints, characterId: cleanedCharacterId } = validation;
+    const activePrice = pricing.payableAmount;
+    if (currentUser.balance < activePrice) {
+      showToast('Số dư không đủ! Vui lòng nạp thêm tiền.', 'error');
+      setCurrentView('naptien');
+      return false;
+    }
+
+    setIsGlobalProcessing(true);
+    try {
+      const reqId = `TOPUP${Date.now()}`;
+      const newBalance = currentUser.balance - activePrice;
+      const packageTitle = buildGameTopupOrderTitle({
+        mode: validation.mode,
+        packageName: selectedPackage.name,
+        totalPoints,
+        totalFaceValue: pricing.totalFaceValue,
+        payableAmount: activePrice,
+        discountPercent: pricing.discountPercent,
+        quantity: pricing.quantity,
+      });
+      const nowLabel = new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN');
+
+      const newTx = {
+        id: `TX${Date.now()}`,
+        user: currentUser.name,
+        action: packageTitle,
+        amount: activePrice,
+        date: nowLabel,
+        status: 'Thành công',
+        type: 'game_topup',
+        accDetails: {
+          balanceAfter: newBalance,
+          fundAfter: currentUser.rentFund || 0,
+        },
+      };
+
+      const { data: rpcData, error: rpcError } = await supabase.rpc('rpc_client_spend', {
+        p_amount: activePrice,
+        p_fund_amount: 0,
+        p_tx_data: newTx,
+      });
+
+      if (rpcError || !rpcData?.success) {
+        showToast(rpcError?.message || rpcData?.message || 'Lỗi thanh toán nạp game!', 'error');
+        return false;
+      }
+
+      const infoObj = {
+        orderType: 'game_topup',
+        serviceType: 'game_topup',
+        topupMode: validation.mode,
+        packageId: selectedPackage.id,
+        packageName: selectedPackage.name,
+        points: totalPoints,
+        gameId: game.id,
+        gameName: game.name,
+        loginMethod,
+        username,
+        password,
+        characterId: cleanedCharacterId,
+        faceValue: pricing.faceValue,
+        quantity: pricing.quantity,
+        totalFaceValue: pricing.totalFaceValue,
+        discountPercent: pricing.discountPercent,
+        discountAmount: pricing.discountAmount,
+        amount: activePrice,
+        note: note || '',
+      };
+
+      const dbPayload = {
+        id: reqId,
+        user: currentUser.name,
+        boostingId: DEFAULT_GAME_TOPUP_SERVICE_ID,
+        boostingTitle: packageTitle,
+        date: nowLabel,
+        status: 'Chờ xử lý',
+        info: JSON.stringify(infoObj),
+      };
+
+      const { error: insertErr } = await supabase.from('boosting_requests').insert([dbPayload]);
+      if (insertErr) {
+        showToast('Lỗi Database: ' + insertErr.message, 'error');
+        return false;
+      }
+
+      const newTopupReq = { ...dbPayload, info: infoObj };
+      const updatedUser = { ...currentUser, balance: newBalance };
+      setCurrentUser(updatedUser);
+      try { localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser)); } catch { /* ignore */ }
+      setUsersDb(usersDb.map(u => u.id === currentUser?.id ? updatedUser : u));
+      setTransactionsDb([newTx, ...transactionsDb]);
+      setBoostingRequests([newTopupReq, ...boostingRequests]);
+
+      showToast('Đặt đơn nạp Zingspeed Mobile thành công! Admin sẽ sớm xử lý.');
+      sendAdminAlert(
+        'NẠP ZINGSPEED MOBILE -5%',
+        `Khách ${currentUser.name} đặt ${packageTitle} · Tài khoản: Zing · ID nhân vật: ${cleanedCharacterId}.`
+      );
+      setHistoryTab('topup');
       setCurrentView('lichsu');
       return true;
     } finally {
@@ -5223,6 +5403,7 @@ const App = () => {
 
     const uniqueGamesMap = new Map();
     uniqueGamesMap.set('Mộng Thiên Huyễn', '/mongthienhuyen.jpg');
+    uniqueGamesMap.set('Zingspeed Mobile', '/game-icons/zingspeed-mobile.jpg');
     availableAccounts.forEach(acc => {
       const info = getGameInfo(acc.game);
       if (!uniqueGamesMap.has(info.name)) uniqueGamesMap.set(info.name, info.avatar);
@@ -5238,6 +5419,10 @@ const App = () => {
     const baseBoosting = boostingDb.filter(b => getGameInfo(b.game).isFeatured && (activeTab === 'Tất cả' || getGameInfo(b.game).name === activeTab));
 
     const searchNormalized = dashboardSearch.trim().toLowerCase();
+    const zingTopupSearchText = 'nạp zingspeed mobile giá rẻ chiết khấu 5% nap zing chờ';
+    const showZingTopupCard =
+      (activeTab === 'Tất cả' || activeTab.toLowerCase() === 'zingspeed mobile') &&
+      (!searchNormalized || searchNormalized.split(/\s+/).every((tok) => zingTopupSearchText.includes(tok)));
     const getSortPrice = (item) => {
       if (item.code) return Number(item.price || 0);
       if (Number(item.price) > 0) return Number(item.price);
@@ -5515,6 +5700,37 @@ const App = () => {
           {/* DẢI CỔNG DỊCH VỤ NHANH 4 Ô + BỘ LỌC */}
           <div className="w-full bg-white border-b border-[#E2E6ED]">
             <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col gap-4">
+              {/* Banner Nạp Zingspeed Mobile -5% (hiển thị cả Mobile & Desktop) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentView('napgame');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="w-full bg-[#FEF2F0] hover:bg-[#FEE8E4] border border-[#FECACA] hover:border-[#C83717]/60 rounded-2xl p-3.5 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left transition-colors duration-150 group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-xl overflow-hidden img-outline-light bg-white shrink-0">
+                    <img src="/game-icons/zingspeed-mobile.jpg" alt="" className="w-full h-full object-cover" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm sm:text-[15px] font-bold text-[#0D1117] group-hover:text-[#A62C12]">
+                        Nạp Zingspeed Mobile — Chiết Khấu {DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
+                      </p>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#C83717] text-white text-[11px] font-bold tabular-nums leading-none">
+                        <Zap size={11} aria-hidden="true" />
+                        <span>-{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <span className="btn-ember-commerce rounded-full !min-h-[38px] px-4 text-xs sm:text-[13px] shrink-0 self-start sm:self-center inline-flex items-center gap-1.5">
+                  <span>Nạp Zingspeed Mobile</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </span>
+              </button>
+
               {/* 4-Tile Service Quick-Bar */}
               <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-4 gap-3">
                 <button
@@ -5593,7 +5809,7 @@ const App = () => {
                     {activeTab === 'Tất cả' ? 'Kho Tài Khoản & Dịch Vụ' : `Tài khoản ${activeTab}`}
                   </h2>
                   <span className="tabular-nums text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#EEF1F5] text-[#4B5563] border border-[#E2E6ED]">
-                    {mixedItems.length} sản phẩm
+                    {mixedItems.length + (showZingTopupCard ? 1 : 0)} sản phẩm
                   </span>
                 </div>
 
@@ -5649,6 +5865,73 @@ const App = () => {
           {/* LƯỚI THẺ SẢN PHẨM SẢNH GIAO DỊCH */}
           <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
             <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+              {showZingTopupCard && (
+                <div className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
+                  <div
+                    className="relative aspect-[4/3] w-full rounded-xl overflow-hidden img-outline-light bg-[radial-gradient(circle_at_50%_45%,rgba(245,166,35,0.28),#131720_72%)] flex items-center justify-center p-3 cursor-pointer"
+                    onClick={() => {
+                      setCurrentView('napgame');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    <img
+                      src="/game-icons/zingspeed-mobile.jpg"
+                      alt="Nạp Zingspeed Mobile Giá Rẻ (-5%)"
+                      className="h-full max-h-[86%] aspect-square rounded-2xl object-contain shadow-[0_10px_28px_rgba(0,0,0,0.45)] ring-1 ring-white/15 group-hover:scale-[1.03] transition-transform duration-200"
+                    />
+                    <div className="absolute top-2 right-2 z-20 pointer-events-none">
+                      <span className="tabular-nums text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#C83717] text-white shadow-sm">
+                        -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
+                      </span>
+                    </div>
+                    <div className="absolute bottom-2 left-2 z-20 pointer-events-none">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[#F5A623] text-[#0D1117] border border-[#FDE68A] shadow-[0_4px_14px_rgba(245,166,35,0.45)]">
+                        <Clock size={12} aria-hidden="true" />
+                        <span>Nạp chờ</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="px-1.5 pt-3 pb-1 flex flex-col flex-1 gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0 text-xs font-medium text-[#6B7280]">
+                      <img src="/game-icons/zingspeed-mobile.jpg" alt="" className="w-4 h-4 rounded object-cover shrink-0" />
+                      <span className="truncate">Zingspeed Mobile</span>
+                    </div>
+                    <h4
+                      className="text-[14.5px] font-bold text-[#0D1117] line-clamp-2 cursor-pointer group-hover:text-[#0A58CA] transition-colors duration-150 leading-snug"
+                      onClick={() => {
+                        setCurrentView('napgame');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    >
+                      Nạp Zingspeed Mobile Giá Rẻ (-{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%)
+                    </h4>
+                    <p className="text-xs text-[#4B5563] leading-relaxed">
+                      Chỉ hỗ trợ tài khoản Zing và nhập full dãy số ID nhân vật.
+                    </p>
+                    <div className="mt-auto pt-2 flex flex-col gap-2.5">
+                      <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2 flex flex-col gap-0.5">
+                        <span className="text-xs sm:text-[13px] font-bold text-[#C83717]">
+                          Giảm thẳng {DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}% mọi mệnh giá nạp
+                        </span>
+                        <span className="text-[11px] font-medium text-[#4B5563]">
+                          Gói nạp chờ — xử lý theo thứ tự
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentView('napgame');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="w-full btn-ember-commerce rounded-full text-xs sm:text-sm py-2.5 px-3"
+                      >
+                        Nạp Zingspeed Mobile
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
               {mixedItems.map((item, index) => {
                 if (!item.code) return renderBoostingCard(item, index);
                 const acc = item;
@@ -6049,6 +6332,18 @@ const App = () => {
               expandedTx={expandedTx} setExpandedTx={setExpandedTx}
               copyToClipboard={copyToClipboard} copiedText={copiedText}
               handleCancelDepositClient={handleCancelDepositClient}
+            />
+          )}
+          {currentView === 'napgame' && (
+            <GameTopupScreen
+              renderNavbar={renderNavbar}
+              renderFooter={renderFooter}
+              currentUser={currentUser}
+              boostingRequests={boostingRequests}
+              isGlobalProcessing={isGlobalProcessing}
+              onSubmitOrder={handleSubmitGameTopupOrder}
+              requireAuth={requireAuth}
+              onGoDeposit={() => requireAuth('naptien')}
             />
           )}
           {currentView === 'caythue' && (

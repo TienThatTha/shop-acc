@@ -12,6 +12,7 @@ import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
 import cayCupPromoImg from '../assets/cay_cup_promo.webp';
 import { createDefaultCupService, resolveCupTiers } from '../utils/cupBoostHelpers';
 import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgencyHelpers';
+import { isGameTopupRequest } from '../utils/gameTopupHelpers';
 const WizardAdminPanel = lazy(() => import('../components/WizardAdminPanel'));
 import {
   compressImageFile, getShopImageCompressionOptions, uploadToImgBB, fetchRentKycPhotoUrl,
@@ -140,6 +141,7 @@ const AdminScreen = ({
   const [rentPenaltyInput, setRentPenaltyInput] = useState('0');
   const [loadingKycId, setLoadingKycId] = useState(null);
   const [adminChatFilter, setAdminChatFilter] = useState('all');
+  const [adminTopupStatusFilter, setAdminTopupStatusFilter] = useState('all');
   const [adminChatDraft, setAdminChatDraft] = useState('');
   const [adminChatPendingImage, setAdminChatPendingImage] = useState(null);
   const [isUploadingChatImg, setIsUploadingChatImg] = useState(false);
@@ -205,6 +207,35 @@ const AdminScreen = ({
     () => (rentRequests || []).filter((r) => getOrderInfo(r.info)?.orderType === 'installment'),
     [rentRequests]
   );
+
+  const regularBoostingRequests = useMemo(
+    () => (boostingRequests || []).filter((r) => !isGameTopupRequest(r)),
+    [boostingRequests]
+  );
+  const gameTopupRequests = useMemo(
+    () => (boostingRequests || []).filter((r) => isGameTopupRequest(r)),
+    [boostingRequests]
+  );
+  const pendingGameTopupCount = useMemo(
+    () => gameTopupRequests.filter((r) => !r.status || r.status === 'Chờ xử lý' || r.status === 'Đang nạp').length,
+    [gameTopupRequests]
+  );
+  const filteredGameTopupRequests = useMemo(() => {
+    if (adminTopupStatusFilter === 'all') return gameTopupRequests;
+    return gameTopupRequests.filter((r) => (r.status || 'Chờ xử lý') === adminTopupStatusFilter);
+  }, [gameTopupRequests, adminTopupStatusFilter]);
+
+  const copyTopupField = (value, label) => {
+    const text = String(value ?? '');
+    if (!text) return;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => showToast(`Đã sao chép ${label}!`))
+        .catch(() => showToast(`Không thể tự sao chép ${label}, vui lòng chọn tay.`, 'error'));
+    } else {
+      showToast(`Trình duyệt không hỗ trợ sao chép nhanh ${label}.`, 'error');
+    }
+  };
 
   const scrollAdminChatToBottom = useCallback((behavior = 'smooth') => {
     const el = chatScrollRef.current;
@@ -1347,6 +1378,7 @@ const AdminScreen = ({
         { id: 'users', label: 'Người Dùng' },
         { id: 'messages', label: 'Hộp Thư', badge: totalUnreadAdmin },
         { id: 'deposits', label: 'Nạp Tiền', badge: pendingDepositsCount },
+        { id: 'gametopup', label: 'Nạp Zingspeed Mobile -5%', badge: pendingGameTopupCount },
         { id: 'rentreqs', label: 'Thuê Nick', badge: activeRentReqsCount },
         { id: 'installments', label: 'Trả Góp', badge: pendingInstallmentsCount },
       ],
@@ -1382,6 +1414,7 @@ const AdminScreen = ({
 
   const getNavBadgeCls = (tabId) => {
     if (tabId === 'messages') return 'bg-[#FEF2F2] text-[#C81B3A]';
+    if (tabId === 'gametopup') return 'bg-[#FEF2F0] text-[#C83717]';
     if (tabId === 'deposits') return 'bg-[#FEF6E6] text-[#8A4B00]';
     return 'bg-[#EFF6FF] text-[#0A58CA]';
   };
@@ -3284,6 +3317,313 @@ const AdminScreen = ({
                 </>
               )}
 
+              {/* TAB NẠP GAME GIÁ RẺ (-5%) */}
+              {adminTab === 'gametopup' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-[#4B5563]">Tổng đơn nạp Zingspeed Mobile (-5%):</span>
+                      <span className="text-xs tabular-nums px-2.5 py-0.5 rounded-md bg-white border border-[#E2E6ED] text-[#0D1117] font-semibold">
+                        {gameTopupRequests.length} đơn
+                      </span>
+                    </div>
+                    {pendingGameTopupCount > 0 && (
+                      <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-[#FEF2F0] border border-[#FECACA] text-[#C83717] tabular-nums">
+                        {pendingGameTopupCount} đơn cần xử lý
+                      </span>
+                    )}
+                  </div>
+
+                  {gameTopupRequests.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { id: 'all', label: 'Tất cả', count: gameTopupRequests.length },
+                        { id: 'Chờ xử lý', label: 'Chờ xử lý', count: gameTopupRequests.filter((r) => (r.status || 'Chờ xử lý') === 'Chờ xử lý').length },
+                        { id: 'Đang nạp', label: 'Đang nạp', count: gameTopupRequests.filter((r) => r.status === 'Đang nạp').length },
+                        { id: 'Hoàn thành', label: 'Hoàn thành', count: gameTopupRequests.filter((r) => r.status === 'Hoàn thành').length },
+                        { id: 'Đã hủy', label: 'Đã hủy', count: gameTopupRequests.filter((r) => r.status === 'Đã hủy').length },
+                      ].map((chip) => {
+                        const isActive = adminTopupStatusFilter === chip.id;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => setAdminTopupStatusFilter(chip.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer ${
+                              isActive
+                                ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                                : 'bg-white text-[#4B5563] border-[#E2E6ED] hover:bg-[#F6F7F9] hover:text-[#0D1117]'
+                            }`}
+                          >
+                            <span>{chip.label}</span>
+                            <span className={`tabular-nums text-[11px] px-1.5 py-0.5 rounded-md ${isActive ? 'bg-white/20 text-white' : 'bg-[#EEF1F5] text-[#4B5563]'}`}>
+                              {chip.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {filteredGameTopupRequests.length === 0 ? (
+                    <div className={`${panelCls} p-10 text-center`}>
+                      <p className="text-sm font-semibold text-[#0D1117]">
+                        {gameTopupRequests.length === 0
+                          ? 'Chưa có đơn nạp Zingspeed Mobile nào.'
+                          : `Không có đơn ở trạng thái "${adminTopupStatusFilter}".`}
+                      </p>
+                      <p className="text-xs text-[#6B7280] mt-1">Đơn khách đặt tại trang /nap-game sẽ hiển thị ngay tại đây.</p>
+                    </div>
+                  ) : (
+                    <div className={panelCls}>
+                      <div className="bg-[#F6F7F9] px-4 py-3 font-semibold text-[#0D1117] border-b border-[#E2E6ED] text-sm flex items-center gap-2">
+                        <Zap size={15} className="text-[#C83717]" aria-hidden="true" /> Đơn khách đặt nạp Zingspeed Mobile (-5%)
+                      </div>
+                      <div className="divide-y divide-[#EEF1F5]">
+                        {filteredGameTopupRequests.map((req) => {
+                          const reqInfo = parseBoostRequestInfo(req.info);
+                          const statusLabel = req.status || 'Chờ xử lý';
+                          const statusCls = statusLabel === 'Hoàn thành'
+                            ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]'
+                            : statusLabel === 'Đang nạp'
+                              ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE]'
+                              : statusLabel === 'Đã hủy'
+                                ? 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                                : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]';
+                          const isPointMode = reqInfo.topupMode === 'point';
+                          const orderKindLabel = isPointMode
+                            ? `Nạp Point · ${new Intl.NumberFormat('vi-VN').format(reqInfo.points || 0)} Point`
+                            : `Mua gói · ${reqInfo.packageName || 'Gói nạp'}${reqInfo.quantity > 1 ? ` x${reqInfo.quantity}` : ''}${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`;
+                          return (
+                            <div key={req.id} className="p-4 bg-white hover:bg-[#F6F7F9] transition-colors duration-150 text-sm flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
+                              <div className="flex-1 min-w-0 space-y-2 w-full">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-medium text-[#0D1117]">
+                                    <button
+                                      type="button"
+                                      className="text-[#0A58CA] cursor-pointer hover:underline font-semibold"
+                                      onClick={() => {
+                                        const foundUser = usersDb.find(u => u.name === req.user);
+                                        if (foundUser) {
+                                          setEditingUser(foundUser);
+                                          setShowUserModal(true);
+                                        } else {
+                                          showToast('Không tìm thấy thông tin chi tiết khách hàng!', 'error');
+                                        }
+                                      }}
+                                    >
+                                      {req.user}
+                                    </button>{' '}
+                                    · {req.boostingTitle}{' '}
+                                    <span className="text-xs tabular-nums text-[#6B7280] font-normal">({req.date})</span>
+                                  </p>
+                                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${statusCls}`}>
+                                    {statusLabel}
+                                  </span>
+                                  {(reqInfo.packageName || reqInfo.points > 0) && (
+                                    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border tabular-nums ${
+                                      isPointMode
+                                        ? 'bg-[#FEF2F0] text-[#A62C12] border-[#FECACA]'
+                                        : 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE]'
+                                    }`}>
+                                      {orderKindLabel}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3 rounded-lg space-y-1.5 text-xs">
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#4B5563]">
+                                    <span>Game: <strong className="text-[#0D1117]">{reqInfo.gameName || '—'}</strong></span>
+                                    {(reqInfo.packageName || reqInfo.points > 0) && (
+                                      <span className="tabular-nums">
+                                        Loại đơn:{' '}
+                                        <strong className={isPointMode ? 'text-[#A62C12]' : 'text-[#0A58CA]'}>
+                                          {isPointMode
+                                            ? `Nạp ${new Intl.NumberFormat('vi-VN').format(reqInfo.points || 0)} Point`
+                                            : `${reqInfo.packageName || 'Gói nạp'}${reqInfo.quantity > 1 ? ` x${reqInfo.quantity}` : ''}${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`}
+                                        </strong>
+                                      </span>
+                                    )}
+                                    <span className="tabular-nums">
+                                      Mệnh giá gốc: <strong className="text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(reqInfo.totalFaceValue || 0)}đ</strong>
+                                    </span>
+                                    <span className="tabular-nums">
+                                      Chiết khấu: <strong className="text-[#0D8A5E]">-{reqInfo.discountPercent || 5}% ({new Intl.NumberFormat('vi-VN').format(reqInfo.discountAmount || 0)}đ)</strong>
+                                    </span>
+                                    <span className="tabular-nums">
+                                      Khách đã trả: <strong className="text-[#C83717]">{new Intl.NumberFormat('vi-VN').format(reqInfo.amount || 0)}đ</strong>
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2 text-[#4B5563] pt-1 border-t border-[#E2E6ED]">
+                                    <span>Nền tảng: <strong className="text-[#0D1117]">{reqInfo.loginMethod || '—'}</strong></span>
+                                    <span className="inline-flex items-center gap-1">
+                                      TK: <strong className="text-[#0D1117] font-mono">{reqInfo.username || '—'}</strong>
+                                      {reqInfo.username && (
+                                        <button
+                                          type="button"
+                                          onClick={() => copyTopupField(reqInfo.username, 'tài khoản')}
+                                          className="p-1 rounded hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117]"
+                                          aria-label="Sao chép tài khoản"
+                                        >
+                                          <Copy size={12} aria-hidden="true" />
+                                        </button>
+                                      )}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                      MK: <strong className="text-[#0D1117] font-mono">{reqInfo.password || '—'}</strong>
+                                      {reqInfo.password && (
+                                        <button
+                                          type="button"
+                                          onClick={() => copyTopupField(reqInfo.password, 'mật khẩu')}
+                                          className="p-1 rounded hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117]"
+                                          aria-label="Sao chép mật khẩu"
+                                        >
+                                          <Copy size={12} aria-hidden="true" />
+                                        </button>
+                                      )}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <span className="text-[#4B5563] font-medium">ID nhân vật (Full):</span>
+                                    <code className="font-mono font-bold text-[#C83717] bg-[#FEF2F0] border border-[#FECACA] px-2 py-0.5 rounded break-all">
+                                      {reqInfo.characterId || '—'}
+                                    </code>
+                                    {reqInfo.characterId && (
+                                      <button
+                                        type="button"
+                                        onClick={() => copyTopupField(reqInfo.characterId, 'ID nhân vật')}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] font-semibold"
+                                      >
+                                        <Copy size={11} aria-hidden="true" /> Copy ID
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {reqInfo.note && (
+                                    <p className="text-xs text-[#8A4B00] font-medium pt-0.5">
+                                      Ghi chú: {reqInfo.note}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-row md:flex-col gap-2 shrink-0 w-full md:w-auto">
+                                <select
+                                  aria-label={`Trạng thái đơn ${req.boostingTitle}`}
+                                  value={statusLabel}
+                                  onChange={async (e) => {
+                                    const newStatus = e.target.value;
+                                    await supabase.from('boosting_requests').update({ status: newStatus }).eq('id', req.id);
+                                    await supabase.from('transactions').update({ status: newStatus }).eq('reqId', req.id);
+
+                                    const targetUser = usersDb.find(u => u.name === req.user);
+                                    if (targetUser && currentUser) {
+                                      let msgContent = `[HỆ THỐNG] Đơn "${req.boostingTitle}" của bạn đã chuyển sang trạng thái: ${newStatus.toUpperCase()}.`;
+                                      if (newStatus === 'Hoàn thành') {
+                                        msgContent = `Chúc mừng! Đơn "${req.boostingTitle}" (ID: ${reqInfo.characterId || '—'}) đã HOÀN THÀNH. Vui lòng vào game kiểm tra lại nhé!`;
+                                      } else if (newStatus === 'Đang nạp') {
+                                        msgContent = `Đơn "${req.boostingTitle}" (ID: ${reqInfo.characterId || '—'}) đang được shop xử lý nạp. Vui lòng chờ thông báo hoàn thành nhé!`;
+                                      }
+                                      await supabase.from('messages').insert([{
+                                        id: `MSG${Date.now()}`,
+                                        senderId: currentUser.id,
+                                        receiverId: targetUser.id,
+                                        content: msgContent,
+                                        timestamp: Date.now(),
+                                        isRead: false,
+                                      }]);
+                                    }
+
+                                    setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: newStatus } : r));
+                                    setTransactionsDb(transactionsDb.map(tx => tx.reqId === req.id ? { ...tx, status: newStatus } : tx));
+                                    showToast(`Đã chuyển trạng thái & gửi tin nhắn cho ${req.user}!`);
+                                  }}
+                                  className="flex-1 md:flex-none h-9 px-2.5 input-light text-xs font-medium cursor-pointer"
+                                >
+                                  <option value="Chờ xử lý">Chờ xử lý</option>
+                                  <option value="Đang nạp">Đang nạp</option>
+                                  <option value="Hoàn thành">Hoàn thành</option>
+                                </select>
+
+                                {statusLabel !== 'Đã hủy' && statusLabel !== 'Hoàn thành' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDialog({
+                                      title: 'Hủy đơn & Hoàn tiền',
+                                      message: `Hủy đơn "${req.boostingTitle}" và hoàn ${new Intl.NumberFormat('vi-VN').format(reqInfo.amount || 0)}đ cho ${req.user}?`,
+                                      onConfirm: async () => {
+                                        const refundAmount = reqInfo.amount || 0;
+                                        const targetUser = usersDb.find(u => u.name === req.user);
+                                        if (!targetUser) { showToast('Không tìm thấy người dùng!', 'error'); return; }
+
+                                        if (refundAmount > 0) {
+                                          const { error: refundErr } = await supabase.from('users').update({ balance: (targetUser.balance || 0) + refundAmount }).eq('id', targetUser.id);
+                                          if (refundErr) { showToast('Lỗi hoàn tiền: ' + refundErr.message, 'error'); return; }
+                                        }
+
+                                        await supabase.from('boosting_requests').update({ status: 'Đã hủy' }).eq('id', req.id);
+                                        const refundTx = {
+                                          id: `RF${Date.now()}`,
+                                          user: req.user,
+                                          action: `Hoàn tiền hủy đơn: ${req.boostingTitle}`,
+                                          amount: refundAmount,
+                                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                                          status: 'Thành công',
+                                          type: 'game_topup',
+                                        };
+                                        await supabase.from('transactions').insert([refundTx]);
+
+                                        if (currentUser) {
+                                          await supabase.from('messages').insert([{
+                                            id: `MSG${Date.now()}`,
+                                            senderId: currentUser.id,
+                                            receiverId: targetUser.id,
+                                            content: `Đơn "${req.boostingTitle}" đã bị HỦY. Bạn đã được hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ vào số dư ví.`,
+                                            timestamp: Date.now(),
+                                            isRead: false,
+                                          }]);
+                                        }
+
+                                        setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: 'Đã hủy' } : r));
+                                        setUsersDb(usersDb.map(u => u.id === targetUser.id ? { ...u, balance: (u.balance || 0) + refundAmount } : u));
+                                        setTransactionsDb([refundTx, ...transactionsDb]);
+                                        showToast(`Đã hủy đơn & hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ cho ${req.user}!`);
+                                      },
+                                    })}
+                                    className="px-2.5 py-1.5 bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] rounded-lg hover:bg-[#D9820B] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold gap-1 whitespace-nowrap cursor-pointer"
+                                  >
+                                    <RotateCcw size={12} aria-hidden="true" /> <span className="hidden md:inline">Hủy &amp; hoàn tiền</span><span className="md:hidden">Hủy đơn</span>
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  aria-label={`Xóa đơn nạp game ${req.boostingTitle}`}
+                                  onClick={() => setConfirmDialog({
+                                    title: 'Xóa đơn',
+                                    message: 'Bạn có chắc chắn muốn xóa đơn nạp Zingspeed Mobile này không?',
+                                    onConfirm: async () => {
+                                      await supabase.from('boosting_requests').delete().eq('id', req.id);
+                                      setBoostingRequests(boostingRequests.filter(x => x.id !== req.id));
+                                      showToast('Đã xóa đơn nạp Zingspeed Mobile khỏi Database!');
+                                    },
+                                  })}
+                                  className="px-2.5 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold cursor-pointer"
+                                >
+                                  <Trash2 size={13} className="md:mr-0 mr-1" /> <span className="md:hidden">Xóa đơn</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* TAB CÀY THUÊ */}
               {adminTab === 'boosting' && (
                 <div className="space-y-6">
@@ -3304,13 +3644,13 @@ const AdminScreen = ({
                   </div>
 
                   {/* --- LỊCH SỬ ĐƠN CÀY THUÊ DÀNH CHO ADMIN --- */}
-                  {boostingRequests.length > 0 && (
+                  {regularBoostingRequests.length > 0 && (
                     <div className={panelCls}>
                       <div className="bg-[#F6F7F9] px-4 py-3 font-semibold text-[#0D1117] border-b border-[#E2E6ED] text-sm flex items-center gap-2">
                         <History size={15} className="text-[#0A58CA]" aria-hidden="true" /> Đơn khách đặt cày thuê
                       </div>
                       <div className="divide-y divide-[#EEF1F5]">
-                        {boostingRequests.map(req => {
+                        {regularBoostingRequests.map(req => {
                           const reqInfo = parseBoostRequestInfo(req.info);
                           const urgencyMeta = resolveBoostUrgency(reqInfo);
                           return (

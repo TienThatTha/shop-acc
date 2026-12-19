@@ -30,6 +30,7 @@ import { formatVnd } from '../utils/installmentHelpers';
 import { findGamePreset } from '../utils/gamePresets';
 import CupBoostingSection from '../components/CupBoostingSection';
 import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgencyHelpers';
+import { isGameTopupRequest } from '../utils/gameTopupHelpers';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
 
@@ -2233,13 +2234,15 @@ export const LichsuScreen = ({
     r => r.info?.orderType === 'installment' && (!currentUser?.id || r.userId === currentUser.id)
   );
   const historySpin = myTransactions.filter(t => t.type === 'spin_win' && t.amount !== 0 && !t.isSpinCost);
-  const historyBoost = boostingRequests.filter(r => r.user === currentUser?.name);
+  const historyBoost = boostingRequests.filter(r => r.user === currentUser?.name && !isGameTopupRequest(r));
+  const historyGameTopup = boostingRequests.filter(r => r.user === currentUser?.name && isGameTopupRequest(r));
   const historyDeposit = depositRequests.filter(d => d.userId === currentUser?.id && d.type !== 'live_donate');
   const historyTransfer = myTransactions.filter(t => t.type === 'transfer_out' || t.type === 'transfer_in');
 
   const tabs = [
     { id: 'buy', name: 'Mua Acc', icon: <Gamepad2 size={14} aria-hidden="true" />, data: historyBuy },
     { id: 'bossgame', name: 'Nạp Game Boss', icon: <Swords size={14} aria-hidden="true" />, data: historyBossGame },
+    { id: 'topup', name: 'Nạp Zingspeed Mobile -5%', icon: <CreditCard size={14} aria-hidden="true" />, data: historyGameTopup },
     { id: 'rent', name: 'Thuê Acc', icon: <Clock size={14} aria-hidden="true" />, data: historyRent },
     { id: 'installment', name: 'Trả Góp', icon: <Calendar size={14} aria-hidden="true" />, data: historyInstallment },
     { id: 'spin', name: 'Vòng Quay', icon: <Gift size={14} aria-hidden="true" />, data: historySpin },
@@ -2633,6 +2636,59 @@ export const LichsuScreen = ({
                 </div>
               ))}
 
+              {/* NẠP GAME GIÁ RẺ (-5%) */}
+              {historyTab === 'topup' && visibleData.map(req => {
+                const isDone = req.status === 'Hoàn thành';
+                const isActive = req.status === 'Đang nạp' || req.status === 'Đang cày';
+                const isCancelled = req.status === 'Đã hủy';
+                const reqInfo = parseBoostRequestInfo(req.info);
+                return (
+                  <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[#F6F7F9] transition-colors duration-150">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</p>
+                      <p className="text-xs text-[#4B5563] mt-0.5">
+                        ID nhân vật:{' '}
+                        <span className="font-mono font-semibold text-[#0D1117] break-all">
+                          {reqInfo.characterId || '—'}
+                        </span>
+                      </p>
+                      {reqInfo.username && (
+                        <p className="text-xs text-[#4B5563] mt-0.5">
+                          TK: <span className="text-[#0D1117] font-medium">{reqInfo.username}</span> · {reqInfo.loginMethod || '—'}
+                          {reqInfo.amount > 0 && (
+                            <span className="ml-2 tabular-nums">
+                              · Thực trả: <strong className="text-[#C83717]">{formatCurrency(reqInfo.amount)}</strong>
+                            </span>
+                          )}
+                        </p>
+                      )}
+                      <p className="tabular-nums text-xs text-[#6B7280] mt-0.5">{req.date}</p>
+                    </div>
+                    <div className="flex md:flex-col items-center md:items-end justify-between gap-1.5 shrink-0">
+                      {isCancelled && reqInfo.amount > 0 && (
+                        <span className="text-xs text-[#0D8A5E] tabular-nums font-medium">
+                          Đã hoàn +{formatCurrency(reqInfo.amount)}
+                        </span>
+                      )}
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
+                          isDone
+                            ? 'bg-[#EAF8F2] text-[#065F46]'
+                            : isActive
+                              ? 'bg-[#EFF6FF] text-[#0A58CA]'
+                              : isCancelled
+                                ? 'bg-[#FEF2F2] text-[#C81B3A]'
+                                : 'bg-[#FEF6E6] text-[#8A4B00]'
+                        }`}
+                      >
+                        {isDone ? <CheckCircle2 size={13} aria-hidden="true" /> : isActive ? <CreditCard size={13} aria-hidden="true" /> : isCancelled ? <RotateCcw size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}
+                        <span>{req.status || 'Chờ xử lý'}</span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
               {/* 4. CÀY THUÊ */}
               {historyTab === 'boost' && visibleData.map(req => {
                 const isDone = req.status === 'Hoàn thành';
@@ -2826,7 +2882,7 @@ export const CayThueScreen = ({
     return (bFeatured === true) - (aFeatured === true);
   });
 
-  const myBoostingOrders = boostingRequests.filter(r => r.user === currentUser?.name);
+  const myBoostingOrders = boostingRequests.filter(r => r.user === currentUser?.name && !isGameTopupRequest(r));
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-24 md:pb-12">
