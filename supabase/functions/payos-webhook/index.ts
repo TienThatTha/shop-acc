@@ -275,6 +275,132 @@ serve(async (req) => {
       }
 
       // =========================================================================
+      // NHÁNH RIÊNG: NẠP ZINGSPEED MOBILE CHIẾT KHẤU (-5%) QUA MÃ QR PAYOS
+      // =========================================================================
+      if (requestRecord.type === 'game_topup') {
+        let meta: any = {};
+        try {
+          meta = JSON.parse(requestRecord.details || '{}');
+        } catch (_e) {
+          meta = {};
+        }
+
+        const txRef = String(webhookData.transactionReference || orderCode);
+        const paidAmount = amount || Number(meta.amount) || Number(requestRecord.amount) || 0;
+        const reqId = String(meta.topupReqId || `TOPUP_QR_${orderCode}`);
+        const orderUserName = String(meta.userName || requestRecord.user || 'Khách QR');
+        const packageTitle = String(meta.packageTitle || `Nạp Zingspeed Mobile -5% (${paidAmount.toLocaleString('vi-VN')}đ)`);
+        const now = new Date();
+        const dateStr =
+          now.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) +
+          ' ' +
+          now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+        const nowIso = now.toISOString();
+
+        await supabaseAdmin
+          .from('deposit_requests')
+          .update({
+            status: 'Thành công',
+            amount: paidAmount,
+            details: JSON.stringify({
+              ...meta,
+              paid_amount: paidAmount,
+              transactionReference: txRef,
+              paid_at: nowIso,
+            }),
+          })
+          .eq('id', requestRecord.id);
+
+        const isGuest = Boolean(meta.isGuest || !meta.userId);
+        const infoObj = {
+          orderType: 'game_topup',
+          serviceType: 'game_topup',
+          paymentMethod: 'qr',
+          orderCode,
+          transactionRef: txRef,
+          userId: meta.userId || null,
+          isGuest,
+          topupMode: meta.topupMode || 'package',
+          packageId: meta.packageId || '',
+          packageName: meta.packageName || '',
+          points: Number(meta.points) || 0,
+          gameId: meta.gameId || 'zingspeed',
+          gameName: meta.gameName || 'Zingspeed Mobile',
+          loginMethod: meta.loginMethod || 'Zing',
+          username: meta.username || '',
+          password: meta.password || '',
+          characterId: meta.characterId || '',
+          faceValue: Number(meta.faceValue) || 0,
+          quantity: Number(meta.quantity) || 1,
+          totalFaceValue: Number(meta.totalFaceValue) || 0,
+          discountPercent: Number(meta.discountPercent) || 5,
+          discountAmount: Number(meta.discountAmount) || 0,
+          amount: paidAmount,
+          note: meta.note || '',
+        };
+
+        const { error: boostUpsertErr } = await supabaseAdmin
+          .from('boosting_requests')
+          .upsert([{
+            id: reqId,
+            user: orderUserName,
+            boostingId: Number(meta.serviceId) || 910001,
+            boostingTitle: packageTitle,
+            date: dateStr,
+            status: 'Chờ xử lý',
+            info: JSON.stringify(infoObj),
+            created_at: nowIso,
+          }], { onConflict: 'id' });
+        if (boostUpsertErr) {
+          console.error('Lỗi upsert boosting_requests game_topup:', boostUpsertErr);
+        }
+
+        const txPayload: Record<string, any> = {
+          id: `TX_TOPUP_QR_${orderCode}`,
+          user: orderUserName,
+          action: `${packageTitle} (Quét mã QR)`,
+          amount: paidAmount,
+          date: dateStr,
+          status: 'Chờ xử lý',
+          type: 'game_topup',
+          reqId,
+          accDetails: {
+            reqId,
+            paymentMethod: 'qr',
+            orderCode,
+            transactionRef: txRef,
+            userId: meta.userId || null,
+            isGuest,
+            characterId: meta.characterId || '',
+            username: meta.username || '',
+          },
+          created_at: nowIso,
+        };
+
+        const { error: txUpsertErr } = await supabaseAdmin
+          .from('transactions')
+          .upsert([txPayload], { onConflict: 'id' });
+        if (txUpsertErr) {
+          if (String(txUpsertErr.message || '').includes('reqId')) {
+            const { reqId: _omitReqId, ...txWithoutReqId } = txPayload;
+            const { error: retryErr } = await supabaseAdmin
+              .from('transactions')
+              .upsert([txWithoutReqId], { onConflict: 'id' });
+            if (retryErr) {
+              console.error('Lỗi upsert transactions game_topup (retry):', retryErr);
+            }
+          } else {
+            console.error('Lỗi upsert transactions game_topup:', txUpsertErr);
+          }
+        }
+
+        return new Response(JSON.stringify({ success: true, mode: 'game_topup', reqId }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        });
+      }
+
+      // =========================================================================
       // NHÁNH CŨ: NẠP TIỀN MUA ACC / CHƠI VÒNG QUAY TRÊN SHOP
       // =========================================================================
       const { data: user } = await supabaseAdmin

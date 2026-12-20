@@ -31,7 +31,11 @@ import { findGamePreset } from '../utils/gamePresets';
 import CupBoostingSection from '../components/CupBoostingSection';
 import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgencyHelpers';
 import { resolveBoostSurcharge } from '../utils/boostSurchargeHelpers';
-import { isGameTopupRequest } from '../utils/gameTopupHelpers';
+import {
+  buildGameTopupHistoryEntries,
+  isGameTopupRequest,
+  parseTransactionAccDetails,
+} from '../utils/gameTopupHelpers';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
 
@@ -1494,7 +1498,7 @@ export const NaptienScreen = ({
     '970423': 'TPBank'
   };
 
-  const myDeposits = depositRequests.filter(d => d.userId === currentUser?.id && d.type !== 'live_donate');
+  const myDeposits = depositRequests.filter(d => d.userId === currentUser?.id && d.type !== 'live_donate' && d.type !== 'game_topup');
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-24 md:pb-12">
@@ -2235,9 +2239,19 @@ export const LichsuScreen = ({
     r => r.info?.orderType === 'installment' && (!currentUser?.id || r.userId === currentUser.id)
   );
   const historySpin = myTransactions.filter(t => t.type === 'spin_win' && t.amount !== 0 && !t.isSpinCost);
-  const historyBoost = boostingRequests.filter(r => r.user === currentUser?.name && !isGameTopupRequest(r));
-  const historyGameTopup = boostingRequests.filter(r => r.user === currentUser?.name && isGameTopupRequest(r));
-  const historyDeposit = depositRequests.filter(d => d.userId === currentUser?.id && d.type !== 'live_donate');
+  const historyBoostOrders = boostingRequests.filter(
+    r => !isGameTopupRequest(r) && (r.user === currentUser?.name || (currentUser?.id && parseBoostRequestInfo(r.info)?.userId === currentUser.id))
+  );
+  const historyBoostRefunds = myTransactions
+    .filter(t => t.type === 'boosting_refund' || (t.type === 'boosting' && (Number(t.amount) < 0 || /hoàn tiền/i.test(String(t.action || '')))))
+    .map(tx => ({ ...tx, __entryKind: 'refund' }));
+  const historyBoost = [...historyBoostOrders, ...historyBoostRefunds];
+  const historyGameTopup = buildGameTopupHistoryEntries({
+    boostingRequests,
+    transactions: transactionsDb,
+    currentUser,
+  });
+  const historyDeposit = depositRequests.filter(d => d.userId === currentUser?.id && d.type !== 'live_donate' && d.type !== 'game_topup');
   const historyTransfer = myTransactions.filter(t => t.type === 'transfer_out' || t.type === 'transfer_in');
 
   const tabs = [
@@ -2638,15 +2652,103 @@ export const LichsuScreen = ({
               ))}
 
               {/* NẠP GAME GIÁ RẺ (-5%) */}
-              {historyTab === 'topup' && visibleData.map(req => {
+              {historyTab === 'topup' && visibleData.map(entry => {
+                if (entry.kind === 'refund') {
+                  const tx = entry.tx;
+                  return (
+                    <div key={`refund-${entry.id}`} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-[#EAF8F2]/40 hover:bg-[#EAF8F2]/70 transition-colors duration-150">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-[#0D1117]">{tx.action}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#EAF8F2] border border-[#A7F3D0] text-[#065F46] text-[11px] font-semibold">
+                            Hoàn tiền về ví
+                          </span>
+                        </div>
+                        <p className="tabular-nums text-xs text-[#6B7280] mt-1">{tx.date}</p>
+                      </div>
+                      <div className="flex md:flex-col items-center md:items-end justify-between gap-1.5 shrink-0">
+                        <span className="tabular-nums text-sm sm:text-[15px] font-semibold text-[#0D8A5E]">
+                          +{formatCurrency(entry.amount)}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#EAF8F2] text-[#065F46] text-xs font-semibold inline-flex items-center gap-1.5">
+                          <RotateCcw size={13} aria-hidden="true" />
+                          <span>{tx.status || 'Thành công'}</span>
+                        </span>
+                        {entry.balanceAfter !== undefined && (
+                          <span className="text-xs text-[#6B7280]">
+                            Ví: <span className="tabular-nums font-medium text-[#0D8A5E]">{formatCurrency(entry.balanceAfter)}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (entry.kind === 'payment_only') {
+                  const tx = entry.tx;
+                  const payDetails = entry.accDetails || {};
+                  const isQr = payDetails.paymentMethod === 'qr';
+                  const isDone = tx.status === 'Hoàn thành' || tx.status === 'Thành công';
+                  const isActive = tx.status === 'Đang nạp' || tx.status === 'Đang cày';
+                  const isCancelled = tx.status === 'Đã hủy';
+                  return (
+                    <div key={`pay-${entry.id}`} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[#F6F7F9] transition-colors duration-150">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-[#0D1117]">{tx.action}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${isQr ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]' : 'bg-[#EAF8F2] border-[#A7F3D0] text-[#065F46]'}`}>
+                            {isQr ? 'Mã QR' : 'Ví Shop'}
+                          </span>
+                        </div>
+                        <p className="tabular-nums text-xs text-[#6B7280] mt-1">{tx.date}</p>
+                      </div>
+                      <div className="flex md:flex-col items-center md:items-end justify-between gap-1.5 shrink-0">
+                        <span className="tabular-nums text-sm sm:text-[15px] font-semibold text-[#C83717]">
+                          -{formatCurrency(Math.abs(Number(tx.amount) || 0))}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
+                            isDone
+                              ? 'bg-[#EAF8F2] text-[#065F46]'
+                              : isActive
+                                ? 'bg-[#EFF6FF] text-[#0A58CA]'
+                                : isCancelled
+                                  ? 'bg-[#FEF2F2] text-[#C81B3A]'
+                                  : 'bg-[#FEF6E6] text-[#8A4B00]'
+                          }`}
+                        >
+                          {isDone ? <CheckCircle2 size={13} aria-hidden="true" /> : isActive ? <CreditCard size={13} aria-hidden="true" /> : isCancelled ? <RotateCcw size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}
+                          <span>{tx.status || 'Chờ xử lý'}</span>
+                        </span>
+                        {payDetails.balanceAfter !== undefined && (
+                          <span className="text-xs text-[#6B7280]">
+                            Ví: <span className="tabular-nums font-medium text-[#0D8A5E]">{formatCurrency(payDetails.balanceAfter)}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                const req = entry.req;
                 const isDone = req.status === 'Hoàn thành';
                 const isActive = req.status === 'Đang nạp' || req.status === 'Đang cày';
                 const isCancelled = req.status === 'Đã hủy';
-                const reqInfo = parseBoostRequestInfo(req.info);
+                const reqInfo = entry.info || {};
+                const payDetails = parseTransactionAccDetails(entry.paymentTx?.accDetails);
+                const isQr = entry.paymentMethod === 'qr';
+                const refundAmount = entry.refundTx
+                  ? Math.abs(Number(entry.refundTx.amount) || 0)
+                  : (Number(reqInfo.amount) || 0);
                 return (
                   <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[#F6F7F9] transition-colors duration-150">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</p>
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${isQr ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]' : 'bg-[#EAF8F2] border-[#A7F3D0] text-[#065F46]'}`}>
+                          {isQr ? 'Mã QR' : 'Ví Shop'}
+                        </span>
+                      </div>
                       <p className="text-xs text-[#4B5563] mt-0.5">
                         ID nhân vật:{' '}
                         <span className="font-mono font-semibold text-[#0D1117] break-all">
@@ -2656,19 +2758,19 @@ export const LichsuScreen = ({
                       {reqInfo.username && (
                         <p className="text-xs text-[#4B5563] mt-0.5">
                           TK: <span className="text-[#0D1117] font-medium">{reqInfo.username}</span> · {reqInfo.loginMethod || '—'}
-                          {reqInfo.amount > 0 && (
-                            <span className="ml-2 tabular-nums">
-                              · Thực trả: <strong className="text-[#C83717]">{formatCurrency(reqInfo.amount)}</strong>
-                            </span>
-                          )}
                         </p>
                       )}
                       <p className="tabular-nums text-xs text-[#6B7280] mt-0.5">{req.date}</p>
                     </div>
                     <div className="flex md:flex-col items-center md:items-end justify-between gap-1.5 shrink-0">
-                      {isCancelled && reqInfo.amount > 0 && (
+                      {Number(reqInfo.amount) > 0 && (
+                        <span className="tabular-nums text-sm sm:text-[15px] font-semibold text-[#C83717]">
+                          -{formatCurrency(reqInfo.amount)}
+                        </span>
+                      )}
+                      {isCancelled && (entry.refundTx || refundAmount > 0) && (
                         <span className="text-xs text-[#0D8A5E] tabular-nums font-medium">
-                          Đã hoàn +{formatCurrency(reqInfo.amount)}
+                          Đã hoàn +{formatCurrency(refundAmount)} về ví
                         </span>
                       )}
                       <span
@@ -2685,6 +2787,11 @@ export const LichsuScreen = ({
                         {isDone ? <CheckCircle2 size={13} aria-hidden="true" /> : isActive ? <CreditCard size={13} aria-hidden="true" /> : isCancelled ? <RotateCcw size={13} aria-hidden="true" /> : <Clock size={13} aria-hidden="true" />}
                         <span>{req.status || 'Chờ xử lý'}</span>
                       </span>
+                      {payDetails.balanceAfter !== undefined && (
+                        <span className="text-xs text-[#6B7280]">
+                          Ví: <span className="tabular-nums font-medium text-[#0D8A5E]">{formatCurrency(payDetails.balanceAfter)}</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -2692,6 +2799,36 @@ export const LichsuScreen = ({
 
               {/* 4. CÀY THUÊ */}
               {historyTab === 'boost' && visibleData.map(req => {
+                if (req.__entryKind === 'refund') {
+                  const refDetails = parseTransactionAccDetails(req.accDetails);
+                  return (
+                    <div key={`bst-refund-${req.id}`} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-[#EAF8F2]/40 hover:bg-[#EAF8F2]/70 transition-colors duration-150">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-[#0D1117]">{req.action}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#EAF8F2] border border-[#A7F3D0] text-[#065F46] text-[11px] font-semibold">
+                            Hoàn tiền hủy đơn
+                          </span>
+                        </div>
+                        <p className="tabular-nums text-xs text-[#6B7280] mt-1">{req.date}</p>
+                      </div>
+                      <div className="flex md:flex-col items-center md:items-end justify-between gap-1.5 shrink-0">
+                        <span className="tabular-nums text-sm sm:text-[15px] font-semibold text-[#0D8A5E]">
+                          +{formatCurrency(Math.abs(Number(req.amount) || 0))}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#EAF8F2] text-[#065F46] text-xs font-semibold inline-flex items-center gap-1.5">
+                          <RotateCcw size={13} aria-hidden="true" />
+                          <span>{req.status || 'Thành công'}</span>
+                        </span>
+                        {refDetails.balanceAfter !== undefined && (
+                          <span className="text-xs text-[#6B7280]">
+                            Ví: <span className="tabular-nums font-medium text-[#0D8A5E]">{formatCurrency(refDetails.balanceAfter)}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
                 const isDone = req.status === 'Hoàn thành';
                 const isActive = req.status === 'Đang cày';
                 const isCancelled = req.status === 'Đã hủy';

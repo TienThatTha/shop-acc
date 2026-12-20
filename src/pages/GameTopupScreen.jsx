@@ -1,18 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Copy,
   Eye,
   EyeOff,
   History,
   Minus,
   Plus,
+  QrCode,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Wallet,
+  X,
   Zap,
 } from 'lucide-react';
+import { supabase } from '../supabaseClient';
 import napGameIdGuideImg from '../assets/nap_game_id_guide.png';
 import pack20Img from '../assets/topup-packs/pack_20.webp';
 import packCrown30Img from '../assets/topup-packs/pack_crown_30.webp';
@@ -22,7 +27,7 @@ import pack200Img from '../assets/topup-packs/pack_200.webp';
 import pack500Img from '../assets/topup-packs/pack_500.webp';
 import pack1000Img from '../assets/topup-packs/pack_1000.webp';
 import pack1500Img from '../assets/topup-packs/pack_1500.webp';
-import { parseBoostRequestInfo } from '../utils/boostUrgencyHelpers';
+import { getRecordTime } from '../utils/shopHelpers';
 import {
   DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
   GAME_TOPUP_GAMES,
@@ -31,13 +36,65 @@ import {
   GAME_TOPUP_MIN_STOCKPILE_POINTS,
   GAME_TOPUP_PACKAGES,
   GAME_TOPUP_STOCKPILE_PRESETS,
+  buildGameTopupHistoryEntries,
+  buildGameTopupOrderTitle,
   calculateGameTopupPricing,
   getGameTopupPackage,
-  isGameTopupRequest,
+  parseTransactionAccDetails,
+  resolveGameTopupPaymentState,
   sanitizeStockpilePoints,
   sanitizeTopupQuantity,
   validateGameTopupInput,
 } from '../utils/gameTopupHelpers';
+
+const BANK_NAMES = {
+  '970416': 'ACB (Ngân hàng Á Châu)',
+  '970452': 'KienlongBank (KLB)',
+  '970436': 'Vietcombank',
+  '970422': 'MBBank',
+  '970415': 'VietinBank',
+  '970418': 'BIDV',
+  '970407': 'Techcombank',
+  '970423': 'TPBank',
+  '970432': 'VPBank',
+};
+
+const GUEST_ORDERS_STORAGE_KEY = 'shop_guest_game_topup_orders';
+
+const loadGuestOrders = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GUEST_ORDERS_STORAGE_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((o) => o && Number.isFinite(Number(o.orderCode)))
+      .slice(0, 10)
+      .map((o) => ({
+        orderCode: Number(o.orderCode),
+        reqId: String(o.reqId || `TOPUP_QR_${o.orderCode}`),
+        packageTitle: String(o.packageTitle || ''),
+        amount: Number(o.amount) || 0,
+        characterId: String(o.characterId || ''),
+        username: String(o.username || ''),
+        date: String(o.date || ''),
+        status: String(o.status || 'Chờ xử lý'),
+      }));
+  } catch {
+    return [];
+  }
+};
+
+const saveGuestOrders = (orders) => {
+  try {
+    localStorage.setItem(GUEST_ORDERS_STORAGE_KEY, JSON.stringify((orders || []).slice(0, 10)));
+  } catch { /* ignore */ }
+};
+
+const formatTimer = (sec) => {
+  const safe = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(safe / 60).toString().padStart(2, '0');
+  const s = (safe % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+};
 
 const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN').format(Number(amount) || 0)}đ`;
 const formatNumber = (num) => new Intl.NumberFormat('vi-VN').format(Number(num) || 0);
@@ -61,10 +118,16 @@ export default function GameTopupScreen({
   renderFooter,
   currentUser = null,
   boostingRequests = [],
+  transactionsDb = [],
   isGlobalProcessing = false,
   onSubmitOrder,
   requireAuth,
   onGoDeposit,
+  showToast,
+  copyToClipboard,
+  sendAdminAlert,
+  onQrTopupSuccess,
+  onOpenHistory,
 }) {
   const [topupMode, setTopupMode] = useState('package'); // 'package' | 'point'
   const [packageId, setPackageId] = useState('pack_100');
@@ -76,6 +139,12 @@ export default function GameTopupScreen({
   const [characterId, setCharacterId] = useState('');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState('');
+  const [preferredMethod, setPreferredMethod] = useState('auto'); // 'auto' | 'wallet' | 'qr'
+  const [isCreatingQr, setIsCreatingQr] = useState(false);
+  const [payosData, setPayosData] = useState(null);
+  const [payosTimeLeft, setPayosTimeLeft] = useState(600);
+  const [qrSuccessData, setQrSuccessData] = useState(null);
+  const [guestOrders, setGuestOrders] = useState(() => loadGuestOrders());
 
   const selectedPackage = getGameTopupPackage(packageId);
   const safePointsValue = sanitizeStockpilePoints(stockpilePoints);
@@ -101,18 +170,181 @@ export default function GameTopupScreen({
       ? `Nạp ${formatNumber(totalPoints)} Point`
       : `${selectedPackage.name}${pricing.quantity > 1 ? ` x${pricing.quantity}` : ''} · ${formatNumber(totalPoints)} Point`;
 
-  const userBalance = Number(currentUser?.balance) || 0;
-  const isInsufficientBalance =
-    Boolean(currentUser) && pricing.payableAmount > 0 && userBalance < pricing.payableAmount;
+  const paymentState = resolveGameTopupPaymentState({
+    currentUser,
+    payableAmount: pricing.payableAmount,
+    preferredMethod,
+  });
 
-  const currentUserName = currentUser?.name || '';
-  const myTopupOrders = useMemo(
-    () =>
-      (boostingRequests || []).filter(
-        (r) => currentUserName && r.user === currentUserName && isGameTopupRequest(r)
-      ),
-    [boostingRequests, currentUserName]
-  );
+  const isBusy = isGlobalProcessing || isCreatingQr;
+
+  const myHistoryEntries = useMemo(() => {
+    if (!currentUser) return [];
+    const entries = buildGameTopupHistoryEntries({
+      boostingRequests,
+      transactions: transactionsDb,
+      currentUser,
+    });
+    return [...entries].sort((a, b) => getRecordTime(b) - getRecordTime(a));
+  }, [boostingRequests, transactionsDb, currentUser]);
+
+  const confirmCtxRef = useRef({});
+  confirmCtxRef.current = {
+    currentUser,
+    payosData,
+    showToast,
+    sendAdminAlert,
+    onQrTopupSuccess,
+  };
+
+  const resetFormAfterOrder = () => {
+    setUsername('');
+    setPassword('');
+    setCharacterId('');
+    setNote('');
+    setQuantity(1);
+  };
+
+  // Kiểm tra trạng thái đơn khách vãng lai (chỉ 1 lượt khi mở trang)
+  useEffect(() => {
+    if (currentUser?.id || guestOrders.length === 0) return undefined;
+    const codes = guestOrders.map((o) => o.orderCode).slice(0, 10);
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await supabase.functions.invoke('payos-create-payment', {
+          body: { purpose: 'game_topup_status', orderCodes: codes },
+        });
+        if (cancelled || !data?.ok || !Array.isArray(data.items)) return;
+        const mapByCode = new Map(data.items.map((it) => [Number(it.orderCode), it]));
+        setGuestOrders((prev) => {
+          const next = prev.map((o) => {
+            const match = mapByCode.get(Number(o.orderCode));
+            if (!match) return o;
+            return {
+              ...o,
+              status: match.orderStatus || (match.paid ? 'Chờ xử lý' : o.status),
+              packageTitle: match.packageTitle || o.packageTitle,
+              date: match.date || o.date,
+            };
+          });
+          saveGuestOrders(next);
+          return next;
+        });
+      } catch { /* ignore */ }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
+
+  // Đếm ngược & tự động xác nhận thanh toán mã QR PayOS
+  useEffect(() => {
+    if (!payosData?.orderCode) return undefined;
+    const orderCode = payosData.orderCode;
+    const depOrderId = `PAYOS_${orderCode}`;
+    const createdAtMs = Date.now();
+    let handled = false;
+
+    const timer = setInterval(() => {
+      const rem = Math.max(0, 600 - Math.floor((Date.now() - createdAtMs) / 1000));
+      setPayosTimeLeft(rem);
+      if (rem === 0) {
+        clearInterval(timer);
+        setPayosData(null);
+        confirmCtxRef.current.showToast?.('Mã QR đã hết hạn (10 phút). Vui lòng tạo lại đơn nếu chưa chuyển khoản.', 'error');
+      }
+    }, 1000);
+
+    const markPaid = (statusInfo = {}) => {
+      if (handled) return;
+      handled = true;
+      const ctx = confirmCtxRef.current;
+      const pData = ctx.payosData || {};
+      const paidAmount = Number(statusInfo.amount || pData.amount || 0);
+      const reqId = String(statusInfo.reqId || pData.topupReqId || `TOPUP_QR_${orderCode}`);
+      const pkgTitle = String(statusInfo.packageTitle || pData.packageTitle || pData.summaryLabel || '');
+      const dateStr =
+        String(statusInfo.date || '') ||
+        new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN');
+
+      setQrSuccessData({
+        orderCode,
+        reqId,
+        amount: paidAmount,
+        packageTitle: pkgTitle,
+        characterId: pData.characterId || '',
+        username: pData.username || '',
+        isLoggedIn: Boolean(ctx.currentUser?.id),
+      });
+      setPayosData(null);
+      resetFormAfterOrder();
+
+      if (ctx.currentUser?.id) {
+        ctx.onQrTopupSuccess?.();
+        ctx.showToast?.('Thanh toán QR thành công! Đơn đã được ghi vào lịch sử.', 'success');
+      } else {
+        setGuestOrders((prev) => {
+          const filtered = prev.filter((o) => Number(o.orderCode) !== Number(orderCode));
+          const next = [
+            {
+              orderCode: Number(orderCode),
+              reqId,
+              packageTitle: pkgTitle,
+              amount: paidAmount,
+              characterId: pData.characterId || '',
+              username: pData.username || '',
+              date: dateStr,
+              status: statusInfo.orderStatus || 'Chờ xử lý',
+            },
+            ...filtered,
+          ].slice(0, 10);
+          saveGuestOrders(next);
+          return next;
+        });
+        ctx.showToast?.('Thanh toán QR thành công! Shop đã nhận đơn và sẽ xử lý sớm nhất.', 'success');
+      }
+
+      ctx.sendAdminAlert?.(
+        'NẠP ZINGSPEED MOBILE -5% (MÃ QR)',
+        `${ctx.currentUser?.name ? `Khách ${ctx.currentUser.name}` : `Khách vãng lai (QR)`} đã thanh toán ${formatVnd(paidAmount)} · ${pkgTitle} · ID: ${pData.characterId || '—'}.`
+      );
+    };
+
+    let ch = null;
+    if (confirmCtxRef.current.currentUser?.id) {
+      ch = supabase
+        .channel(`game-topup-order-${orderCode}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'deposit_requests', filter: `id=eq.${depOrderId}` },
+          (payload) => {
+            if (payload?.new?.status === 'Thành công') {
+              markPaid({ amount: payload.new.amount });
+            }
+          }
+        )
+        .subscribe();
+    }
+
+    const poll = setInterval(async () => {
+      try {
+        const { data } = await supabase.functions.invoke('payos-create-payment', {
+          body: { purpose: 'game_topup_status', orderCode },
+        });
+        if (data?.ok && data?.paid) {
+          markPaid(data);
+        }
+      } catch { /* ignore */ }
+    }, 4000);
+
+    return () => {
+      clearInterval(timer);
+      clearInterval(poll);
+      if (ch) supabase.removeChannel(ch);
+    };
+  }, [payosData?.orderCode]);
 
   const stepQuantity = (delta) => {
     setQuantity((prev) =>
@@ -121,14 +353,21 @@ export default function GameTopupScreen({
     setFormError('');
   };
 
+  const handleCopy = (value, label = 'thông tin') => {
+    if (!value) return;
+    if (typeof copyToClipboard === 'function') {
+      copyToClipboard(String(value));
+      return;
+    }
+    try {
+      navigator.clipboard?.writeText(String(value));
+      showToast?.(`Đã sao chép ${label}!`, 'success');
+    } catch { /* ignore */ }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
-
-    if (!currentUser) {
-      if (typeof requireAuth === 'function') requireAuth('login');
-      return;
-    }
 
     const validation = validateGameTopupInput({
       gameId: ACTIVE_GAME.id,
@@ -149,28 +388,112 @@ export default function GameTopupScreen({
       return;
     }
 
-    if (typeof onSubmitOrder !== 'function') return;
-    const ok = await onSubmitOrder({
-      gameId: ACTIVE_GAME.id,
-      mode: validation.mode,
-      packageId: validation.selectedPackage.id,
-      faceValue: validation.selectedPackage.faceValue,
-      quantity: validation.pricing.quantity,
-      stockpilePoints: validation.mode === 'point' ? validation.totalPoints : 0,
-      loginMethod: FIXED_LOGIN_METHOD,
-      username: username.trim(),
-      password,
-      characterId: validation.characterId,
-      note: note.trim(),
-      discountPercent: DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
-    });
+    if (paymentState.effectiveMethod === 'wallet') {
+      if (typeof onSubmitOrder !== 'function') return;
+      const ok = await onSubmitOrder({
+        gameId: ACTIVE_GAME.id,
+        mode: validation.mode,
+        packageId: validation.selectedPackage.id,
+        faceValue: validation.selectedPackage.faceValue,
+        quantity: validation.pricing.quantity,
+        stockpilePoints: validation.mode === 'point' ? validation.totalPoints : 0,
+        loginMethod: FIXED_LOGIN_METHOD,
+        username: username.trim(),
+        password,
+        characterId: validation.characterId,
+        note: note.trim(),
+        discountPercent: DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
+      });
 
-    if (ok) {
-      setUsername('');
-      setPassword('');
-      setCharacterId('');
-      setNote('');
-      setQuantity(1);
+      if (ok) {
+        resetFormAfterOrder();
+      }
+      return;
+    }
+
+    if (isBusy) return;
+    setIsCreatingQr(true);
+    setQrSuccessData(null);
+    try {
+      let headers;
+      if (currentUser?.id) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (accessToken) {
+          headers = { Authorization: `Bearer ${accessToken}` };
+        }
+      }
+
+      const packageTitle = buildGameTopupOrderTitle({
+        mode: validation.mode,
+        packageName: validation.selectedPackage.name,
+        totalPoints: validation.totalPoints,
+        totalFaceValue: validation.pricing.totalFaceValue,
+        payableAmount: validation.pricing.payableAmount,
+        discountPercent: validation.pricing.discountPercent,
+        quantity: validation.pricing.quantity,
+      });
+
+      const { data, error } = await supabase.functions.invoke('payos-create-payment', {
+        body: {
+          purpose: 'game_topup',
+          gameId: ACTIVE_GAME.id,
+          mode: validation.mode,
+          packageId: validation.selectedPackage.id,
+          faceValue: validation.selectedPackage.faceValue,
+          quantity: validation.pricing.quantity,
+          stockpilePoints: validation.mode === 'point' ? validation.totalPoints : 0,
+          loginMethod: FIXED_LOGIN_METHOD,
+          username: username.trim(),
+          password,
+          characterId: validation.characterId,
+          note: note.trim(),
+          returnUrl: `${window.location.origin}/nap-game`,
+          cancelUrl: `${window.location.origin}/nap-game`,
+        },
+        ...(headers ? { headers } : {}),
+      });
+
+      if (error) {
+        let errMsg = error.message;
+        try {
+          const errBody = await error.context?.json?.();
+          if (errBody?.error) errMsg = errBody.error;
+        } catch { /* ignore */ }
+        if (typeof errMsg === 'string' && errMsg.includes('Missing required fields')) {
+          errMsg = 'Chức năng thanh toán QR nạp game chưa được kích hoạt trên máy chủ. Vui lòng thử lại sau ít phút hoặc nạp qua Ví Shop.';
+        }
+        throw new Error(errMsg);
+      }
+
+      if (data?.error) {
+        throw new Error(
+          String(data.error).includes('Missing required fields')
+            ? 'Chức năng thanh toán QR nạp game chưa được kích hoạt trên máy chủ. Vui lòng thử lại sau ít phút hoặc nạp qua Ví Shop.'
+            : data.error
+        );
+      }
+
+      if (!data?.orderCode || !data?.accountNumber || !data?.bin) {
+        throw new Error('Không thể khởi tạo mã QR thanh toán. Vui lòng thử lại!');
+      }
+
+      setPayosData({
+        ...data,
+        amount: Number(data.amount || validation.pricing.payableAmount),
+        packageTitle: String(data.packageTitle || packageTitle),
+        summaryLabel: selectedSummaryLabel,
+        username: username.trim(),
+        characterId: validation.characterId,
+      });
+      setPayosTimeLeft(600);
+      showToast?.('Đã tạo mã QR! Dùng App Ngân hàng hoặc MoMo quét để hoàn tất.', 'success');
+    } catch (err) {
+      const msg = err?.message || 'Lỗi tạo mã QR thanh toán, vui lòng thử lại!';
+      setFormError(msg);
+      showToast?.(msg, 'error');
+    } finally {
+      setIsCreatingQr(false);
     }
   };
 
@@ -250,16 +573,144 @@ export default function GameTopupScreen({
               </div>
               <div className="flex items-start gap-2">
                 <RotateCcw size={15} className="text-[#8A4B00] shrink-0 mt-0.5" aria-hidden="true" />
-                <span>Hoàn 100% số tiền đã thanh toán vào ví shop nếu đơn bị hủy.</span>
+                <span>Hoàn 100% vào Ví Shop nếu đơn bị hủy (đối với khách đã đăng nhập); đơn QR khách vãng lai được shop hỗ trợ hoàn trực tiếp.</span>
               </div>
             </div>
           </aside>
 
-          {/* Cột phải: Form chọn 8 gói nạp có ảnh / tích sẵn Point + thông tin Zing */}
-          <form
-            onSubmit={handleSubmit}
-            className="lg:col-span-8 bg-white border border-[#E2E6ED] rounded-2xl p-4 sm:p-5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] space-y-5"
-          >
+          {/* Cột phải: Khung QR PayOS hoặc Form chọn 8 gói nạp / tích sẵn Point + thanh toán Ví / QR */}
+          <div className="lg:col-span-8 bg-white border border-[#E2E6ED] rounded-2xl p-4 sm:p-5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] space-y-5">
+            {qrSuccessData && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-4 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0] flex items-start justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <CheckCircle2 size={18} className="text-[#0D8A5E] shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-sm font-bold text-[#0D1117]">
+                      Thanh toán QR thành công{' '}
+                      <span className="tabular-nums text-[#0D8A5E]">{formatVnd(qrSuccessData.amount)}</span>
+                    </p>
+                    <p className="text-xs text-[#4B5563] leading-relaxed">
+                      {qrSuccessData.packageTitle} · ID:{' '}
+                      <strong className="font-mono text-[#0D1117] break-all">{qrSuccessData.characterId || '—'}</strong>. Shop đã nhận đơn và sẽ xử lý sớm nhất.
+                    </p>
+                    {qrSuccessData.isLoggedIn && typeof onOpenHistory === 'function' && (
+                      <button
+                        type="button"
+                        onClick={onOpenHistory}
+                        className="text-xs font-semibold text-[#0A58CA] hover:underline pt-0.5 inline-flex items-center gap-1"
+                      >
+                        <History size={13} aria-hidden="true" />
+                        <span>Xem trong lịch sử giao dịch</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Đóng thông báo"
+                  onClick={() => setQrSuccessData(null)}
+                  className="w-7 h-7 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-white transition-colors shrink-0"
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {payosData ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 items-center py-2">
+                <div className="flex flex-col items-center">
+                  <div className="qr-preserve-light bg-white p-3 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[212px] h-[212px] flex items-center justify-center">
+                    <img
+                      src={`https://img.vietqr.io/image/${payosData.bin}-${payosData.accountNumber}-qr_only.png?amount=${payosData.amount}&addInfo=${encodeURIComponent(payosData.description)}&accountName=${encodeURIComponent(payosData.accountName || '')}`}
+                      alt="Mã QR chuyển khoản thanh toán nạp Zingspeed Mobile"
+                      width={192}
+                      height={192}
+                      className="w-full h-full object-contain rounded-lg"
+                    />
+                  </div>
+                  <div className="mt-3 px-3.5 py-1.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-sm sm:text-base inline-flex items-center gap-2">
+                    <Clock size={14} className="text-[#D9820B]" aria-hidden="true" />
+                    <span>{formatTimer(payosTimeLeft)}</span>
+                  </div>
+                  <p className="text-[11px] text-[#6B7280] mt-2 text-center">
+                    Đang chờ xác nhận chuyển khoản tự động…
+                  </p>
+                </div>
+
+                <div className="space-y-3 text-sm">
+                  <h2 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                    <QrCode size={18} className="text-[#0A58CA]" aria-hidden="true" />
+                    <span>Quét mã QR để hoàn tất đơn</span>
+                  </h2>
+                  <div className="bg-[#EEF1F5]/70 border border-[#E2E6ED] rounded-xl divide-y divide-[#E2E6ED]">
+                    <div className="px-3.5 py-2.5 flex justify-between gap-2">
+                      <span className="text-[#6B7280] text-xs">Ngân hàng</span>
+                      <span className="font-medium text-[#0D1117] text-right text-xs sm:text-sm">
+                        {BANK_NAMES[payosData.bin] || payosData.bin}
+                      </span>
+                    </div>
+                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                      <span className="text-[#6B7280] text-xs">Số TK</span>
+                      <button
+                        type="button"
+                        aria-label="Sao chép số tài khoản"
+                        onClick={() => handleCopy(payosData.accountNumber, 'số tài khoản')}
+                        className="tabular-nums font-semibold text-[#0D8A5E] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                      >
+                        <span>{payosData.accountNumber}</span>
+                        <Copy size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                      <span className="text-[#6B7280] text-xs">Nội dung</span>
+                      <button
+                        type="button"
+                        aria-label="Sao chép nội dung chuyển khoản"
+                        onClick={() => handleCopy(payosData.description, 'nội dung chuyển khoản')}
+                        className="tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                      >
+                        <span>{payosData.description}</span>
+                        <Copy size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                      <span className="text-[#4B5563] text-xs font-medium">Số tiền</span>
+                      <span className="tabular-nums font-bold text-[#C83717] text-base">
+                        {formatVnd(payosData.amount)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl px-3.5 py-2.5 text-xs text-[#4B5563] space-y-1">
+                    <p>
+                      Gói nạp: <strong className="text-[#0D1117]">{payosData.summaryLabel || payosData.packageTitle}</strong>
+                    </p>
+                    <p>
+                      TK Zing: <strong className="text-[#0D1117] font-mono">{payosData.username}</strong>
+                    </p>
+                    <p>
+                      ID nhân vật: <strong className="text-[#0D1117] font-mono break-all">{payosData.characterId}</strong>
+                    </p>
+                  </div>
+
+                  <p className="text-xs text-[#4B5563] leading-relaxed">
+                    Mở App Ngân hàng hoặc Ví MoMo quét mã để thanh toán. Giữ nguyên màn hình vài giây để hệ thống tự ghi nhận đơn nạp.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setPayosData(null)}
+                    className="btn-surface-secondary rounded-full w-full text-xs"
+                  >
+                    Quay lại chỉnh sửa
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <form onSubmit={handleSubmit} className="space-y-5">
             {/* Dòng nhận diện game duy nhất */}
             <div className="flex items-center justify-between gap-3 bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl px-3.5 py-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -301,7 +752,7 @@ export default function GameTopupScreen({
                   type="button"
                   role="tab"
                   aria-selected={topupMode === 'package'}
-                  disabled={isGlobalProcessing}
+                  disabled={isBusy}
                   onClick={() => {
                     setTopupMode('package');
                     setFormError('');
@@ -318,7 +769,7 @@ export default function GameTopupScreen({
                   type="button"
                   role="tab"
                   aria-selected={topupMode === 'point'}
-                  disabled={isGlobalProcessing}
+                  disabled={isBusy}
                   onClick={() => {
                     setTopupMode('point');
                     setFormError('');
@@ -522,7 +973,9 @@ export default function GameTopupScreen({
                   </span>
                 </div>
                 <div className="pt-2 border-t border-[#CBD5E1]/70 flex items-center justify-between">
-                  <span className="font-bold text-[#0D1117]">Thực trả từ ví</span>
+                  <span className="font-bold text-[#0D1117]">
+                    {paymentState.effectiveMethod === 'wallet' ? 'Thực trả từ Ví Shop' : 'Thực trả qua mã QR'}
+                  </span>
                   <span className="tabular-nums text-lg sm:text-xl font-bold text-[#C83717]">
                     {formatVnd(pricing.payableAmount)}
                   </span>
@@ -658,124 +1111,406 @@ export default function GameTopupScreen({
               </div>
             )}
 
-            <div className="pt-3 border-t border-[#EEF1F5] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              {currentUser ? (
-                <div className="text-xs text-[#4B5563] space-y-0.5">
-                  <p>
-                    Số dư ví:{' '}
-                    <strong className="tabular-nums text-[#0D8A5E]">{formatVnd(userBalance)}</strong>
-                  </p>
-                  {isInsufficientBalance && (
-                    <p className="text-[#C81B3A] font-medium">
-                      Chưa đủ tiền để thanh toán đơn này.{' '}
-                      {typeof onGoDeposit === 'function' && (
-                        <button
-                          type="button"
-                          onClick={onGoDeposit}
-                          className="underline font-semibold hover:opacity-80"
-                        >
-                          Nạp thêm ngay
-                        </button>
+            {/* 3. Chọn phương thức thanh toán & CTA */}
+            <section aria-labelledby="topup-payment-heading" className="pt-3 border-t border-[#EEF1F5] space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="topup-payment-heading" className="text-sm sm:text-base font-bold text-[#0D1117]">
+                  3. Phương thức thanh toán
+                </h2>
+                {paymentState.effectiveMethod === 'wallet' && (
+                  <span className="text-xs text-[#065F46] font-medium tabular-nums">
+                    Ví còn lại sau thanh toán: <strong>{formatVnd(paymentState.balanceAfter)}</strong>
+                  </span>
+                )}
+              </div>
+
+              {paymentState.showPaymentSelector ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={!paymentState.canUseWallet || isBusy}
+                      onClick={() => setPreferredMethod('wallet')}
+                      className={`p-3 rounded-xl border text-left transition-colors duration-150 flex flex-col gap-1 ${
+                        paymentState.effectiveMethod === 'wallet'
+                          ? 'bg-[#EAF8F2] border-[#0D8A5E] ring-1 ring-[#0D8A5E]/25'
+                          : paymentState.canUseWallet
+                            ? 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0D8A5E]/50'
+                            : 'bg-[#F6F7F9] border-[#E2E6ED] opacity-70 cursor-not-allowed'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0D1117]">
+                          <Wallet
+                            size={15}
+                            className={paymentState.effectiveMethod === 'wallet' ? 'text-[#0D8A5E]' : 'text-[#6B7280]'}
+                            aria-hidden="true"
+                          />
+                          <span>Ví Shop</span>
+                        </span>
+                        {paymentState.effectiveMethod === 'wallet' && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0D8A5E] text-white font-semibold leading-none">
+                            Chọn
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs tabular-nums font-semibold text-[#065F46]">
+                        Dư: {formatVnd(paymentState.walletBalance)}
+                      </span>
+                      {paymentState.canUseWallet ? (
+                        <span className="text-[11px] text-[#4B5563]">Trừ trực tiếp · Không cần quét QR</span>
+                      ) : paymentState.isWalletEmpty ? (
+                        <span className="text-[11px] text-[#C81B3A] font-medium">
+                          Ví chưa có tiền · Dùng QR ngay
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-[#C81B3A] font-medium tabular-nums">
+                          Thiếu {formatVnd(paymentState.shortfall)} · Dùng QR ngay
+                        </span>
                       )}
-                    </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => setPreferredMethod('qr')}
+                      className={`p-3 rounded-xl border text-left transition-colors duration-150 flex flex-col gap-1 ${
+                        paymentState.effectiveMethod === 'qr'
+                          ? 'bg-[#EFF6FF] border-[#0A58CA] ring-1 ring-[#0A58CA]/25'
+                          : 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0A58CA]/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0D1117]">
+                          <QrCode
+                            size={15}
+                            className={paymentState.effectiveMethod === 'qr' ? 'text-[#0A58CA]' : 'text-[#6B7280]'}
+                            aria-hidden="true"
+                          />
+                          <span>Quét mã QR</span>
+                        </span>
+                        {paymentState.effectiveMethod === 'qr' && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0A58CA] text-white font-semibold leading-none">
+                            Chọn
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-semibold text-[#0A58CA]">Ngân hàng / MoMo</span>
+                      <span className="text-[11px] text-[#4B5563]">Xác nhận tự động 24/7</span>
+                    </button>
+                  </div>
+
+                  {!paymentState.canUseWallet && typeof onGoDeposit === 'function' && (
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#6B7280] px-1">
+                      <span>
+                        {paymentState.isWalletEmpty
+                          ? 'Ví chưa có tiền — bạn vẫn thanh toán thẳng bằng mã QR ngay.'
+                          : 'Số dư ví chưa đủ — hệ thống tự chuyển sang mã QR.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onGoDeposit}
+                        className="text-[#0A58CA] font-semibold shrink-0 hover:underline"
+                      >
+                        Nạp thêm vào ví
+                      </button>
+                    </div>
                   )}
                 </div>
               ) : (
-                <p className="text-xs text-[#6B7280]">
-                  Đăng nhập tài khoản shop để gửi đơn và theo dõi trạng thái nạp.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl px-3.5 py-2.5 text-xs text-[#0D1117]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <QrCode size={16} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                    <span>
+                      Thanh toán trực tiếp bằng <strong className="font-semibold">mã QR (Ngân hàng / MoMo)</strong> — không cần đăng nhập.
+                    </span>
+                  </div>
+                  {typeof requireAuth === 'function' && (
+                    <button
+                      type="button"
+                      onClick={() => requireAuth('login')}
+                      className="text-[#0A58CA] font-semibold hover:underline shrink-0"
+                    >
+                      Đăng nhập để dùng Ví Shop
+                    </button>
+                  )}
+                </div>
               )}
 
-              {currentUser ? (
-                <button
-                  type="submit"
-                  disabled={isGlobalProcessing}
-                  className="btn-ember-commerce rounded-full px-5 sm:px-6 py-2.5 text-[13px] sm:text-sm shrink-0"
-                >
-                  {isGlobalProcessing ? (
-                    <>
-                      <RefreshCw size={15} className="animate-spin" aria-hidden="true" />
-                      <span>Đang tạo đơn...</span>
-                    </>
-                  ) : (
-                    <span className="inline-flex flex-wrap items-center justify-center gap-x-1">
-                      <span>Đặt đơn nạp Zingspeed Mobile</span>
-                      <span className="tabular-nums whitespace-nowrap">· {formatVnd(pricing.payableAmount)}</span>
+              <button
+                type="submit"
+                disabled={isBusy}
+                className={
+                  paymentState.effectiveMethod === 'wallet'
+                    ? 'btn-mint-success rounded-full w-full min-h-[46px] px-5 sm:px-6 py-2.5 text-[13px] sm:text-sm'
+                    : 'btn-ember-commerce rounded-full w-full min-h-[46px] px-5 sm:px-6 py-2.5 text-[13px] sm:text-sm'
+                }
+              >
+                {isBusy ? (
+                  <>
+                    <RefreshCw size={16} className="animate-spin" aria-hidden="true" />
+                    <span>
+                      {paymentState.effectiveMethod === 'wallet' ? 'Đang thanh toán bằng Ví Shop...' : 'Đang tạo mã QR...'}
                     </span>
-                  )}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => typeof requireAuth === 'function' && requireAuth('login')}
-                  className="btn-ember-commerce rounded-full px-5 sm:px-6 py-2.5 text-[13px] sm:text-sm shrink-0"
-                >
-                  <span className="inline-flex flex-wrap items-center justify-center gap-x-1">
-                    <span>Đăng nhập để nạp Zingspeed Mobile</span>
+                  </>
+                ) : paymentState.effectiveMethod === 'wallet' ? (
+                  <span className="inline-flex flex-wrap items-center justify-center gap-x-1.5">
+                    <Wallet size={16} aria-hidden="true" />
+                    <span>Thanh toán bằng Ví Shop</span>
                     <span className="tabular-nums whitespace-nowrap">· {formatVnd(pricing.payableAmount)}</span>
                   </span>
-                </button>
-              )}
-            </div>
+                ) : (
+                  <span className="inline-flex flex-wrap items-center justify-center gap-x-1.5">
+                    <QrCode size={16} aria-hidden="true" />
+                    <span>Thanh toán bằng mã QR</span>
+                    <span className="tabular-nums whitespace-nowrap">· {formatVnd(pricing.payableAmount)}</span>
+                  </span>
+                )}
+              </button>
+            </section>
           </form>
+            )}
+          </div>
         </div>
 
         {/* Lịch sử đơn nạp Zingspeed Mobile của khách */}
         <section className="mt-10 pt-8 border-t border-[#E2E6ED]">
-          <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-base sm:text-lg font-semibold text-[#0D1117] flex items-center gap-2">
               <History size={17} className="text-[#0A58CA]" aria-hidden="true" />
               <span>Đơn nạp Zingspeed Mobile của bạn</span>
             </h2>
-            <span className="px-3 py-0.5 rounded-full bg-[#EFF6FF] text-[#0A58CA] tabular-nums text-xs font-semibold shrink-0 whitespace-nowrap">
-              {myTopupOrders.length} đơn
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-0.5 rounded-full bg-[#EFF6FF] text-[#0A58CA] tabular-nums text-xs font-semibold shrink-0 whitespace-nowrap">
+                {currentUser ? myHistoryEntries.length : guestOrders.length} {currentUser ? 'mục' : 'đơn'}
+              </span>
+              {currentUser && typeof onOpenHistory === 'function' && (
+                <button
+                  type="button"
+                  onClick={onOpenHistory}
+                  className="text-xs font-semibold text-[#0A58CA] hover:underline whitespace-nowrap"
+                >
+                  Xem lịch sử giao dịch
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] divide-y divide-[#EEF1F5] overflow-hidden">
-            {myTopupOrders.length === 0 ? (
+            {currentUser ? (
+              myHistoryEntries.length === 0 ? (
+                <div className="px-4 py-10 text-center">
+                  <p className="text-sm font-semibold text-[#0D1117]">Bạn chưa có đơn nạp Zingspeed Mobile nào.</p>
+                  <p className="text-xs text-[#6B7280] mt-1">Chọn gói nạp hoặc Nạp Point ở phía trên để hưởng chiết khấu 5%.</p>
+                </div>
+              ) : (
+                myHistoryEntries.map((entry) => {
+                  if (entry.kind === 'refund') {
+                    const tx = entry.tx;
+                    return (
+                      <div
+                        key={`refund-${entry.id}`}
+                        className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#EAF8F2]/40 hover:bg-[#EAF8F2]/70 transition-colors duration-150"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-[#0D1117]">{tx.action}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-[#EAF8F2] border border-[#A7F3D0] text-[#065F46] text-[11px] font-semibold">
+                              Hoàn tiền về ví
+                            </span>
+                          </div>
+                          <p className="tabular-nums text-xs text-[#6B7280] mt-1">{tx.date}</p>
+                        </div>
+                        <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1.5">
+                          <span className="tabular-nums text-sm font-semibold text-[#0D8A5E]">
+                            +{formatVnd(entry.amount)}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#EAF8F2] text-[#065F46] text-xs font-semibold inline-flex items-center gap-1.5">
+                            <RotateCcw size={13} aria-hidden="true" />
+                            <span>{tx.status || 'Thành công'}</span>
+                          </span>
+                          {entry.balanceAfter !== undefined && (
+                            <span className="text-xs text-[#6B7280]">
+                              Ví: <span className="tabular-nums font-medium text-[#0D8A5E]">{formatVnd(entry.balanceAfter)}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (entry.kind === 'payment_only') {
+                    const tx = entry.tx;
+                    const payDetails = entry.accDetails || {};
+                    const isQr = payDetails.paymentMethod === 'qr';
+                    const isDone = tx.status === 'Hoàn thành' || tx.status === 'Thành công';
+                    const isActive = tx.status === 'Đang nạp' || tx.status === 'Đang cày';
+                    const isCancelled = tx.status === 'Đã hủy';
+                    return (
+                      <div
+                        key={`pay-${entry.id}`}
+                        className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-[#0D1117]">{tx.action}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${isQr ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]' : 'bg-[#EAF8F2] border-[#A7F3D0] text-[#065F46]'}`}>
+                              {isQr ? 'Mã QR' : 'Ví Shop'}
+                            </span>
+                          </div>
+                          <p className="tabular-nums text-xs text-[#6B7280] mt-1">{tx.date}</p>
+                        </div>
+                        <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1.5">
+                          <span className="tabular-nums text-sm font-semibold text-[#C83717]">
+                            -{formatVnd(Math.abs(Number(tx.amount) || 0))}
+                          </span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
+                              isDone
+                                ? 'bg-[#EAF8F2] text-[#065F46]'
+                                : isActive
+                                  ? 'bg-[#EFF6FF] text-[#0A58CA]'
+                                  : isCancelled
+                                    ? 'bg-[#FEF2F2] text-[#C81B3A]'
+                                    : 'bg-[#FEF6E6] text-[#8A4B00]'
+                            }`}
+                          >
+                            {isDone ? (
+                              <CheckCircle2 size={14} aria-hidden="true" />
+                            ) : isActive ? (
+                              <Zap size={14} aria-hidden="true" />
+                            ) : isCancelled ? (
+                              <RotateCcw size={14} aria-hidden="true" />
+                            ) : (
+                              <Clock size={14} aria-hidden="true" />
+                            )}
+                            <span>{tx.status || 'Chờ xử lý'}</span>
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const req = entry.req;
+                  const reqInfo = entry.info || {};
+                  const payDetails = parseTransactionAccDetails(entry.paymentTx?.accDetails);
+                  const isQr = entry.paymentMethod === 'qr';
+                  const isDone = req.status === 'Hoàn thành';
+                  const isActive = req.status === 'Đang nạp' || req.status === 'Đang cày';
+                  const isCancelled = req.status === 'Đã hủy';
+                  const refundAmount = entry.refundTx
+                    ? Math.abs(Number(entry.refundTx.amount) || 0)
+                    : (Number(reqInfo.amount) || 0);
+                  return (
+                    <div
+                      key={req.id}
+                      className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${isQr ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]' : 'bg-[#EAF8F2] border-[#A7F3D0] text-[#065F46]'}`}>
+                            {isQr ? 'Mã QR' : 'Ví Shop'}
+                          </span>
+                          <span className="tabular-nums text-xs text-[#6B7280]">{req.date}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-[#4B5563]">
+                          <span>
+                            ID nhân vật:{' '}
+                            <span className="font-mono font-semibold text-[#0D1117] break-all">
+                              {reqInfo.characterId || '—'}
+                            </span>
+                          </span>
+                          <span>
+                            TK Zing: <span className="text-[#0D1117] font-medium">{reqInfo.username || '—'}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1.5">
+                        {Number(reqInfo.amount) > 0 && (
+                          <span className="tabular-nums text-sm font-semibold text-[#C83717]">
+                            -{formatVnd(reqInfo.amount)}
+                          </span>
+                        )}
+                        {isCancelled && (entry.refundTx || refundAmount > 0) && (
+                          <span className="text-xs text-[#0D8A5E] tabular-nums font-medium">
+                            Đã hoàn +{formatVnd(refundAmount)} về ví
+                          </span>
+                        )}
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
+                            isDone
+                              ? 'bg-[#EAF8F2] text-[#065F46]'
+                              : isActive
+                                ? 'bg-[#EFF6FF] text-[#0A58CA]'
+                                : isCancelled
+                                  ? 'bg-[#FEF2F2] text-[#C81B3A]'
+                                  : 'bg-[#FEF6E6] text-[#8A4B00]'
+                          }`}
+                        >
+                          {isDone ? (
+                            <CheckCircle2 size={14} aria-hidden="true" />
+                          ) : isActive ? (
+                            <Zap size={14} aria-hidden="true" />
+                          ) : isCancelled ? (
+                            <RotateCcw size={14} aria-hidden="true" />
+                          ) : (
+                            <Clock size={14} aria-hidden="true" />
+                          )}
+                          <span>{req.status || 'Chờ xử lý'}</span>
+                        </span>
+                        {payDetails.balanceAfter !== undefined && (
+                          <span className="text-xs text-[#6B7280]">
+                            Ví: <span className="tabular-nums font-medium text-[#0D8A5E]">{formatVnd(payDetails.balanceAfter)}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )
+            ) : guestOrders.length === 0 ? (
               <div className="px-4 py-10 text-center">
-                <p className="text-sm font-semibold text-[#0D1117]">Bạn chưa có đơn nạp Zingspeed Mobile nào.</p>
-                <p className="text-xs text-[#6B7280] mt-1">Chọn gói nạp hoặc Nạp Point ở phía trên để hưởng chiết khấu 5%.</p>
+                <p className="text-sm font-semibold text-[#0D1117]">Bạn chưa có đơn nạp QR nào trên thiết bị này.</p>
+                <p className="text-xs text-[#6B7280] mt-1">
+                  Bạn có thể thanh toán trực tiếp bằng mã QR không cần đăng nhập; đơn đã thanh toán sẽ lưu tạm ngay tại đây để tiện theo dõi.
+                </p>
               </div>
             ) : (
-              myTopupOrders.map((req) => {
-                const reqInfo = parseBoostRequestInfo(req.info);
-                const isDone = req.status === 'Hoàn thành';
-                const isActive = req.status === 'Đang nạp' || req.status === 'Đang cày';
-                const isCancelled = req.status === 'Đã hủy';
+              guestOrders.map((o) => {
+                const isDone = o.status === 'Hoàn thành';
+                const isActive = o.status === 'Đang nạp' || o.status === 'Đang cày';
+                const isCancelled = o.status === 'Đã hủy';
                 return (
                   <div
-                    key={req.id}
+                    key={o.orderCode}
                     className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</span>
-                        <span className="tabular-nums text-xs text-[#6B7280]">{req.date}</span>
+                        <span className="text-sm font-medium text-[#0D1117]">{o.packageTitle}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]">
+                          Mã QR
+                        </span>
+                        <span className="tabular-nums text-xs text-[#6B7280]">{o.date}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-[#4B5563]">
                         <span>
                           ID nhân vật:{' '}
                           <span className="font-mono font-semibold text-[#0D1117] break-all">
-                            {reqInfo.characterId || '—'}
+                            {o.characterId || '—'}
                           </span>
                         </span>
                         <span>
-                          TK Zing: <span className="text-[#0D1117] font-medium">{reqInfo.username || '—'}</span>
+                          TK Zing: <span className="text-[#0D1117] font-medium">{o.username || '—'}</span>
                         </span>
-                        {reqInfo.amount > 0 && (
-                          <span className="tabular-nums">
-                            Thực trả: <span className="text-[#C83717] font-semibold">{formatVnd(reqInfo.amount)}</span>
-                          </span>
-                        )}
                       </div>
                     </div>
-
-                    <div className="shrink-0 flex items-center justify-between sm:justify-end gap-2">
-                      {isCancelled && reqInfo.amount > 0 && (
-                        <span className="text-xs text-[#0D8A5E] tabular-nums font-medium">
-                          Đã hoàn +{formatVnd(reqInfo.amount)}
+                    <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1.5">
+                      {o.amount > 0 && (
+                        <span className="tabular-nums text-sm font-semibold text-[#C83717]">
+                          -{formatVnd(o.amount)}
                         </span>
                       )}
                       <span
@@ -798,7 +1533,7 @@ export default function GameTopupScreen({
                         ) : (
                           <Clock size={14} aria-hidden="true" />
                         )}
-                        <span>{req.status || 'Chờ xử lý'}</span>
+                        <span>{o.status || 'Chờ xử lý'}</span>
                       </span>
                     </div>
                   </div>

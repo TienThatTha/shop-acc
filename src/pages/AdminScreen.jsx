@@ -13,7 +13,11 @@ import cayCupPromoImg from '../assets/cay_cup_promo.webp';
 import { createDefaultCupService, resolveCupTiers } from '../utils/cupBoostHelpers';
 import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgencyHelpers';
 import { resolveBoostSurcharge } from '../utils/boostSurchargeHelpers';
-import { isGameTopupRequest } from '../utils/gameTopupHelpers';
+import {
+  findMatchingTopupPaymentTx,
+  isGameTopupRefundTx,
+  isGameTopupRequest,
+} from '../utils/gameTopupHelpers';
 const WizardAdminPanel = lazy(() => import('../components/WizardAdminPanel'));
 import {
   compressImageFile, getShopImageCompressionOptions, uploadToImgBB, fetchRentKycPhotoUrl,
@@ -1264,7 +1268,7 @@ const AdminScreen = ({
   };
 
   const totalRevenue = depositRequests
-    .filter(d => d.status === 'Thành công' && d.type !== 'live_donate')
+    .filter(d => d.status === 'Thành công' && d.type !== 'live_donate' && d.type !== 'game_topup')
     .reduce((sum, d) => sum + d.amount, 0);
 
   const filteredUsersList = usersDb.filter(u =>
@@ -1288,7 +1292,7 @@ const AdminScreen = ({
     }
   };
 
-  const pendingDepositsCount = depositRequests.filter(d => d.type !== 'live_donate' && d.status === 'Chờ duyệt').length;
+  const pendingDepositsCount = depositRequests.filter(d => d.type !== 'live_donate' && d.type !== 'game_topup' && d.status === 'Chờ duyệt').length;
   const activeRentReqsCount = regularRentRequests.filter(r => r.status === 'Chờ xử lý' || r.status === 'Đã giao acc').length;
   const pendingInstallmentsCount = installmentRequests.filter(r => r.status === 'Chờ xử lý').length;
 
@@ -2567,7 +2571,7 @@ const AdminScreen = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#EEF1F5]">
-                            {[...depositRequests].filter(d => d.type !== 'live_donate').sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleDepsAdmin).map(d => (
+                            {[...depositRequests].filter(d => d.type !== 'live_donate' && d.type !== 'game_topup').sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleDepsAdmin).map(d => (
                               <tr key={d.id} className="bg-white hover:bg-[#F6F7F9] transition-colors duration-150">
                                 <td className="p-3.5">
                                   <div className="text-[#0D1117] tabular-nums text-xs font-semibold">{d.id}</div>
@@ -3392,6 +3396,9 @@ const AdminScreen = ({
                                 ? 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
                                 : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]';
                           const isPointMode = reqInfo.topupMode === 'point';
+                          const isQrPayment = reqInfo.paymentMethod === 'qr';
+                          const matchedUser = usersDb.find(u => (reqInfo.userId && u.id === reqInfo.userId) || u.name === req.user);
+                          const isGuestQrOrder = Boolean(reqInfo.isGuest || (isQrPayment && !reqInfo.userId && !matchedUser));
                           const orderKindLabel = isPointMode
                             ? `Nạp Point · ${new Intl.NumberFormat('vi-VN').format(reqInfo.points || 0)} Point`
                             : `Mua gói · ${reqInfo.packageName || 'Gói nạp'}${reqInfo.quantity > 1 ? ` x${reqInfo.quantity}` : ''}${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`;
@@ -3404,12 +3411,11 @@ const AdminScreen = ({
                                       type="button"
                                       className="text-[#0A58CA] cursor-pointer hover:underline font-semibold"
                                       onClick={() => {
-                                        const foundUser = usersDb.find(u => u.name === req.user);
-                                        if (foundUser) {
-                                          setEditingUser(foundUser);
+                                        if (matchedUser) {
+                                          setEditingUser(matchedUser);
                                           setShowUserModal(true);
                                         } else {
-                                          showToast('Không tìm thấy thông tin chi tiết khách hàng!', 'error');
+                                          showToast(isGuestQrOrder ? 'Đơn khách vãng lai thanh toán mã QR (chưa đăng ký tài khoản shop).' : 'Không tìm thấy thông tin chi tiết khách hàng!', 'error');
                                         }
                                       }}
                                     >
@@ -3420,6 +3426,15 @@ const AdminScreen = ({
                                   </p>
                                   <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${statusCls}`}>
                                     {statusLabel}
+                                  </span>
+                                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                                    isGuestQrOrder
+                                      ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                                      : isQrPayment
+                                        ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE]'
+                                        : 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                                  }`}>
+                                    {isGuestQrOrder ? 'Khách vãng lai · QR' : isQrPayment ? 'Mã QR' : 'Ví Shop'}
                                   </span>
                                   {(reqInfo.packageName || reqInfo.points > 0) && (
                                     <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border tabular-nums ${
@@ -3516,10 +3531,20 @@ const AdminScreen = ({
                                   value={statusLabel}
                                   onChange={async (e) => {
                                     const newStatus = e.target.value;
-                                    await supabase.from('boosting_requests').update({ status: newStatus }).eq('id', req.id);
-                                    await supabase.from('transactions').update({ status: newStatus }).eq('reqId', req.id);
+                                    const { error: boostErr } = await supabase.from('boosting_requests').update({ status: newStatus }).eq('id', req.id);
+                                    if (boostErr) {
+                                      showToast('Lỗi cập nhật trạng thái đơn: ' + boostErr.message, 'error');
+                                      return;
+                                    }
 
-                                    const targetUser = usersDb.find(u => u.name === req.user);
+                                    const matchedTx = findMatchingTopupPaymentTx(transactionsDb, req);
+                                    if (matchedTx?.id) {
+                                      await supabase.from('transactions').update({ status: newStatus }).eq('id', matchedTx.id);
+                                    } else {
+                                      await supabase.from('transactions').update({ status: newStatus }).eq('reqId', req.id);
+                                    }
+
+                                    const targetUser = usersDb.find(u => (reqInfo.userId && u.id === reqInfo.userId) || u.name === req.user);
                                     if (targetUser && currentUser) {
                                       let msgContent = `[HỆ THỐNG] Đơn "${req.boostingTitle}" của bạn đã chuyển sang trạng thái: ${newStatus.toUpperCase()}.`;
                                       if (newStatus === 'Hoàn thành') {
@@ -3537,9 +3562,25 @@ const AdminScreen = ({
                                       }]);
                                     }
 
-                                    setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: newStatus } : r));
-                                    setTransactionsDb(transactionsDb.map(tx => tx.reqId === req.id ? { ...tx, status: newStatus } : tx));
-                                    showToast(`Đã chuyển trạng thái & gửi tin nhắn cho ${req.user}!`);
+                                    setBoostingRequests(prev => {
+                                      const next = prev.map(r => r.id === req.id ? { ...r, status: newStatus } : r);
+                                      try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                      return next;
+                                    });
+                                    setTransactionsDb(prev => {
+                                      const next = prev.map(tx =>
+                                        ((matchedTx?.id && tx.id === matchedTx.id) || tx.reqId === req.id)
+                                          ? { ...tx, status: newStatus }
+                                          : tx
+                                      );
+                                      try { localStorage.setItem('shop_tx_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                      return next;
+                                    });
+                                    showToast(
+                                      targetUser
+                                        ? `Đã chuyển trạng thái & gửi tin nhắn cho ${targetUser.name}!`
+                                        : `Đã chuyển trạng thái đơn sang "${newStatus}"!`
+                                    );
                                   }}
                                   className="flex-1 md:flex-none h-9 px-2.5 input-light text-xs font-medium cursor-pointer"
                                 >
@@ -3552,50 +3593,159 @@ const AdminScreen = ({
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDialog({
-                                      title: 'Hủy đơn & Hoàn tiền',
-                                      message: `Hủy đơn "${req.boostingTitle}" và hoàn ${new Intl.NumberFormat('vi-VN').format(reqInfo.amount || 0)}đ cho ${req.user}?`,
+                                      title: isGuestQrOrder ? 'Hủy đơn (Khách QR)' : 'Hủy đơn & Hoàn tiền',
+                                      message: isGuestQrOrder
+                                        ? `Hủy đơn khách vãng lai "${req.boostingTitle}" (${new Intl.NumberFormat('vi-VN').format(reqInfo.amount || 0)}đ)? Khách không có ví shop nên hệ thống chỉ chuyển trạng thái sang Đã hủy (nếu cần hoàn tiền, vui lòng chuyển khoản thủ công ngoài).`
+                                        : `Hủy đơn "${req.boostingTitle}" và hoàn ${new Intl.NumberFormat('vi-VN').format(reqInfo.amount || 0)}đ vào ví ${matchedUser?.name || req.user}?`,
                                       onConfirm: async () => {
-                                        const refundAmount = reqInfo.amount || 0;
-                                        const targetUser = usersDb.find(u => u.name === req.user);
-                                        if (!targetUser) { showToast('Không tìm thấy người dùng!', 'error'); return; }
+                                        const refundAmount = Number(reqInfo.amount) || 0;
 
-                                        if (refundAmount > 0) {
-                                          const { error: refundErr } = await supabase.from('users').update({ balance: (targetUser.balance || 0) + refundAmount }).eq('id', targetUser.id);
-                                          if (refundErr) { showToast('Lỗi hoàn tiền: ' + refundErr.message, 'error'); return; }
+                                        // Chặn hoàn tiền 2 lần bằng trạng thái thực từ DB
+                                        const { data: liveReq, error: liveReqErr } = await supabase
+                                          .from('boosting_requests')
+                                          .select('status')
+                                          .eq('id', req.id)
+                                          .maybeSingle();
+                                        if (liveReqErr) {
+                                          showToast('Lỗi kiểm tra trạng thái đơn: ' + liveReqErr.message, 'error');
+                                          return;
+                                        }
+                                        if (liveReq?.status === 'Đã hủy') {
+                                          showToast('Đơn này đã được hủy trước đó!', 'error');
+                                          return;
                                         }
 
-                                        await supabase.from('boosting_requests').update({ status: 'Đã hủy' }).eq('id', req.id);
-                                        const refundTx = {
-                                          id: `RF${Date.now()}`,
-                                          user: req.user,
-                                          action: `Hoàn tiền hủy đơn: ${req.boostingTitle}`,
-                                          amount: refundAmount,
-                                          date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                                          status: 'Thành công',
-                                          type: 'game_topup',
-                                        };
-                                        await supabase.from('transactions').insert([refundTx]);
-
-                                        if (currentUser) {
-                                          await supabase.from('messages').insert([{
-                                            id: `MSG${Date.now()}`,
-                                            senderId: currentUser.id,
-                                            receiverId: targetUser.id,
-                                            content: `Đơn "${req.boostingTitle}" đã bị HỦY. Bạn đã được hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ vào số dư ví.`,
-                                            timestamp: Date.now(),
-                                            isRead: false,
-                                          }]);
+                                        let liveUser = null;
+                                        const userSelectCols = 'id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at';
+                                        if (reqInfo.userId) {
+                                          const { data: uById } = await supabase.from('users').select(userSelectCols).eq('id', reqInfo.userId).maybeSingle();
+                                          liveUser = uById || null;
+                                        }
+                                        if (!liveUser && !reqInfo.isGuest) {
+                                          const { data: uByName } = await supabase.from('users').select(userSelectCols).eq('name', req.user).maybeSingle();
+                                          liveUser = uByName || null;
                                         }
 
-                                        setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: 'Đã hủy' } : r));
-                                        setUsersDb(usersDb.map(u => u.id === targetUser.id ? { ...u, balance: (u.balance || 0) + refundAmount } : u));
-                                        setTransactionsDb([refundTx, ...transactionsDb]);
-                                        showToast(`Đã hủy đơn & hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ cho ${req.user}!`);
+                                        const { error: cancelErr } = await supabase
+                                          .from('boosting_requests')
+                                          .update({ status: 'Đã hủy' })
+                                          .eq('id', req.id);
+                                        if (cancelErr) {
+                                          showToast('Lỗi cập nhật hủy đơn: ' + cancelErr.message, 'error');
+                                          return;
+                                        }
+
+                                        const matchedTx = findMatchingTopupPaymentTx(transactionsDb, req);
+                                        if (matchedTx?.id) {
+                                          await supabase.from('transactions').update({ status: 'Đã hủy' }).eq('id', matchedTx.id);
+                                        } else {
+                                          await supabase.from('transactions').update({ status: 'Đã hủy' }).eq('reqId', req.id);
+                                        }
+
+                                        if (liveUser) {
+                                          const newBalance = (Number(liveUser.balance) || 0) + refundAmount;
+                                          if (refundAmount > 0) {
+                                            const { error: refundErr } = await supabase
+                                              .from('users')
+                                              .update({ balance: newBalance })
+                                              .eq('id', liveUser.id);
+                                            if (refundErr) {
+                                              showToast('Lỗi hoàn tiền: ' + refundErr.message, 'error');
+                                              return;
+                                            }
+                                          }
+
+                                          const now = new Date();
+                                          const nowStr = now.toLocaleDateString('vi-VN') + ' ' + now.toLocaleTimeString('vi-VN');
+                                          const nowIso = now.toISOString();
+                                          const refundTx = {
+                                            id: `RF${Date.now()}`,
+                                            user: liveUser.name,
+                                            action: `Hoàn tiền hủy đơn: ${req.boostingTitle}`,
+                                            amount: -Math.abs(refundAmount),
+                                            date: nowStr,
+                                            status: 'Thành công',
+                                            type: 'game_topup_refund',
+                                            reqId: req.id,
+                                            accDetails: {
+                                              reqId: req.id,
+                                              userId: liveUser.id,
+                                              balanceAfter: newBalance,
+                                              fundAfter: liveUser.rentFund || 0,
+                                              refundAmount,
+                                              paymentMethod: reqInfo.paymentMethod || 'wallet',
+                                              isRefund: true,
+                                            },
+                                            created_at: nowIso,
+                                          };
+
+                                          let { error: txErr } = await supabase.from('transactions').insert([refundTx]);
+                                          if (txErr && String(txErr.message || '').includes('reqId')) {
+                                            const { reqId: _omitReqId, ...refundTxNoCol } = refundTx;
+                                            const retryRes = await supabase.from('transactions').insert([refundTxNoCol]);
+                                            txErr = retryRes.error;
+                                          }
+                                          if (txErr) {
+                                            showToast('Đã hoàn ví nhưng lỗi ghi lịch sử: ' + txErr.message, 'error');
+                                          }
+
+                                          if (currentUser) {
+                                            await supabase.from('messages').insert([{
+                                              id: `MSG${Date.now()}`,
+                                              senderId: currentUser.id,
+                                              receiverId: liveUser.id,
+                                              content: `Đơn "${req.boostingTitle}" đã bị HỦY. Bạn đã được hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ vào số dư ví.`,
+                                              timestamp: Date.now(),
+                                              isRead: false,
+                                            }]);
+                                          }
+
+                                          const updatedUserObj = { ...liveUser, balance: newBalance };
+                                          setUsersDb(prev => prev.map(u => u.id === liveUser.id ? { ...u, balance: newBalance } : u));
+                                          if (currentUser?.id === liveUser.id) {
+                                            setCurrentUser(updatedUserObj);
+                                            try { localStorage.setItem('shop_cached_user', JSON.stringify(updatedUserObj)); } catch { /* ignore */ }
+                                          }
+                                          setTransactionsDb(prev => {
+                                            const updatedExisting = prev.map(tx =>
+                                              ((matchedTx?.id && tx.id === matchedTx.id) || tx.reqId === req.id)
+                                                ? { ...tx, status: 'Đã hủy' }
+                                                : tx
+                                            );
+                                            const next = txErr ? updatedExisting : [refundTx, ...updatedExisting];
+                                            try { localStorage.setItem('shop_tx_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                            return next;
+                                          });
+                                          setBoostingRequests(prev => {
+                                            const next = prev.map(r => r.id === req.id ? { ...r, status: 'Đã hủy' } : r);
+                                            try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                            return next;
+                                          });
+                                          showToast(`Đã hủy đơn & hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ cho ${liveUser.name}!`);
+                                        } else {
+                                          setBoostingRequests(prev => {
+                                            const next = prev.map(r => r.id === req.id ? { ...r, status: 'Đã hủy' } : r);
+                                            try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                            return next;
+                                          });
+                                          setTransactionsDb(prev => {
+                                            const next = prev.map(tx =>
+                                              ((matchedTx?.id && tx.id === matchedTx.id) || tx.reqId === req.id)
+                                                ? { ...tx, status: 'Đã hủy' }
+                                                : tx
+                                            );
+                                            try { localStorage.setItem('shop_tx_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                            return next;
+                                          });
+                                          showToast('Đã hủy đơn khách vãng lai (QR). Vui lòng hoàn tiền thủ công nếu cần.');
+                                        }
                                       },
                                     })}
                                     className="px-2.5 py-1.5 bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] rounded-lg hover:bg-[#D9820B] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold gap-1 whitespace-nowrap cursor-pointer"
                                   >
-                                    <RotateCcw size={12} aria-hidden="true" /> <span className="hidden md:inline">Hủy &amp; hoàn tiền</span><span className="md:hidden">Hủy đơn</span>
+                                    <RotateCcw size={12} aria-hidden="true" />{' '}
+                                    <span className="hidden md:inline">{isGuestQrOrder ? 'Hủy đơn (QR)' : 'Hủy & hoàn tiền'}</span>
+                                    <span className="md:hidden">Hủy đơn</span>
                                   </button>
                                 )}
 
@@ -3607,7 +3757,11 @@ const AdminScreen = ({
                                     message: 'Bạn có chắc chắn muốn xóa đơn nạp Zingspeed Mobile này không?',
                                     onConfirm: async () => {
                                       await supabase.from('boosting_requests').delete().eq('id', req.id);
-                                      setBoostingRequests(boostingRequests.filter(x => x.id !== req.id));
+                                      setBoostingRequests(prev => {
+                                        const next = prev.filter(x => x.id !== req.id);
+                                        try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                        return next;
+                                      });
                                       showToast('Đã xóa đơn nạp Zingspeed Mobile khỏi Database!');
                                     },
                                   })}
@@ -3786,37 +3940,103 @@ const AdminScreen = ({
                                   type="button"
                                   onClick={() => setConfirmDialog({
                                     title: 'Hủy đơn & Hoàn tiền', message: `Hủy đơn "${req.boostingTitle}" và hoàn ${new Intl.NumberFormat('vi-VN').format(req.info?.amount || 0)}đ cho ${req.user}?`, onConfirm: async () => {
-                                      const refundAmount = req.info?.amount || 0;
-                                      const targetUser = usersDb.find(u => u.name === req.user);
-                                      if (!targetUser) { showToast('Không tìm thấy người dùng!', 'error'); return; }
+                                      const refundAmount = Number(req.info?.amount) || 0;
 
+                                      const { data: liveReq, error: liveReqErr } = await supabase
+                                        .from('boosting_requests')
+                                        .select('status')
+                                        .eq('id', req.id)
+                                        .maybeSingle();
+                                      if (liveReqErr) {
+                                        showToast('Lỗi kiểm tra trạng thái đơn: ' + liveReqErr.message, 'error');
+                                        return;
+                                      }
+                                      if (liveReq?.status === 'Đã hủy') {
+                                        showToast('Đơn này đã được hủy trước đó!', 'error');
+                                        return;
+                                      }
+
+                                      const userSelectCols = 'id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at';
+                                      let liveUser = null;
+                                      if (req.info?.userId) {
+                                        const { data: uById } = await supabase.from('users').select(userSelectCols).eq('id', req.info.userId).maybeSingle();
+                                        liveUser = uById || null;
+                                      }
+                                      if (!liveUser) {
+                                        const { data: uByName } = await supabase.from('users').select(userSelectCols).eq('name', req.user).maybeSingle();
+                                        liveUser = uByName || null;
+                                      }
+                                      if (!liveUser) { showToast('Không tìm thấy người dùng!', 'error'); return; }
+
+                                      const { error: cancelErr } = await supabase.from('boosting_requests').update({ status: 'Đã hủy' }).eq('id', req.id);
+                                      if (cancelErr) { showToast('Lỗi hủy đơn: ' + cancelErr.message, 'error'); return; }
+
+                                      const newBalance = (Number(liveUser.balance) || 0) + refundAmount;
                                       if (refundAmount > 0) {
-                                        const { error: refundErr } = await supabase.from('users').update({ balance: (targetUser.balance || 0) + refundAmount }).eq('id', targetUser.id);
+                                        const { error: refundErr } = await supabase.from('users').update({ balance: newBalance }).eq('id', liveUser.id);
                                         if (refundErr) { showToast('Lỗi hoàn tiền: ' + refundErr.message, 'error'); return; }
                                       }
 
-                                      await supabase.from('boosting_requests').update({ status: 'Đã hủy' }).eq('id', req.id);
+                                      await supabase.from('transactions').update({ status: 'Đã hủy' }).eq('reqId', req.id);
 
+                                      const now = new Date();
+                                      const nowStr = now.toLocaleDateString('vi-VN') + ' ' + now.toLocaleTimeString('vi-VN');
                                       const refundTx = {
-                                        id: `RF${Date.now()}`, user: req.user, action: `Hoàn tiền hủy đơn: ${req.boostingTitle}`,
-                                        amount: refundAmount, date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
-                                        status: 'Thành công', type: 'boosting'
+                                        id: `RF${Date.now()}`,
+                                        user: liveUser.name,
+                                        action: `Hoàn tiền hủy đơn: ${req.boostingTitle}`,
+                                        amount: -Math.abs(refundAmount),
+                                        date: nowStr,
+                                        status: 'Thành công',
+                                        type: 'boosting_refund',
+                                        reqId: req.id,
+                                        accDetails: {
+                                          reqId: req.id,
+                                          userId: liveUser.id,
+                                          balanceAfter: newBalance,
+                                          fundAfter: liveUser.rentFund || 0,
+                                          refundAmount,
+                                          isRefund: true,
+                                        },
+                                        created_at: now.toISOString(),
                                       };
-                                      await supabase.from('transactions').insert([refundTx]);
+                                      let { error: txErr } = await supabase.from('transactions').insert([refundTx]);
+                                      if (txErr && String(txErr.message || '').includes('reqId')) {
+                                        const { reqId: _omitReqId, ...refundTxNoCol } = refundTx;
+                                        const retryRes = await supabase.from('transactions').insert([refundTxNoCol]);
+                                        txErr = retryRes.error;
+                                      }
+                                      if (txErr) {
+                                        showToast('Đã hoàn ví nhưng lỗi ghi lịch sử: ' + txErr.message, 'error');
+                                      }
 
-                                      if (targetUser && currentUser) {
+                                      if (currentUser) {
                                         const msg = {
-                                          id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: targetUser.id,
+                                          id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: liveUser.id,
                                           content: `Đơn cày thuê "${req.boostingTitle}" đã bị HỦY. Bạn đã được hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ vào số dư.`,
                                           timestamp: Date.now(), isRead: false
                                         };
                                         await supabase.from('messages').insert([msg]);
                                       }
 
-                                      setBoostingRequests(boostingRequests.map(r => r.id === req.id ? { ...r, status: 'Đã hủy' } : r));
-                                      setUsersDb(usersDb.map(u => u.id === targetUser.id ? { ...u, balance: (u.balance || 0) + refundAmount } : u));
-                                      setTransactionsDb([refundTx, ...transactionsDb]);
-                                      showToast(`Đã hủy đơn & hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ cho ${req.user}!`);
+                                      const updatedUserObj = { ...liveUser, balance: newBalance };
+                                      setBoostingRequests(prev => {
+                                        const next = prev.map(r => r.id === req.id ? { ...r, status: 'Đã hủy' } : r);
+                                        try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                        return next;
+                                      });
+                                      setUsersDb(prev => prev.map(u => u.id === liveUser.id ? { ...u, balance: newBalance } : u));
+                                      if (currentUser?.id === liveUser.id) {
+                                        setCurrentUser(updatedUserObj);
+                                        try { localStorage.setItem('shop_cached_user', JSON.stringify(updatedUserObj)); } catch { /* ignore */ }
+                                      }
+                                      setTransactionsDb(prev => {
+                                        const updatedExisting = prev.map(tx => tx.reqId === req.id ? { ...tx, status: 'Đã hủy' } : tx);
+                                        const next = txErr ? updatedExisting : [refundTx, ...updatedExisting];
+                                        try { localStorage.setItem('shop_tx_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                        return next;
+                                      });
+                                      showToast(`Đã hủy đơn & hoàn ${new Intl.NumberFormat('vi-VN').format(refundAmount)}đ cho ${liveUser.name}!`);
                                     }
                                   })}
                                   className="px-2.5 py-1.5 bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] rounded-lg hover:bg-[#D9820B] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold gap-1 whitespace-nowrap cursor-pointer"
@@ -5859,7 +6079,13 @@ const AdminScreen = ({
                 <div className="text-center text-[#6B7280] py-10 text-sm">Khách hàng chưa có giao dịch bằng tiền nào.</div>
               ) : (
                 <div className="space-y-3">
-                  {transactionsDb.filter(t => t.user === viewUserHistory.name && !t.isSpinCost && !(t.type === 'spin_win' && t.amount === 0)).map((tx, idx) => (
+                  {transactionsDb.filter(t => t.user === viewUserHistory.name && !t.isSpinCost && !(t.type === 'spin_win' && t.amount === 0)).map((tx, idx) => {
+                    const isLegacyRefund =
+                      isGameTopupRefundTx(tx) ||
+                      tx.type === 'boosting_refund' ||
+                      (tx.type === 'boosting' && /hoàn tiền/i.test(String(tx.action || '')));
+                    const isCredit = !tx.isSpinCost && (Number(tx.amount) < 0 || isLegacyRefund);
+                    return (
                     <div key={idx} className="bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED] flex flex-col gap-2">
                       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 w-full">
                         <div className="min-w-0">
@@ -5874,20 +6100,22 @@ const AdminScreen = ({
                           )}
                         </div>
                         <div className="text-left sm:text-right shrink-0">
-                          <p className={`tabular-nums font-bold text-sm ${tx.amount > 0 ? 'text-[#C81B3A]' : 'text-[#0D8A5E]'}`}>
+                          <p className={`tabular-nums font-bold text-sm ${tx.isSpinCost ? (tx.amount > 0 ? 'text-[#C81B3A]' : 'text-[#0D8A5E]') : (isCredit ? 'text-[#0D8A5E]' : 'text-[#C81B3A]')}`}>
                             {tx.isSpinCost ?
                               `${tx.amount > 0 ? '-' : '+'}${Math.abs(tx.amount)} Lượt`
                               :
-                              `${tx.amount > 0 ? '-' : '+'}${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`
+                              `${isCredit ? '+' : '-'}${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`
                             }
                           </p>
                           <div className="flex items-center justify-start sm:justify-end gap-2 mt-1">
                             <span className={`text-[11px] font-semibold inline-block px-2 py-0.5 rounded-md border ${
                               tx.status.includes('Hoàn tác')
                                 ? 'text-[#4B5563] bg-[#EEF1F5] border-[#E2E6ED]'
+                                : tx.status === 'Đã hủy'
+                                ? 'text-[#C81B3A] bg-[#FEF2F2] border-[#FECACA]'
                                 : tx.status.includes('+') || tx.status === 'Thành công' || tx.status === 'Hoàn thành'
                                 ? 'text-[#0D8A5E] bg-[#EAF8F2] border-[#A7F3D0]'
-                                : tx.status === 'Đang cày'
+                                : tx.status === 'Đang cày' || tx.status === 'Đang nạp'
                                 ? 'text-[#0A58CA] bg-[#EFF6FF] border-[#BFDBFE]'
                                 : tx.status === 'Chờ xử lý'
                                 ? 'text-[#8A4B00] bg-[#FEF6E6] border-[#FDE68A]'
@@ -5919,7 +6147,8 @@ const AdminScreen = ({
                         </div>
                       )}
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
             </div>

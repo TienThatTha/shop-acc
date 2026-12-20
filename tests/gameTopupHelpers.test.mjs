@@ -18,6 +18,15 @@ import {
   validateGameTopupInput,
   buildGameTopupOrderTitle,
   isGameTopupRequest,
+  resolveGameTopupPaymentState,
+  parseTransactionAccDetails,
+  isGameTopupRefundTx,
+  isGameTopupPaymentTx,
+  isGameTopupOrderForUser,
+  isGameTopupTxForUser,
+  findMatchingTopupPaymentTx,
+  findMatchingTopupRefundTx,
+  buildGameTopupHistoryEntries,
 } from '../src/utils/gameTopupHelpers.js';
 
 describe('1. Constants, 8 packages & pricing calculation (5% discount)', () => {
@@ -176,5 +185,213 @@ describe('4. isGameTopupRequest separation', () => {
     assert.equal(isGameTopupRequest({ info: '{"serviceType":"rank","urgency":"urgent"}' }), false);
     assert.equal(isGameTopupRequest({ info: null }), false);
     assert.equal(isGameTopupRequest(null), false);
+  });
+});
+
+describe('5. resolveGameTopupPaymentState', () => {
+  it('forces QR and hides selector for guests', () => {
+    const state = resolveGameTopupPaymentState({ currentUser: null, payableAmount: 95000 });
+    assert.deepEqual(state, {
+      isLoggedIn: false,
+      walletBalance: 0,
+      showPaymentSelector: false,
+      isWalletEmpty: false,
+      canUseWallet: false,
+      effectiveMethod: 'qr',
+      shortfall: 0,
+      balanceAfter: 0,
+    });
+  });
+
+  it('shows selector and defaults to QR when logged in with empty wallet', () => {
+    const state = resolveGameTopupPaymentState({
+      currentUser: { id: 'u1', balance: 0 },
+      payableAmount: 95000,
+    });
+    assert.equal(state.isLoggedIn, true);
+    assert.equal(state.showPaymentSelector, true);
+    assert.equal(state.isWalletEmpty, true);
+    assert.equal(state.canUseWallet, false);
+    assert.equal(state.effectiveMethod, 'qr');
+    assert.equal(state.shortfall, 95000);
+    assert.equal(state.balanceAfter, 0);
+  });
+
+  it('shows shortfall and falls back to QR when wallet is insufficient', () => {
+    const state = resolveGameTopupPaymentState({
+      currentUser: { id: 'u1', balance: 40000 },
+      payableAmount: 95000,
+      preferredMethod: 'wallet',
+    });
+    assert.equal(state.isWalletEmpty, false);
+    assert.equal(state.canUseWallet, false);
+    assert.equal(state.effectiveMethod, 'qr');
+    assert.equal(state.shortfall, 55000);
+    assert.equal(state.balanceAfter, 40000);
+  });
+
+  it('selects wallet automatically when balance equals or exceeds payable amount', () => {
+    const exact = resolveGameTopupPaymentState({
+      currentUser: { id: 'u1', balance: 95000 },
+      payableAmount: 95000,
+    });
+    assert.equal(exact.canUseWallet, true);
+    assert.equal(exact.effectiveMethod, 'wallet');
+    assert.equal(exact.shortfall, 0);
+    assert.equal(exact.balanceAfter, 0);
+
+    const rich = resolveGameTopupPaymentState({
+      currentUser: { id: 'u1', balance: 200000 },
+      payableAmount: 95000,
+    });
+    assert.equal(rich.effectiveMethod, 'wallet');
+    assert.equal(rich.balanceAfter, 105000);
+  });
+
+  it('keeps QR when user explicitly picks QR despite sufficient wallet balance', () => {
+    const state = resolveGameTopupPaymentState({
+      currentUser: { id: 'u1', balance: 500000 },
+      payableAmount: 95000,
+      preferredMethod: 'qr',
+    });
+    assert.equal(state.canUseWallet, true);
+    assert.equal(state.effectiveMethod, 'qr');
+    assert.equal(state.balanceAfter, 405000);
+  });
+});
+
+describe('6. Topup transaction matching and history entries', () => {
+  const user = { id: 'u1', name: 'Nguyen Van A' };
+
+  it('parses accDetails and classifies refund vs payment transactions (new and legacy)', () => {
+    assert.deepEqual(parseTransactionAccDetails('{"reqId":"R1","balanceAfter":5000}'), { reqId: 'R1', balanceAfter: 5000 });
+    assert.deepEqual(parseTransactionAccDetails('bad-json'), {});
+    assert.deepEqual(parseTransactionAccDetails(null), {});
+
+    const newRefund = { id: 'RF1', type: 'game_topup_refund', amount: -95000, action: 'Hoàn tiền hủy đơn: Gói A' };
+    const legacyRefundPos = { id: 'RF2', type: 'game_topup', amount: 95000, action: 'Hoàn tiền hủy đơn: Gói A' };
+    const flaggedRefund = { id: 'RF3', type: 'game_topup', amount: 10000, action: 'Hủy', accDetails: JSON.stringify({ isRefund: true }) };
+    const payment = { id: 'TX1', type: 'game_topup', amount: 95000, action: 'Nạp Zingspeed Mobile -5% · 400 Kim Cương' };
+
+    assert.equal(isGameTopupRefundTx(newRefund), true);
+    assert.equal(isGameTopupRefundTx(legacyRefundPos), true);
+    assert.equal(isGameTopupRefundTx(flaggedRefund), true);
+    assert.equal(isGameTopupRefundTx(payment), false);
+
+    assert.equal(isGameTopupPaymentTx(payment), true);
+    assert.equal(isGameTopupPaymentTx(newRefund), false);
+    assert.equal(isGameTopupPaymentTx(legacyRefundPos), false);
+  });
+
+  it('matches orders and transactions by userId and reqId with legacy fallbacks', () => {
+    const reqByUid = {
+      id: 'TOPUP_QR_123',
+      user: 'Old Name',
+      boostingTitle: 'Nạp Zingspeed Mobile -5% · 400 Kim Cương (100 Point) [100.000đ -> 95.000đ]',
+      date: '20/12/2026 10:00:00',
+      info: { orderType: 'game_topup', userId: 'u1', paymentMethod: 'qr', amount: 95000 },
+    };
+    const reqLegacy = {
+      id: 'TOPUP_LEGACY',
+      user: 'Nguyen Van A',
+      boostingTitle: 'Nạp Zingspeed Mobile -5% · 200 Kim Cương (50 Point) [50.000đ -> 47.500đ]',
+      date: '19/12/2026 09:00:00',
+      info: { orderType: 'game_topup', amount: 47500 },
+    };
+    const otherReq = {
+      id: 'TOPUP_OTHER',
+      user: 'Other User',
+      boostingTitle: 'Nạp Zingspeed Mobile -5% · 200 Kim Cương',
+      date: '19/12/2026 09:00:00',
+      info: { orderType: 'game_topup', userId: 'u2', amount: 47500 },
+    };
+
+    assert.equal(isGameTopupOrderForUser(reqByUid, user), true);
+    assert.equal(isGameTopupOrderForUser(reqLegacy, user), true);
+    assert.equal(isGameTopupOrderForUser(otherReq, user), false);
+
+    const txQrPay = {
+      id: 'TX_TOPUP_QR_123',
+      user: 'Old Name',
+      type: 'game_topup',
+      amount: 95000,
+      action: `${reqByUid.boostingTitle} (Quét mã QR)`,
+      date: '20/12/2026 10:00:00',
+      status: 'Đã hủy',
+      accDetails: { reqId: 'TOPUP_QR_123', userId: 'u1', paymentMethod: 'qr' },
+    };
+    const txLegacyPay = {
+      id: 'TX_LEGACY',
+      user: 'Nguyen Van A',
+      type: 'game_topup',
+      amount: 47500,
+      action: reqLegacy.boostingTitle,
+      date: '19/12/2026 09:00:00',
+      status: 'Thành công',
+      accDetails: { balanceAfter: 52500 },
+    };
+    const txLegacyRefund = {
+      id: 'RF_LEGACY',
+      user: 'Nguyen Van A',
+      type: 'game_topup',
+      amount: 47500,
+      action: `Hoàn tiền hủy đơn: ${reqLegacy.boostingTitle}`,
+      date: '19/12/2026 10:00:00',
+      status: 'Thành công',
+    };
+    const txNewRefund = {
+      id: 'RF_QR',
+      user: 'Old Name',
+      type: 'game_topup_refund',
+      reqId: 'TOPUP_QR_123',
+      amount: -95000,
+      action: `Hoàn tiền hủy đơn: ${reqByUid.boostingTitle}`,
+      date: '20/12/2026 11:00:00',
+      status: 'Thành công',
+      accDetails: { reqId: 'TOPUP_QR_123', userId: 'u1', balanceAfter: 147500, isRefund: true },
+    };
+    const txOrphan = {
+      id: 'TX_ORPHAN',
+      user: 'Nguyen Van A',
+      type: 'game_topup',
+      reqId: 'TOPUP_DELETED',
+      amount: 19000,
+      action: 'Nạp Zingspeed Mobile -5% · 80 Kim Cương',
+      date: '18/12/2026 08:00:00',
+      status: 'Hoàn thành',
+      accDetails: { reqId: 'TOPUP_DELETED', userId: 'u1', balanceAfter: 100000 },
+    };
+
+    assert.equal(isGameTopupTxForUser(txQrPay, user), true);
+    assert.equal(isGameTopupTxForUser(txNewRefund, user), true);
+    assert.equal(findMatchingTopupPaymentTx([txQrPay, txLegacyPay], reqByUid)?.id, 'TX_TOPUP_QR_123');
+    assert.equal(findMatchingTopupPaymentTx([txQrPay, txLegacyPay], reqLegacy)?.id, 'TX_LEGACY');
+    assert.equal(findMatchingTopupRefundTx([txNewRefund, txLegacyRefund], reqByUid)?.id, 'RF_QR');
+    assert.equal(findMatchingTopupRefundTx([txNewRefund, txLegacyRefund], reqLegacy)?.id, 'RF_LEGACY');
+
+    const entries = buildGameTopupHistoryEntries({
+      boostingRequests: [reqByUid, reqLegacy, otherReq],
+      transactions: [txQrPay, txLegacyPay, txLegacyRefund, txNewRefund, txOrphan],
+      currentUser: user,
+    });
+
+    assert.equal(entries.filter((e) => e.kind === 'order').length, 2);
+    assert.equal(entries.filter((e) => e.kind === 'refund').length, 2);
+    assert.equal(entries.filter((e) => e.kind === 'payment_only').length, 1);
+
+    const qrOrder = entries.find((e) => e.kind === 'order' && e.id === 'TOPUP_QR_123');
+    assert.equal(qrOrder.paymentMethod, 'qr');
+    assert.equal(qrOrder.paymentTx?.id, 'TX_TOPUP_QR_123');
+    assert.equal(qrOrder.refundTx?.id, 'RF_QR');
+
+    const legacyRefundEntry = entries.find((e) => e.kind === 'refund' && e.id === 'RF_LEGACY');
+    assert.equal(legacyRefundEntry.amount, 47500);
+
+    const newRefundEntry = entries.find((e) => e.kind === 'refund' && e.id === 'RF_QR');
+    assert.equal(newRefundEntry.amount, 95000);
+    assert.equal(newRefundEntry.balanceAfter, 147500);
+
+    const orphanEntry = entries.find((e) => e.kind === 'payment_only');
+    assert.equal(orphanEntry.id, 'TX_ORPHAN');
   });
 });

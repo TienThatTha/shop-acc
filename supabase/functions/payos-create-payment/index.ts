@@ -61,6 +61,138 @@ function isPermanentAvatar(rawUrl: string): boolean {
 const YOUTUBE_SONG_MIN_AMOUNT = 5000;
 const YOUTUBE_SONG_MAX_DURATION_SEC = 420;
 const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+const GAME_TOPUP_DISCOUNT_PERCENT = 5;
+const GAME_TOPUP_MAX_QUANTITY = 20;
+const GAME_TOPUP_MIN_POINTS = 10;
+const GAME_TOPUP_MAX_POINTS = 1490;
+const GAME_TOPUP_SERVICE_ID = 910001;
+
+const GAME_TOPUP_PACKAGES = [
+  { id: 'pack_20', name: '80 Kim Cương', points: 20, faceValue: 20000 },
+  { id: 'pack_crown_30', name: 'Vương Miện Chí Tôn', points: 30, faceValue: 30000 },
+  { id: 'pack_50', name: '200 Kim Cương', points: 50, faceValue: 50000 },
+  { id: 'pack_100', name: '400 Kim Cương', points: 100, faceValue: 100000 },
+  { id: 'pack_200', name: '800 Kim Cương', points: 200, faceValue: 200000 },
+  { id: 'pack_500', name: '2000 Kim Cương', points: 500, faceValue: 500000 },
+  { id: 'pack_1000', name: '4000 Kim Cương', points: 1000, faceValue: 1000000 },
+  { id: 'pack_1500', name: '6000 Kim Cương', points: 1500, faceValue: 1500000 },
+];
+
+function sanitizeGameTopupQuantity(value: unknown): number {
+  if (typeof value === 'boolean' || value === null || value === undefined) return 1;
+  const parsed = typeof value === 'string'
+    ? (/^\d+$/.test(value.trim()) ? Number(value.trim()) : NaN)
+    : Number(value);
+  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 1) return 1;
+  return Math.min(GAME_TOPUP_MAX_QUANTITY, parsed);
+}
+
+function isValidGameTopupCharacterId(raw: unknown): boolean {
+  const cleaned = typeof raw === 'string' ? raw.trim() : '';
+  if (cleaned.length < 6 || cleaned.length > 64) return false;
+  if (!/^[A-Za-z0-9_-]+$/.test(cleaned)) return false;
+  const digitCount = (cleaned.match(/\d/g) || []).length;
+  return digitCount >= 6;
+}
+
+function validateAndPriceGameTopup(body: Record<string, any>) {
+  const topupMode = body.mode === 'point' ? 'point' : 'package';
+  const loginMethod = String(body.loginMethod || 'Zing');
+  const username = typeof body.username === 'string' ? body.username.trim() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const characterId = typeof body.characterId === 'string' ? body.characterId.trim() : '';
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+
+  let selectedPackage: { id: string; name: string; points: number; faceValue: number } | null = null;
+  let quantity = 1;
+  let totalPoints = 0;
+
+  if (topupMode === 'point') {
+    const rawPts = body.stockpilePoints;
+    const parsedPts = typeof rawPts === 'string'
+      ? (/^\d+$/.test(rawPts.trim()) ? Number(rawPts.trim()) : NaN)
+      : Number(rawPts);
+    if (
+      typeof rawPts === 'boolean' ||
+      !Number.isFinite(parsedPts) ||
+      !Number.isInteger(parsedPts) ||
+      parsedPts < GAME_TOPUP_MIN_POINTS ||
+      parsedPts > GAME_TOPUP_MAX_POINTS
+    ) {
+      return {
+        valid: false,
+        error: `Số Point nạp phải từ ${GAME_TOPUP_MIN_POINTS} đến tối đa ${new Intl.NumberFormat('vi-VN').format(GAME_TOPUP_MAX_POINTS)} Point.`,
+      };
+    }
+    selectedPackage = {
+      id: 'stockpile_point',
+      name: 'Nạp Point',
+      points: parsedPts,
+      faceValue: parsedPts * 1000,
+    };
+    totalPoints = parsedPts;
+  } else {
+    const packageId = typeof body.packageId === 'string' ? body.packageId : '';
+    const matchedById = packageId ? GAME_TOPUP_PACKAGES.find((p) => p.id === packageId) : null;
+    const numericFace = body.faceValue !== undefined && body.faceValue !== null && body.faceValue !== ''
+      ? Number(body.faceValue)
+      : NaN;
+    const matchedByFace = Number.isFinite(numericFace)
+      ? GAME_TOPUP_PACKAGES.find((p) => p.faceValue === numericFace)
+      : null;
+    selectedPackage = matchedById || matchedByFace || null;
+    if (!selectedPackage || (Number.isFinite(numericFace) && matchedById && matchedById.faceValue !== numericFace)) {
+      return { valid: false, error: 'Vui lòng chọn gói nạp Zingspeed Mobile hợp lệ.' };
+    }
+    quantity = sanitizeGameTopupQuantity(body.quantity);
+    totalPoints = selectedPackage.points * quantity;
+  }
+
+  if (loginMethod !== 'Zing') {
+    return { valid: false, error: 'Dịch vụ nạp Zingspeed Mobile hiện chỉ hỗ trợ tài khoản Zing.' };
+  }
+  if (!username) {
+    return { valid: false, error: 'Vui lòng nhập tài khoản đăng nhập game.' };
+  }
+  if (!password.trim()) {
+    return { valid: false, error: 'Vui lòng nhập mật khẩu tài khoản game.' };
+  }
+  if (!isValidGameTopupCharacterId(characterId)) {
+    return { valid: false, error: 'Vui lòng nhập đầy đủ dãy số ID nhân vật (VD: 11822382828471216-14926768) như hình hướng dẫn.' };
+  }
+
+  const faceValue = selectedPackage.faceValue;
+  const totalFaceValue = faceValue * quantity;
+  const discountAmount = Math.floor((totalFaceValue * GAME_TOPUP_DISCOUNT_PERCENT) / 100);
+  const payableAmount = Math.max(0, totalFaceValue - discountAmount);
+
+  const fmtVnd = (n: number) => `${new Intl.NumberFormat('vi-VN').format(Number(n) || 0)}đ`;
+  const fmtNum = (n: number) => new Intl.NumberFormat('vi-VN').format(Number(n) || 0);
+  const packageTitle = topupMode === 'point'
+    ? `Nạp Zingspeed Mobile -${GAME_TOPUP_DISCOUNT_PERCENT}% · Nạp ${fmtNum(totalPoints)} Point [${fmtVnd(totalFaceValue)} -> ${fmtVnd(payableAmount)}]`
+    : `Nạp Zingspeed Mobile -${GAME_TOPUP_DISCOUNT_PERCENT}% · ${selectedPackage.name}${quantity > 1 ? ` x${quantity}` : ''} (${fmtNum(totalPoints)} Point) [${fmtVnd(totalFaceValue)} -> ${fmtVnd(payableAmount)}]`;
+
+  return {
+    valid: true,
+    topupMode,
+    packageId: selectedPackage.id,
+    packageName: selectedPackage.name,
+    points: totalPoints,
+    faceValue,
+    quantity,
+    totalFaceValue,
+    discountPercent: GAME_TOPUP_DISCOUNT_PERCENT,
+    discountAmount,
+    payableAmount,
+    loginMethod: 'Zing',
+    username,
+    password,
+    characterId,
+    note,
+    packageTitle,
+  };
+}
 const YT_URL_IN_TITLE_RE =
   /(?:https?:\/\/|www\.|t\.me\/|zalo\.me\/|fb\.com\/|bit\.ly\/|tinyurl\.com\/|\b[a-z0-9-]{2,}\.(?:com|net|org|vn|io|xyz|club|bet|vip|win|info|top|co|me)\b)/i;
 const YT_PHONE_IN_TITLE_RE = /(?:\+?84|0)(?:[\s.\-_]*\d){8,10}\b/;
@@ -472,6 +604,88 @@ serve(async (req) => {
       });
     }
 
+    if (purpose === 'game_topup_status') {
+      const rawCodes: unknown[] = Array.isArray(body.orderCodes)
+        ? body.orderCodes
+        : (body.orderCode !== undefined && body.orderCode !== null ? [body.orderCode] : []);
+      const codes = rawCodes
+        .map((c) => Number(c))
+        .filter((n) => Number.isFinite(n) && Number.isInteger(n) && n > 0)
+        .slice(0, 10);
+
+      if (codes.length === 0) {
+        return new Response(JSON.stringify({ ok: false, error: 'Thiếu mã đơn orderCode hợp lệ.' }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 400,
+        });
+      }
+
+      const depIds = codes.map((c) => `PAYOS_${c}`);
+      const reqIds = codes.map((c) => `TOPUP_QR_${c}`);
+
+      const [{ data: depRows }, { data: boostRows }] = await Promise.all([
+        supabaseAdmin
+          .from('deposit_requests')
+          .select('id, status, amount, details, created_at')
+          .in('id', depIds)
+          .eq('type', 'game_topup'),
+        supabaseAdmin
+          .from('boosting_requests')
+          .select('id, status, date, boostingTitle, created_at')
+          .in('id', reqIds),
+      ]);
+
+      const depMap = new Map((depRows || []).map((r: any) => [r.id, r]));
+      const boostMap = new Map((boostRows || []).map((r: any) => [r.id, r]));
+
+      const items = codes.map((code) => {
+        const dep = depMap.get(`PAYOS_${code}`);
+        const reqId = `TOPUP_QR_${code}`;
+        const boost = boostMap.get(reqId);
+        let meta: Record<string, any> = {};
+        if (dep?.details && typeof dep.details === 'string') {
+          try { meta = JSON.parse(dep.details) || {}; } catch { meta = {}; }
+        }
+        const depositStatus = dep?.status || null;
+        return {
+          orderCode: code,
+          reqId,
+          paid: depositStatus === 'Thành công',
+          depositStatus,
+          orderStatus: boost?.status || null,
+          amount: Number(dep?.amount || meta.amount || 0),
+          packageTitle: String(boost?.boostingTitle || meta.packageTitle || ''),
+          date: String(boost?.date || ''),
+          characterId: String(meta.characterId || ''),
+          username: String(meta.username || ''),
+        };
+      });
+
+      const isSingle = !Array.isArray(body.orderCodes) && items.length === 1;
+      const single = isSingle ? items[0] : null;
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          items,
+          ...(single
+            ? {
+                paid: single.paid,
+                orderStatus: single.orderStatus,
+                reqId: single.reqId,
+                amount: single.amount,
+                packageTitle: single.packageTitle,
+                date: single.date,
+              }
+            : {}),
+        }),
+        {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        }
+      );
+    }
+
     if (purpose === 'live_donate_wallet') {
       const authHeader = req.headers.get('Authorization') ?? '';
       const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -783,6 +997,110 @@ serve(async (req) => {
       Deno.env.get('PAYOS_CHECKSUM_KEY') ?? ''
     );
     const orderCode = Number(String(Date.now()).slice(-9));
+
+    if (purpose === 'game_topup') {
+      const validated = validateAndPriceGameTopup(body);
+      if (!validated.valid) {
+        return new Response(
+          JSON.stringify({ error: validated.error }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      let resolvedUserId: string | null = null;
+      let resolvedUserName = `Khách QR (${validated.username.slice(0, 24)})`;
+
+      const authHeader = req.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (token) {
+        try {
+          const { data: authData, error: authErr } = await supabaseAdmin.auth.getUser(token);
+          if (!authErr && authData?.user?.id) {
+            const { data: userRow } = await supabaseAdmin
+              .from('users')
+              .select('id, name, phone')
+              .eq('id', authData.user.id)
+              .maybeSingle();
+            if (userRow?.id) {
+              resolvedUserId = userRow.id;
+              resolvedUserName = String(userRow.name || userRow.phone || resolvedUserName);
+            }
+          }
+        } catch { /* fallback guest */ }
+      }
+
+      const topupReqId = `TOPUP_QR_${orderCode}`;
+      const requestData = {
+        orderCode,
+        amount: validated.payableAmount,
+        description: `NAPZING ${orderCode}`,
+        returnUrl: returnUrl || 'https://shoptiengaming.com/nap-game',
+        cancelUrl: cancelUrl || 'https://shoptiengaming.com/nap-game',
+      };
+
+      const paymentLinkRes = await payos.createPaymentLink(requestData);
+
+      const { error: insertDepErr } = await supabaseAdmin.from('deposit_requests').insert([{
+        id: `PAYOS_${orderCode}`,
+        userId: resolvedUserId || 'GAME_TOPUP_GUEST',
+        user: resolvedUserName,
+        amount: validated.payableAmount,
+        bonusAmount: 0,
+        voucherSpins: 0,
+        voucherCode: null,
+        details: JSON.stringify({
+          purpose: 'game_topup',
+          orderCode,
+          topupReqId,
+          paymentMethod: 'qr',
+          userId: resolvedUserId,
+          userName: resolvedUserName,
+          isGuest: !resolvedUserId,
+          gameId: 'zingspeed',
+          gameName: 'Zingspeed Mobile',
+          serviceId: GAME_TOPUP_SERVICE_ID,
+          topupMode: validated.topupMode,
+          packageId: validated.packageId,
+          packageName: validated.packageName,
+          points: validated.points,
+          faceValue: validated.faceValue,
+          quantity: validated.quantity,
+          totalFaceValue: validated.totalFaceValue,
+          discountPercent: validated.discountPercent,
+          discountAmount: validated.discountAmount,
+          amount: validated.payableAmount,
+          loginMethod: validated.loginMethod,
+          username: validated.username,
+          password: validated.password,
+          characterId: validated.characterId,
+          note: validated.note,
+          packageTitle: validated.packageTitle,
+          created_ts: Date.now(),
+        }),
+        status: 'Chờ duyệt',
+        type: 'game_topup',
+        created_at: new Date().toISOString(),
+      }]);
+
+      if (insertDepErr) {
+        return new Response(
+          JSON.stringify({ error: 'Không thể lưu yêu cầu thanh toán QR: ' + insertDepErr.message }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        ...paymentLinkRes,
+        orderCode,
+        topupReqId,
+        amount: validated.payableAmount,
+        packageTitle: validated.packageTitle,
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200,
+      });
+    }
 
     if (purpose === 'live_donate') {
       const parsedAmount = Math.floor(Number(amount) || 0);

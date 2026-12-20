@@ -58,6 +58,7 @@ import {
   DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
   DEFAULT_GAME_TOPUP_SERVICE_ID,
   buildGameTopupOrderTitle,
+  parseTransactionAccDetails,
   validateGameTopupInput
 } from './utils/gameTopupHelpers';
 import { findGamePreset } from './utils/gamePresets';
@@ -2063,7 +2064,7 @@ const App = () => {
                 const [usersRes, txRes, depRes, rentRes, msgRes, boostReqRes] = await Promise.all([
                   supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').order('id', { ascending: false }),
                   supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300),
-                  supabase.from('deposit_requests').select('*').neq('type', 'live_donate').order('created_at', { ascending: false }).limit(300),
+                  supabase.from('deposit_requests').select('*').neq('type', 'live_donate').neq('type', 'game_topup').order('created_at', { ascending: false }).limit(300),
                   supabase.from('rent_requests').select('*').order('created_at', { ascending: false }).limit(200),
                   supabase.from('messages').select('*').order('timestamp', { ascending: false }).limit(1000),
                   supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
@@ -2098,7 +2099,7 @@ const App = () => {
                 // QUYỀN KHÁCH: CHỈ TẢI CỦA KHÁCH
                 const [myTx, myDep, myRent, myMsg, myBoostReq, adminRes] = await Promise.all([
                   supabase.from('transactions').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100),
-                  supabase.from('deposit_requests').select('*').eq('userId', session.user.id).neq('type', 'live_donate').order('created_at', { ascending: false }).limit(100),
+                  supabase.from('deposit_requests').select('*').eq('userId', session.user.id).neq('type', 'live_donate').neq('type', 'game_topup').order('created_at', { ascending: false }).limit(100),
                   supabase.from('rent_requests').select('*').eq('userId', session.user.id).order('created_at', { ascending: false }).limit(100),
                   supabase.from('messages').select('*').or(`senderId.eq.${session.user.id},receiverId.eq.${session.user.id}`).order('timestamp', { ascending: false }).limit(500),
                   supabase.from('boosting_requests').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100), // <--- Đã thêm lệnh lấy Cày Thuê
@@ -2465,6 +2466,7 @@ const App = () => {
         setMessagesDb(prev => prev.map(m => m.id === payload.new.id ? { ...m, ...payload.new } : m));
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'deposit_requests' }, (payload) => {
+        if (payload.new?.type === 'live_donate' || payload.new?.type === 'game_topup') return;
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
         const payloadUserId = payload.new.userId || payload.new.userid;
@@ -2475,6 +2477,7 @@ const App = () => {
         });
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'deposit_requests' }, (payload) => {
+        if (payload.new?.type === 'live_donate' || payload.new?.type === 'game_topup') return;
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
         setDepositRequests(prev => {
@@ -2524,32 +2527,63 @@ const App = () => {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'boosting_requests' }, (payload) => {
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
-        if (!isAdmin && payload.new.user !== me?.name) return;
+        let parsedInfo = payload.new.info;
+        if (typeof parsedInfo === 'string') {
+          try { parsedInfo = JSON.parse(parsedInfo); } catch { parsedInfo = {}; }
+        }
+        parsedInfo = parsedInfo || {};
+        if (!isAdmin && payload.new.user !== me?.name && parsedInfo?.userId !== me?.id) return;
+        const fixedPayload = {
+          ...payload.new,
+          info: parsedInfo,
+          boostingTitle: payload.new.boostingTitle || payload.new.boostingtitle || '',
+          boostingId: payload.new.boostingId || payload.new.boostingid || ''
+        };
         setBoostingRequests(prev => {
-          if (prev.find(r => r.id === payload.new.id)) return prev;
-          let parsedInfo = payload.new.info;
-          if (typeof parsedInfo === 'string') {
-            try { parsedInfo = JSON.parse(parsedInfo); } catch { parsedInfo = {}; }
-          }
-          const fixedPayload = { ...payload.new, info: parsedInfo || {}, boostingTitle: payload.new.boostingTitle || payload.new.boostingtitle || '', boostingId: payload.new.boostingId || payload.new.boostingid || '' };
-          return [fixedPayload, ...prev];
+          if (prev.find(r => r.id === fixedPayload.id)) return prev;
+          const next = [fixedPayload, ...prev];
+          try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
         });
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'boosting_requests' }, (payload) => {
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
-        if (!isAdmin && payload.new.user !== me?.name) return;
         let parsedInfo = payload.new.info;
         if (typeof parsedInfo === 'string') {
           try { parsedInfo = JSON.parse(parsedInfo); } catch { parsedInfo = {}; }
         }
-        const fixedPayload = { ...payload.new, info: parsedInfo || {}, boostingTitle: payload.new.boostingTitle || payload.new.boostingtitle || '', boostingId: payload.new.boostingId || payload.new.boostingid || '' };
-        setBoostingRequests(prev => prev.map(r => r.id === fixedPayload.id ? fixedPayload : r));
+        parsedInfo = parsedInfo || {};
+        if (!isAdmin && payload.new.user !== me?.name && parsedInfo?.userId !== me?.id) return;
+        const fixedPayload = {
+          ...payload.new,
+          info: parsedInfo,
+          boostingTitle: payload.new.boostingTitle || payload.new.boostingtitle || '',
+          boostingId: payload.new.boostingId || payload.new.boostingid || ''
+        };
+        setBoostingRequests(prev => {
+          const exists = prev.some(r => r.id === fixedPayload.id);
+          const next = exists
+            ? prev.map(r => r.id === fixedPayload.id ? fixedPayload : r)
+            : [fixedPayload, ...prev];
+          try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'boosting_requests' }, (payload) => {
+        const deletedId = payload.old?.id;
+        if (!deletedId) return;
+        setBoostingRequests(prev => {
+          const next = prev.filter(r => r.id !== deletedId);
+          try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'transactions' }, (payload) => {
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
         const myIdentifier = me?.name || me?.phone || 'Khách Vô Danh';
+        const txDetails = parseTransactionAccDetails(payload.new.accDetails);
 
         if (payload.new.type === 'deposit_auto' && payload.new.user === myIdentifier) {
           setPayosPaymentData(null);
@@ -2566,10 +2600,27 @@ const App = () => {
           }));
         }
 
-        if (!isAdmin && payload.new.user !== myIdentifier) return;
+        if (!isAdmin && payload.new.user !== myIdentifier && txDetails?.userId !== me?.id) return;
         setTransactionsDb(prev => {
           if (prev.find(t => t.id === payload.new.id)) return prev;
-          return [payload.new, ...prev];
+          const next = [payload.new, ...prev];
+          try { localStorage.setItem('shop_tx_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'transactions' }, (payload) => {
+        const me = currentUserRef.current;
+        const isAdmin = me?.role?.toLowerCase() === 'admin';
+        const myIdentifier = me?.name || me?.phone || 'Khách Vô Danh';
+        const txDetails = parseTransactionAccDetails(payload.new.accDetails);
+        if (!isAdmin && payload.new.user !== myIdentifier && txDetails?.userId !== me?.id) return;
+        setTransactionsDb(prev => {
+          const exists = prev.some(t => t.id === payload.new.id);
+          const next = exists
+            ? prev.map(t => t.id === payload.new.id ? { ...t, ...payload.new } : t)
+            : [payload.new, ...prev];
+          try { localStorage.setItem('shop_tx_db', JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
         });
       })
       .on('postgres_changes', userWatchFilter, (payload) => {
@@ -2972,7 +3023,7 @@ const App = () => {
           const [usersRes, txRes, depRes, rentRes, msgRes, boostReqRes] = await Promise.all([
             supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').order('id', { ascending: false }),
             supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300),
-            supabase.from('deposit_requests').select('*').neq('type', 'live_donate').order('created_at', { ascending: false }).limit(300),
+            supabase.from('deposit_requests').select('*').neq('type', 'live_donate').neq('type', 'game_topup').order('created_at', { ascending: false }).limit(300),
             supabase.from('rent_requests').select('*').order('created_at', { ascending: false }).limit(200),
             supabase.from('messages').select('*').order('timestamp', { ascending: false }).limit(1000),
             supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
@@ -2998,15 +3049,33 @@ const App = () => {
             try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
           }
         } else {
-          const { data: myRentData } = await supabase
-            .from('rent_requests')
-            .select('*')
-            .eq('userId', userData.id)
-            .order('created_at', { ascending: false })
-            .limit(100);
-          const fixedRentReqs = (myRentData || []).map(normalizeRentRequestRow);
-          setRentRequests(fixedRentReqs);
-          try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
+          const [myTx, myDep, myRent, myMsg, myBoostReq, adminRes] = await Promise.all([
+            supabase.from('transactions').select('*').eq('user', userData.name).order('created_at', { ascending: false }).limit(100),
+            supabase.from('deposit_requests').select('*').eq('userId', userData.id).neq('type', 'live_donate').neq('type', 'game_topup').order('created_at', { ascending: false }).limit(100),
+            supabase.from('rent_requests').select('*').eq('userId', userData.id).order('created_at', { ascending: false }).limit(100),
+            supabase.from('messages').select('*').or(`senderId.eq.${userData.id},receiverId.eq.${userData.id}`).order('timestamp', { ascending: false }).limit(500),
+            supabase.from('boosting_requests').select('*').eq('user', userData.name).order('created_at', { ascending: false }).limit(100),
+            supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').eq('role', 'admin').limit(1).maybeSingle()
+          ]);
+          if (myTx.data) { setTransactionsDb(myTx.data); try { localStorage.setItem('shop_tx_db', JSON.stringify(myTx.data)); } catch { /* ignore */ } }
+          if (myDep.data) { setDepositRequests(myDep.data); try { localStorage.setItem('shop_dep_db', JSON.stringify(myDep.data)); } catch { /* ignore */ } }
+          if (myMsg.data) { const orderedMyMsgs = [...myMsg.data].reverse(); setMessagesDb(orderedMyMsgs); try { localStorage.setItem('shop_msg_db', JSON.stringify(orderedMyMsgs)); } catch { /* ignore */ } }
+          if (adminRes.data) { setUsersDb([adminRes.data]); try { localStorage.setItem('shop_users_db', JSON.stringify([adminRes.data])); } catch { /* ignore */ } }
+          if (myRent.data) {
+            const fixedRentReqs = myRent.data.map(normalizeRentRequestRow);
+            setRentRequests(fixedRentReqs);
+            try { localStorage.setItem('shop_rent_db', JSON.stringify(fixedRentReqs)); } catch { /* ignore */ }
+          }
+          if (myBoostReq.data) {
+            const fixedBoostReqs = myBoostReq.data.map(r => ({
+              ...r,
+              info: parseBoostRequestInfo(r.info),
+              boostingTitle: r.boostingTitle || r.boostingtitle || '',
+              boostingId: r.boostingId || r.boostingid || ''
+            }));
+            setBoostingRequests(fixedBoostReqs);
+            try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
+          }
         }
 
         const postLoginView = sessionStorage.getItem('post_login_view');
@@ -3194,7 +3263,7 @@ const App = () => {
   const calculateTotalRecharged = (userId) => {
     if (!userId) return 0; // Nếu không có ID thì trả về 0 luôn, không chạy tiếp
     return depositRequests
-      .filter(d => d.userId === userId && d.status === 'Thành công')
+      .filter(d => d.userId === userId && d.status === 'Thành công' && d.type !== 'live_donate' && d.type !== 'game_topup')
       .reduce((sum, d) => sum + d.amount, 0);
   };
 
@@ -4415,6 +4484,51 @@ const App = () => {
     }
   };
 
+  const lastTopupTxRefreshRef = useRef(0);
+  const refreshTopupAndTransactions = async (force = false) => {
+    const me = currentUserRef.current;
+    if (!me?.id) return;
+    const nowMs = Date.now();
+    if (!force && nowMs - lastTopupTxRefreshRef.current < 3000) return;
+    lastTopupTxRefreshRef.current = nowMs;
+    const isAdmin = String(me.role || '').toLowerCase() === 'admin';
+    try {
+      const txQuery = isAdmin
+        ? supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300)
+        : supabase.from('transactions').select('*').eq('user', me.name).order('created_at', { ascending: false }).limit(100);
+      const boostQuery = isAdmin
+        ? supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
+        : supabase.from('boosting_requests').select('*').eq('user', me.name).order('created_at', { ascending: false }).limit(100);
+
+      const [txRes, boostRes] = await Promise.all([txQuery, boostQuery]);
+      if (txRes.data) {
+        setTransactionsDb(txRes.data);
+        try { localStorage.setItem('shop_tx_db', JSON.stringify(txRes.data)); } catch { /* ignore */ }
+      }
+      if (boostRes.data) {
+        const fixedBoostReqs = boostRes.data.map((r) => ({
+          ...r,
+          info: parseBoostRequestInfo(r.info),
+          boostingTitle: r.boostingTitle || r.boostingtitle || '',
+          boostingId: r.boostingId || r.boostingid || '',
+        }));
+        setBoostingRequests(fixedBoostReqs);
+        try { localStorage.setItem('shop_boost_db', JSON.stringify(fixedBoostReqs)); } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    if (
+      currentView === 'lichsu' ||
+      currentView === 'napgame' ||
+      (currentView === 'admin' && adminTab === 'gametopup')
+    ) {
+      refreshTopupAndTransactions(false);
+    }
+  }, [currentUser?.id, currentView, adminTab]);
+
   const handleSubmitGameTopupOrder = async ({
     gameId,
     mode = 'package',
@@ -4478,7 +4592,9 @@ const App = () => {
         discountPercent: pricing.discountPercent,
         quantity: pricing.quantity,
       });
-      const nowLabel = new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN');
+      const now = new Date();
+      const nowLabel = now.toLocaleDateString('vi-VN') + ' ' + now.toLocaleTimeString('vi-VN');
+      const nowIso = now.toISOString();
 
       const newTx = {
         id: `TX${Date.now()}`,
@@ -4486,9 +4602,16 @@ const App = () => {
         action: packageTitle,
         amount: activePrice,
         date: nowLabel,
-        status: 'Thành công',
+        status: 'Chờ xử lý',
         type: 'game_topup',
+        reqId,
+        created_at: nowIso,
         accDetails: {
+          reqId,
+          userId: currentUser.id,
+          paymentMethod: 'wallet',
+          characterId: cleanedCharacterId,
+          username,
           balanceAfter: newBalance,
           fundAfter: currentUser.rentFund || 0,
         },
@@ -4505,9 +4628,15 @@ const App = () => {
         return false;
       }
 
+      // Gắn reqId trực tiếp lên dòng transaction vừa tạo (không chặn luồng nếu cột chưa tồn tại)
+      supabase.from('transactions').update({ reqId, status: 'Chờ xử lý' }).eq('id', newTx.id).then(() => {});
+
       const infoObj = {
         orderType: 'game_topup',
         serviceType: 'game_topup',
+        paymentMethod: 'wallet',
+        userId: currentUser.id,
+        isGuest: false,
         topupMode: validation.mode,
         packageId: selectedPackage.id,
         packageName: selectedPackage.name,
@@ -4535,6 +4664,7 @@ const App = () => {
         date: nowLabel,
         status: 'Chờ xử lý',
         info: JSON.stringify(infoObj),
+        created_at: nowIso,
       };
 
       const { error: insertErr } = await supabase.from('boosting_requests').insert([dbPayload]);
@@ -4547,13 +4677,21 @@ const App = () => {
       const updatedUser = { ...currentUser, balance: newBalance };
       setCurrentUser(updatedUser);
       try { localStorage.setItem('shop_cached_user', JSON.stringify(updatedUser)); } catch { /* ignore */ }
-      setUsersDb(usersDb.map(u => u.id === currentUser?.id ? updatedUser : u));
-      setTransactionsDb([newTx, ...transactionsDb]);
-      setBoostingRequests([newTopupReq, ...boostingRequests]);
+      setUsersDb(prev => prev.map(u => u.id === currentUser?.id ? updatedUser : u));
+      setTransactionsDb(prev => {
+        const next = [newTx, ...prev.filter(t => t.id !== newTx.id)];
+        try { localStorage.setItem('shop_tx_db', JSON.stringify(next)); } catch { /* ignore */ }
+        return next;
+      });
+      setBoostingRequests(prev => {
+        const next = [newTopupReq, ...prev.filter(r => r.id !== newTopupReq.id)];
+        try { localStorage.setItem('shop_boost_db', JSON.stringify(next)); } catch { /* ignore */ }
+        return next;
+      });
 
-      showToast('Đặt đơn nạp Zingspeed Mobile thành công! Admin sẽ sớm xử lý.');
+      showToast('Thanh toán thành công! Đơn nạp Zingspeed Mobile đã được ghi vào lịch sử.');
       sendAdminAlert(
-        'NẠP ZINGSPEED MOBILE -5%',
+        'NẠP ZINGSPEED MOBILE -5% (VÍ SHOP)',
         `Khách ${currentUser.name} đặt ${packageTitle} · Tài khoản: Zing · ID nhân vật: ${cleanedCharacterId}.`
       );
       setHistoryTab('topup');
@@ -6293,10 +6431,16 @@ const App = () => {
               renderFooter={renderFooter}
               currentUser={currentUser}
               boostingRequests={boostingRequests}
+              transactionsDb={transactionsDb}
               isGlobalProcessing={isGlobalProcessing}
               onSubmitOrder={handleSubmitGameTopupOrder}
               requireAuth={requireAuth}
               onGoDeposit={() => requireAuth('naptien')}
+              showToast={showToast}
+              copyToClipboard={copyToClipboard}
+              sendAdminAlert={sendAdminAlert}
+              onQrTopupSuccess={() => refreshTopupAndTransactions(true)}
+              onOpenHistory={() => { setHistoryTab('topup'); setCurrentView('lichsu'); }}
             />
           )}
           {currentView === 'caythue' && (

@@ -246,3 +246,198 @@ export function buildGameTopupOrderTitle({
 export function isGameTopupRequest(req) {
   return parseBoostRequestInfo(req?.info)?.orderType === 'game_topup';
 }
+
+export function resolveGameTopupPaymentState({
+  currentUser = null,
+  payableAmount = 0,
+  preferredMethod = 'auto',
+} = {}) {
+  const isLoggedIn = Boolean(currentUser?.id);
+  const walletBalance = Math.max(0, Math.floor(Number(currentUser?.balance) || 0));
+  const parsedAmount = Math.max(0, Math.floor(Number(payableAmount) || 0));
+  const showPaymentSelector = isLoggedIn;
+  const isWalletEmpty = isLoggedIn && walletBalance <= 0;
+  const canUseWallet = isLoggedIn && parsedAmount > 0 && walletBalance >= parsedAmount;
+  const shortfall =
+    isLoggedIn && parsedAmount > walletBalance ? parsedAmount - walletBalance : 0;
+
+  let effectiveMethod = 'qr';
+  if (preferredMethod !== 'qr' && canUseWallet) {
+    effectiveMethod = 'wallet';
+  }
+
+  const balanceAfter = canUseWallet ? walletBalance - parsedAmount : walletBalance;
+
+  return {
+    isLoggedIn,
+    walletBalance,
+    showPaymentSelector,
+    isWalletEmpty,
+    canUseWallet,
+    effectiveMethod,
+    shortfall,
+    balanceAfter,
+  };
+}
+
+export function parseTransactionAccDetails(raw) {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw;
+  }
+  return {};
+}
+
+export function isGameTopupRefundTx(tx) {
+  if (!tx) return false;
+  if (tx.type === 'game_topup_refund') return true;
+  if (tx.type !== 'game_topup') return false;
+  const accDetails = parseTransactionAccDetails(tx.accDetails);
+  if (accDetails.isRefund) return true;
+  if (Number(tx.amount) < 0) return true;
+  return /hoàn tiền/i.test(String(tx.action || ''));
+}
+
+export function isGameTopupPaymentTx(tx) {
+  if (!tx || tx.type !== 'game_topup') return false;
+  return !isGameTopupRefundTx(tx);
+}
+
+export function isGameTopupOrderForUser(req, currentUser) {
+  if (!currentUser || !isGameTopupRequest(req)) return false;
+  const info = parseBoostRequestInfo(req.info);
+  if (currentUser.id && info.userId === currentUser.id) return true;
+  return Boolean(currentUser.name && req.user === currentUser.name);
+}
+
+export function isGameTopupTxForUser(tx, currentUser) {
+  if (!currentUser || !tx) return false;
+  if (tx.type !== 'game_topup' && tx.type !== 'game_topup_refund') return false;
+  const accDetails = parseTransactionAccDetails(tx.accDetails);
+  if (currentUser.id && accDetails.userId === currentUser.id) return true;
+  return Boolean(currentUser.name && tx.user === currentUser.name);
+}
+
+export function findMatchingTopupPaymentTx(transactions = [], req = null) {
+  if (!req || !Array.isArray(transactions)) return null;
+  const reqId = req.id;
+  if (reqId) {
+    const byReqCol = transactions.find((tx) => tx?.reqId && tx.reqId === reqId && !isGameTopupRefundTx(tx));
+    if (byReqCol) return byReqCol;
+    const byDetailsReqId = transactions.find(
+      (tx) => isGameTopupPaymentTx(tx) && parseTransactionAccDetails(tx.accDetails).reqId === reqId
+    );
+    if (byDetailsReqId) return byDetailsReqId;
+  }
+  const title = String(req.boostingTitle || '');
+  if (!title) return null;
+  return (
+    transactions.find(
+      (tx) =>
+        isGameTopupPaymentTx(tx) &&
+        tx.user === req.user &&
+        (tx.action === title || String(tx.action || '').startsWith(title)) &&
+        tx.date === req.date
+    ) || null
+  );
+}
+
+export function findMatchingTopupRefundTx(transactions = [], req = null) {
+  if (!req || !Array.isArray(transactions)) return null;
+  const reqId = req.id;
+  if (reqId) {
+    const byReqCol = transactions.find((tx) => isGameTopupRefundTx(tx) && tx?.reqId && tx.reqId === reqId);
+    if (byReqCol) return byReqCol;
+    const byDetailsReqId = transactions.find(
+      (tx) => isGameTopupRefundTx(tx) && parseTransactionAccDetails(tx.accDetails).reqId === reqId
+    );
+    if (byDetailsReqId) return byDetailsReqId;
+  }
+  const title = String(req.boostingTitle || '');
+  if (!title) return null;
+  return (
+    transactions.find(
+      (tx) =>
+        isGameTopupRefundTx(tx) &&
+        tx.user === req.user &&
+        String(tx.action || '').includes(title)
+    ) || null
+  );
+}
+
+export function buildGameTopupHistoryEntries({
+  boostingRequests = [],
+  transactions = [],
+  currentUser = null,
+} = {}) {
+  if (!currentUser) return [];
+  const safeReqs = Array.isArray(boostingRequests) ? boostingRequests : [];
+  const safeTxs = Array.isArray(transactions) ? transactions : [];
+
+  const userOrders = safeReqs.filter((req) => isGameTopupOrderForUser(req, currentUser));
+  const userTxs = safeTxs.filter((tx) => isGameTopupTxForUser(tx, currentUser));
+  const orderIds = new Set(userOrders.map((r) => r.id).filter(Boolean));
+  const matchedPaymentTxIds = new Set();
+
+  const entries = userOrders.map((req) => {
+    const info = parseBoostRequestInfo(req.info);
+    const paymentTx = findMatchingTopupPaymentTx(userTxs, req);
+    if (paymentTx?.id) matchedPaymentTxIds.add(paymentTx.id);
+    const refundTx = findMatchingTopupRefundTx(userTxs, req);
+    const paymentMethod =
+      info.paymentMethod || parseTransactionAccDetails(paymentTx?.accDetails).paymentMethod || 'wallet';
+
+    return {
+      kind: 'order',
+      id: req.id,
+      req,
+      info,
+      paymentMethod,
+      paymentTx,
+      refundTx,
+      created_at: req.created_at,
+      date: req.date,
+    };
+  });
+
+  for (const tx of userTxs) {
+    const accDetails = parseTransactionAccDetails(tx.accDetails);
+    if (isGameTopupRefundTx(tx)) {
+      entries.push({
+        kind: 'refund',
+        id: tx.id,
+        tx,
+        accDetails,
+        amount: Math.abs(Number(tx.amount) || 0),
+        balanceAfter: accDetails.balanceAfter,
+        created_at: tx.created_at,
+        date: tx.date,
+      });
+      continue;
+    }
+
+    if (isGameTopupPaymentTx(tx)) {
+      const linkedReqId = tx.reqId || accDetails.reqId;
+      if (matchedPaymentTxIds.has(tx.id) || (linkedReqId && orderIds.has(linkedReqId))) {
+        continue;
+      }
+      entries.push({
+        kind: 'payment_only',
+        id: tx.id,
+        tx,
+        accDetails,
+        created_at: tx.created_at,
+        date: tx.date,
+      });
+    }
+  }
+
+  return entries;
+}
