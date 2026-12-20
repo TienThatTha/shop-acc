@@ -1,5 +1,5 @@
 import { findGamePreset } from './gamePresets.js';
-import { parseBoostRequestInfo } from './boostUrgencyHelpers.js';
+import { isValidBoostUrgency, parseBoostRequestInfo } from './boostUrgencyHelpers.js';
 
 export const BOOST_SURCHARGE_TITLE = 'Phụ thu (nếu có)';
 export const VEHICLE_QUESTION = 'Acc có xe T hay S- không?';
@@ -361,7 +361,6 @@ export function evaluateBoostSurcharge(rawState) {
     };
   }
 
-  // Validate Ô 1
   // Validate Câu hỏi 1
   if (!vehicles.hasSMinus && !vehicles.noVehicle) {
     return {
@@ -369,7 +368,6 @@ export function evaluateBoostSurcharge(rawState) {
       valid: false,
       skippedStep2: false,
       percent: 0,
-      error: 'Vui lòng hoàn thành Ô 1: chọn tình trạng xe của tài khoản.',
       error: 'Vui lòng trả lời Câu hỏi 1 về xe của tài khoản.',
       reason: null,
       vehicleSummary: '',
@@ -384,7 +382,6 @@ export function evaluateBoostSurcharge(rawState) {
       valid: false,
       skippedStep2: false,
       percent: 0,
-      error: 'Vui lòng chọn ít nhất 1 dòng xe S- (S12 – S17) trước khi sang Ô 2.',
       error: 'Vui lòng trả lời Câu hỏi 1.1: chọn ít nhất 1 dòng xe S- (S12 – S17).',
       reason: null,
       vehicleSummary: formatVehicleSummary(vehicles),
@@ -395,7 +392,6 @@ export function evaluateBoostSurcharge(rawState) {
 
   const vehicleSummary = formatVehicleSummary(vehicles);
 
-  // Check if user has actually moved to Ô 2
   // Check if user has actually moved to Câu hỏi 2
   if (state.step !== 2) {
     return {
@@ -403,7 +399,6 @@ export function evaluateBoostSurcharge(rawState) {
       valid: false,
       skippedStep2: false,
       percent: 0,
-      error: 'Vui lòng bấm "Tiếp tục chọn Pet" để hoàn thành Ô 2.',
       error: 'Vui lòng bấm "Tiếp tục" để chuyển sang Câu hỏi 2.',
       reason: null,
       vehicleSummary,
@@ -412,7 +407,6 @@ export function evaluateBoostSurcharge(rawState) {
     };
   }
 
-  // Validate Ô 2
   // Validate Câu hỏi 2
   if (!pets.hasRidePet && !pets.hasSecretPet && !pets.noPet) {
     return {
@@ -420,7 +414,6 @@ export function evaluateBoostSurcharge(rawState) {
       valid: false,
       skippedStep2: false,
       percent: 0,
-      error: 'Vui lòng hoàn thành Ô 2: chọn tình trạng pet của tài khoản.',
       error: 'Vui lòng trả lời Câu hỏi 2 về pet của tài khoản.',
       reason: null,
       vehicleSummary,
@@ -435,7 +428,6 @@ export function evaluateBoostSurcharge(rawState) {
       valid: false,
       skippedStep2: false,
       percent: 0,
-      error: 'Vui lòng chọn ít nhất 1 loại pet cưỡi.',
       error: 'Vui lòng trả lời Câu hỏi 2.1: chọn ít nhất 1 pet cưỡi.',
       reason: null,
       vehicleSummary,
@@ -468,7 +460,6 @@ export function evaluateBoostSurcharge(rawState) {
       valid: false,
       skippedStep2: false,
       percent: 0,
-      error: 'Vui lòng chọn ít nhất 1 pet bí cảnh (Ngọc Tì, Huyền Hỏa, Sương Mù).',
       error: 'Vui lòng trả lời Câu hỏi 2.2: chọn ít nhất 1 pet bí cảnh.',
       reason: null,
       vehicleSummary,
@@ -613,4 +604,28 @@ export function resolveBoostSurcharge(infoOrRaw) {
     petSummary,
     summary,
   };
+}
+
+export function isBoostOrderFormComplete({
+  activePrice = 0,
+  pointsError = '',
+  needsSurcharge = false,
+  surchargeValid = true,
+  requireLogin = true,
+  username = '',
+  password = '',
+  eventCode = '',
+  urgency = '',
+} = {}) {
+  if (pointsError) return false;
+  if (!(Number(activePrice) > 0)) return false;
+  if (needsSurcharge && !surchargeValid) return false;
+  if (!isValidBoostUrgency(urgency)) return false;
+  if (requireLogin) {
+    if (typeof username !== 'string' || !username.trim()) return false;
+    if (typeof password !== 'string' || !password.trim()) return false;
+  } else if (typeof eventCode !== 'string' || !eventCode.trim()) {
+    return false;
+  }
+  return true;
 }

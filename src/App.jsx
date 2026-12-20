@@ -52,7 +52,8 @@ import {
   createInitialBoostSurchargeState,
   evaluateBoostSurcharge,
   applyBoostSurcharge,
-  buildBoostSurchargePayload
+  buildBoostSurchargePayload,
+  isBoostOrderFormComplete
 } from './utils/boostSurchargeHelpers';
 import {
   DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
@@ -1660,6 +1661,9 @@ const App = () => {
   const [boostUrgencyError, setBoostUrgencyError] = useState('');
   const [boostSurcharge, setBoostSurcharge] = useState(createInitialBoostSurchargeState);
   const [boostSurchargeError, setBoostSurchargeError] = useState('');
+  const [boostUsername, setBoostUsername] = useState('');
+  const [boostPassword, setBoostPassword] = useState('');
+  const [boostEventCode, setBoostEventCode] = useState('');
   const [adminBoostingImage, setAdminBoostingImage] = useState([]);
   const [adminGameAvatar, setAdminGameAvatar] = useState(null);
   const [adminAccGameAvatar, setAdminAccGameAvatar] = useState(null);
@@ -4734,6 +4738,9 @@ const App = () => {
       setBoostUrgencyError('');
       setBoostSurcharge(createInitialBoostSurchargeState());
       setBoostSurchargeError('');
+      setBoostUsername('');
+      setBoostPassword('');
+      setBoostEventCode('');
       setBoostingModalData(b);
     };
 
@@ -8307,7 +8314,7 @@ const App = () => {
             <div className="w-full max-w-md bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] flex flex-col shadow-2xl text-[#0D1117]">
               <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
                 <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Target size={16} className="text-[#0A58CA]" aria-hidden="true" /> Đặt đơn cày thuê</h3>
-                <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); }} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
+                <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); setBoostUsername(''); setBoostPassword(''); setBoostEventCode(''); }} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
               {(() => {
                 const hasOptions = boostingModalData.rankOptions && boostingModalData.rankOptions.length > 0;
@@ -8418,6 +8425,19 @@ const App = () => {
                 );
                 const surchargeAmount = surchargePricing.surchargeAmount;
                 activePrice = surchargePricing.finalPrice;
+                const isEventNoLogin = boostingModalData.type === 'event' && boostingModalData.require_login === false;
+                const isBoostFormReady = isBoostOrderFormComplete({
+                  activePrice,
+                  pointsError,
+                  needsSurcharge,
+                  surchargeValid: surchargeEval.valid,
+                  requireLogin: !isEventNoLogin,
+                  username: boostUsername,
+                  password: boostPassword,
+                  eventCode: boostEventCode,
+                  urgency: boostUrgency,
+                });
+                const isPayDisabled = isGlobalProcessing || !isBoostFormReady;
 
                 return (
                   <form
@@ -8438,11 +8458,15 @@ const App = () => {
                         showToast(urgencyCheck.error, 'error');
                         return;
                       }
+                      if (isEventNoLogin ? !boostEventCode.trim() : (!boostUsername.trim() || !boostPassword.trim())) {
+                        showToast('Vui lòng điền đầy đủ thông tin tài khoản bàn giao!', 'error');
+                        return;
+                      }
                       setIsGlobalProcessing(true);
                       try {
                         const loginMethod = e.target.loginMethod ? e.target.loginMethod.value : 'Không Cần';
-                        const username = e.target.username ? e.target.username.value : (e.target.eventCode ? e.target.eventCode.value : '');
-                        const password = e.target.password ? e.target.password.value : 'Bảo Mật Bằng Mã';
+                        const username = isEventNoLogin ? boostEventCode.trim() : boostUsername.trim();
+                        const password = isEventNoLogin ? 'Bảo Mật Bằng Mã' : boostPassword;
                         const note = e.target.note ? e.target.note.value : '';
 
                         const surchargePayload = needsSurcharge
@@ -8458,6 +8482,9 @@ const App = () => {
                         setBoostUrgencyError('');
                         setBoostSurcharge(createInitialBoostSurchargeState());
                         setBoostSurchargeError('');
+                        setBoostUsername('');
+                        setBoostPassword('');
+                        setBoostEventCode('');
 
                         if (currentUser.balance < activePrice) {
                           showToast("Số dư không đủ! Vui lòng nạp thêm tiền.", 'error');
@@ -8854,10 +8881,10 @@ const App = () => {
                           <span className="text-xs font-bold text-[#0D1117]">Thông tin tài khoản bàn giao</span>
                         </div>
 
-                        {boostingModalData.type === 'event' && boostingModalData.require_login === false ? (
+                        {isEventNoLogin ? (
                           <div>
                             <label htmlFor="boost-event-code" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Nhập Mã Sự Kiện / Link Liên Kết</label>
-                            <input id="boost-event-code" name="eventCode" type="text" placeholder="Nhập mã sự kiện hoặc link liên kết…" className="input-light w-full p-2.5 text-sm" required />
+                            <input id="boost-event-code" name="eventCode" type="text" value={boostEventCode} onChange={(e) => setBoostEventCode(e.target.value)} placeholder="Nhập mã sự kiện hoặc link liên kết…" className="input-light w-full p-2.5 text-sm" required />
                           </div>
                         ) : (
                           <>
@@ -8875,11 +8902,11 @@ const App = () => {
                             <div className="grid grid-cols-2 gap-3">
                               <div>
                                 <label htmlFor="boost-username" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Tài khoản</label>
-                                <input id="boost-username" name="username" type="text" spellCheck={false} className="input-light w-full p-2.5 text-sm" required />
+                                <input id="boost-username" name="username" type="text" spellCheck={false} value={boostUsername} onChange={(e) => setBoostUsername(e.target.value)} className="input-light w-full p-2.5 text-sm" required />
                               </div>
                               <div>
                                 <label htmlFor="boost-password" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Mật khẩu</label>
-                                <input id="boost-password" name="password" type="text" className="input-light w-full p-2.5 text-sm" required />
+                                <input id="boost-password" name="password" type="text" value={boostPassword} onChange={(e) => setBoostPassword(e.target.value)} className="input-light w-full p-2.5 text-sm" required />
                               </div>
                             </div>
                           </>
@@ -8902,8 +8929,13 @@ const App = () => {
                     </div>
 
                     <div className="shrink-0 border-t border-[#E2E6ED] bg-[#F6F7F9] px-5 py-3.5 flex gap-2.5">
-                      <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); }} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
-                      <button type="submit" disabled={isGlobalProcessing} className="flex-[2] btn-royal-primary rounded-full text-sm">
+                      <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); setBoostUsername(''); setBoostPassword(''); setBoostEventCode(''); }} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
+                      <button
+                        type="submit"
+                        disabled={isPayDisabled}
+                        title={!isGlobalProcessing && !isBoostFormReady ? 'Vui lòng điền và chọn đầy đủ thông tin bắt buộc' : undefined}
+                        className="flex-[2] btn-royal-primary rounded-full text-sm disabled:opacity-40 disabled:grayscale-[30%] disabled:cursor-not-allowed"
+                      >
                         {isGlobalProcessing ? (
                           <><RefreshCw className="animate-spin" size={16} aria-hidden="true" /> Đang xử lý…</>
                         ) : (

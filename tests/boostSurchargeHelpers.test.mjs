@@ -23,6 +23,7 @@ import {
   applyBoostSurcharge,
   buildBoostSurchargePayload,
   resolveBoostSurcharge,
+  isBoostOrderFormComplete,
 } from '../src/utils/boostSurchargeHelpers.js';
 
 describe('1. Constants & scope detection', () => {
@@ -243,5 +244,72 @@ describe('4. Pricing math, payload builder & order parser', () => {
 
     assert.equal(resolveBoostSurcharge({ loginMethod: 'Garena', username: 'legacy' }), null);
     assert.deepEqual(buildBoostSurchargePayload(createInitialBoostSurchargeState(), 100000), {});
+  });
+});
+
+describe('5. Boost modal payment readiness (isBoostOrderFormComplete)', () => {
+  const validBase = {
+    activePrice: 40000,
+    pointsError: '',
+    needsSurcharge: true,
+    surchargeValid: true,
+    requireLogin: true,
+    username: 'player01',
+    password: 'secret',
+    eventCode: '',
+    urgency: 'urgent',
+  };
+
+  it('returns false when activePrice <= 0 or pointsError is non-empty', () => {
+    assert.equal(isBoostOrderFormComplete({ ...validBase, activePrice: 0 }), false);
+    assert.equal(isBoostOrderFormComplete({ ...validBase, activePrice: -1000 }), false);
+    assert.equal(isBoostOrderFormComplete({ ...validBase, pointsError: 'Rank không hợp lệ' }), false);
+  });
+
+  it('returns false when needsSurcharge is true and surchargeValid is false', () => {
+    assert.equal(isBoostOrderFormComplete({ ...validBase, surchargeValid: false }), false);
+  });
+
+  it('returns false when urgency is empty or invalid', () => {
+    assert.equal(isBoostOrderFormComplete({ ...validBase, urgency: '' }), false);
+    assert.equal(isBoostOrderFormComplete({ ...validBase, urgency: 'fast' }), false);
+  });
+
+  it('returns false when requireLogin is true and username/password are blank or whitespace', () => {
+    assert.equal(isBoostOrderFormComplete({ ...validBase, username: '' }), false);
+    assert.equal(isBoostOrderFormComplete({ ...validBase, username: '   ' }), false);
+    assert.equal(isBoostOrderFormComplete({ ...validBase, password: '' }), false);
+    assert.equal(isBoostOrderFormComplete({ ...validBase, password: '   ' }), false);
+  });
+
+  it('returns false when requireLogin is false and eventCode is blank or whitespace', () => {
+    assert.equal(
+      isBoostOrderFormComplete({ ...validBase, requireLogin: false, username: '', password: '', eventCode: '' }),
+      false
+    );
+    assert.equal(
+      isBoostOrderFormComplete({ ...validBase, requireLogin: false, username: '', password: '', eventCode: '   ' }),
+      false
+    );
+  });
+
+  it('returns true when all required fields are valid for all service types', () => {
+    assert.equal(isBoostOrderFormComplete(validBase), true);
+    assert.equal(
+      isBoostOrderFormComplete({ ...validBase, needsSurcharge: false, surchargeValid: false, urgency: 'chill' }),
+      true
+    );
+    assert.equal(
+      isBoostOrderFormComplete({
+        ...validBase,
+        needsSurcharge: false,
+        requireLogin: false,
+        username: '',
+        password: '',
+        eventCode: 'EVT-12345',
+        urgency: 'chill',
+      }),
+      true
+    );
   });
 });
