@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  LAST_BANK_DONOR_STORAGE_KEY,
   extractTikTokUsername,
   filterAndRankDonorSuggestions,
   isBlockedAdminDonor,
+  parseSavedBankDonor,
   resolveBankDonorIdentity,
   resolveDonatePaymentState,
   sanitizePostgrestIlikeTerm,
+  serializeSavedBankDonor,
 } from '../src/utils/donatePaymentHelpers.js';
 
 test('khách chưa đăng nhập luôn dùng QR và ẩn tùy chọn Ví Shop', () => {
@@ -244,4 +247,33 @@ test('sanitizePostgrestIlikeTerm & filterAndRankDonorSuggestions tìm nhanh, b�
   // Blocked admin / discord / anonymous never appear
   assert.deepEqual(filterAndRankDonorSuggestions(pool, 'admin', 6), []);
   assert.deepEqual(filterAndRankDonorSuggestions(pool, 'kyone', 6), []);
+});
+
+test('serializeSavedBankDonor & parseSavedBankDonor lưu nhớ an toàn và từ chối dữ liệu bẩn/admin', () => {
+  assert.equal(LAST_BANK_DONOR_STORAGE_KEY, 'shop_last_bank_donor_v1');
+  const ttRaw = serializeSavedBankDonor({
+    mode: 'tiktok',
+    user_id: '@yu.ntt',
+    nickname: 'Yu',
+    avatar_url: 'https://example.com/yu.png',
+  });
+  assert.deepEqual(parseSavedBankDonor(ttRaw), {
+    mode: 'tiktok',
+    user_id: 'yu.ntt',
+    nickname: 'Yu',
+    avatar_url: 'https://example.com/yu.png',
+  });
+
+  const anonRaw = serializeSavedBankDonor({ mode: 'anonymous', anonymousName: 'Mạnh Thường Quân' });
+  assert.deepEqual(parseSavedBankDonor(anonRaw), {
+    mode: 'anonymous',
+    anonymousName: 'Mạnh Thường Quân',
+  });
+
+  assert.equal(serializeSavedBankDonor({ mode: 'tiktok', user_id: 'kyone2408', nickname: 'Admin' }), null);
+  assert.equal(serializeSavedBankDonor({ mode: 'tiktok', user_id: 'discord_123', nickname: 'DC' }), null);
+  assert.equal(serializeSavedBankDonor({ mode: 'tiktok', user_id: 'an_danh_abc', nickname: 'ABC' }), null);
+  assert.equal(serializeSavedBankDonor({ mode: 'anonymous', anonymousName: 'Admin' }), null);
+  assert.equal(serializeSavedBankDonor({ mode: 'anonymous', anonymousName: '   ' }), null);
+  assert.equal(parseSavedBankDonor('{bad json'), null);
 });

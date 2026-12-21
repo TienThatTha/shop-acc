@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  QrCode, CheckCircle2, AlertCircle, Copy, Wallet, Music2,
+  QrCode, CheckCircle2, AlertCircle, Copy, Wallet, Music2, ClipboardPaste,
   ShieldCheck, Clock, Link as LinkIcon, RefreshCw, X, Sparkles, Volume2, Square, Lock, Unlock, Check, ChevronDown, Award
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
@@ -18,13 +18,16 @@ import {
 } from '../utils/youtubeSongFilter';
 import {
   ANONYMOUS_DONOR_NICKNAME,
+  LAST_BANK_DONOR_STORAGE_KEY,
   extractTikTokUsername,
   filterAndRankDonorSuggestions,
   isAnonymousUid,
   isBlockedAdminDonor,
+  parseSavedBankDonor,
   resolveBankDonorIdentity,
   resolveDonatePaymentState,
-  sanitizePostgrestIlikeTerm
+  sanitizePostgrestIlikeTerm,
+  serializeSavedBankDonor
 } from '../utils/donatePaymentHelpers';
 import { isValidTikTokHandle } from '../utils/tiktokProfileParser';
 
@@ -226,6 +229,17 @@ const DonateLiveScreen = ({
   const lookupCacheRef = useRef(new Map());
   const tiktokProfileCacheRef = useRef(new Map());
   const immediateLookupRef = useRef(false);
+  const tiktokInputRef = useRef(null);
+  const hasRestoredDonorRef = useRef(false);
+
+  const saveLastDonorToStorage = (payload) => {
+    try {
+      const serialized = serializeSavedBankDonor(payload);
+      if (serialized) {
+        window.localStorage.setItem(LAST_BANK_DONOR_STORAGE_KEY, serialized);
+      }
+    } catch { /* ignore storage quota/privacy mode */ }
+  };
 
   const lookupTikTokProfileLive = async (rawQuery) => {
     const key = String(rawQuery || '').trim().toLowerCase();
@@ -266,16 +280,49 @@ const DonateLiveScreen = ({
   const handleSelectSuggestion = (p) => {
     setSelectedDonor(p);
     setSuggestions([]);
+    saveLastDonorToStorage({
+      mode: 'tiktok',
+      user_id: p.user_id,
+      nickname: p.nickname,
+      avatar_url: p.avatar_url,
+    });
     if (!sanitizePublicAvatarUrl(p?.avatar_url) && isValidTikTokHandle(p?.user_id)) {
       lookupTikTokProfileLive(p.user_id).then((profile) => {
         const freshAv = sanitizePublicAvatarUrl(profile?.avatar_url);
         if (!freshAv) return;
+        saveLastDonorToStorage({
+          mode: 'tiktok',
+          user_id: p.user_id,
+          nickname: profile.nickname || p.nickname,
+          avatar_url: freshAv,
+        });
         setSelectedDonor((cur) =>
           cur && String(cur.user_id || '').toLowerCase() === String(p.user_id || '').toLowerCase()
             ? { ...cur, avatar_url: freshAv }
             : cur
         );
       });
+    }
+  };
+
+  const handleQuickPaste = async () => {
+    try {
+      if (!navigator?.clipboard?.readText) {
+        tiktokInputRef.current?.focus();
+        showToast('Nhấn giữ vào ô nhập rồi chọn Dán nhé!', 'info');
+        return;
+      }
+      const text = String(await navigator.clipboard.readText() || '').trim();
+      if (!text) {
+        showToast('Bộ nhớ tạm đang trống, hãy copy link hoặc @ID TikTok trước nhé!', 'error');
+        tiktokInputRef.current?.focus();
+        return;
+      }
+      handleTiktokInputChange(text);
+      tiktokInputRef.current?.blur();
+    } catch {
+      tiktokInputRef.current?.focus();
+      showToast('Nhấn giữ vào ô nhập rồi chọn Dán nhé!', 'info');
     }
   };
 
@@ -421,6 +468,48 @@ const DonateLiveScreen = ({
     });
   }, [linkedUid, bossPlayerSummary?.nickname, bossPlayerSummary?.avatar_url]);
 
+  useEffect(() => {
+    if (linkedUid || hasRestoredDonorRef.current) return;
+    hasRestoredDonorRef.current = true;
+    let saved = null;
+    try {
+      saved = parseSavedBankDonor(window.localStorage.getItem(LAST_BANK_DONOR_STORAGE_KEY));
+    } catch {
+      saved = null;
+    }
+    if (!saved) return;
+    if (saved.mode === 'anonymous') {
+      setIsAnonymous(true);
+      setAnonymousName(saved.anonymousName);
+      return;
+    }
+    setSelectedDonor({
+      user_id: saved.user_id,
+      nickname: saved.nickname,
+      avatar_url: saved.avatar_url || fallbackAvatarSvg(saved.user_id),
+    });
+    if (!sanitizePublicAvatarUrl(saved.avatar_url) && isValidTikTokHandle(saved.user_id)) {
+      fetch('/api/tiktok-profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: saved.user_id }),
+      })
+        .then((resp) => (resp.ok && (resp.headers.get('content-type') || '').includes('application/json') ? resp.json() : null))
+        .then((data) => {
+          const freshAv = sanitizePublicAvatarUrl(data?.profile?.avatar_url);
+          if (!data?.found || !freshAv) return;
+          const freshNick = String(data.profile.nickname || saved.nickname).trim();
+          saveLastDonorToStorage({ mode: 'tiktok', user_id: saved.user_id, nickname: freshNick, avatar_url: freshAv });
+          setSelectedDonor((cur) =>
+            cur && String(cur.user_id || '').toLowerCase() === saved.user_id.toLowerCase()
+              ? { ...cur, nickname: freshNick, avatar_url: freshAv }
+              : cur
+          );
+        })
+        .catch(() => {});
+    }
+  }, [linkedUid]);
+
   const parsedTiktokInput = useMemo(() => extractTikTokUsername(tiktokInput), [tiktokInput]);
 
   const handleTiktokInputChange = (val) => {
@@ -459,6 +548,12 @@ const DonateLiveScreen = ({
           setShortUrlWarning(false);
           setSelectedDonor(profile);
           setSuggestions([]);
+          saveLastDonorToStorage({
+            mode: 'tiktok',
+            user_id: profile.user_id,
+            nickname: profile.nickname,
+            avatar_url: profile.avatar_url,
+          });
         }
       });
       return () => {
@@ -872,6 +967,11 @@ const DonateLiveScreen = ({
     const donorNick = finalDonor.nickname;
     const donorAvatar = finalDonor.avatarUrl;
     const donorIsAnon = finalDonor.isAnonymous;
+    saveLastDonorToStorage(
+      donorIsAnon
+        ? { mode: 'anonymous', anonymousName: donorNick }
+        : { mode: 'tiktok', user_id: donorUid, nickname: donorNick, avatar_url: donorAvatar }
+    );
     setSubmittedDonorNick(donorNick);
 
     if (paymentState.effectiveMethod === 'wallet') {
@@ -1307,7 +1407,7 @@ const DonateLiveScreen = ({
                           <span>Liên kết tài khoản</span>
                         </button>
                       )}
-                      <label className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer select-none transition-colors duration-150 ${
+                      <label className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer select-none transition-colors duration-150 ${
                         isAnonymous
                           ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
                           : 'bg-[#EEF1F5] text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:border-[#0A58CA]/50'
@@ -1341,7 +1441,7 @@ const DonateLiveScreen = ({
                         <button
                           type="button"
                           onClick={() => setIsAnonymous(false)}
-                          className="btn-surface-secondary rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
+                          className="btn-surface-secondary rounded-full !min-h-[38px] !px-3.5 !py-1 text-xs shrink-0"
                         >
                           Bỏ ẩn danh
                         </button>
@@ -1355,7 +1455,7 @@ const DonateLiveScreen = ({
                         value={anonymousName}
                         onChange={(e) => setAnonymousName(e.target.value)}
                         placeholder="Nhập tên muốn hiển thị (bắt buộc để tránh trùng)…"
-                        className="input-light w-full px-3 py-2 min-h-[38px] text-xs"
+                        className="input-light w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm"
                       />
                       {isBlockedAdminDonor('', anonymousName) ? (
                         <p className="text-[11px] text-[#B45309] font-medium flex items-center gap-1">
@@ -1397,8 +1497,9 @@ const DonateLiveScreen = ({
                           onClick={() => {
                             setSelectedDonor(null);
                             setSuggestions([]);
+                            setTimeout(() => tiktokInputRef.current?.focus(), 0);
                           }}
-                          className="btn-surface-secondary rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
+                          className="btn-surface-secondary rounded-full !min-h-[38px] !px-3.5 !py-1 text-xs shrink-0"
                         >
                           Đổi
                         </button>
@@ -1406,20 +1507,43 @@ const DonateLiveScreen = ({
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      <div className="relative">
-                        <input
-                          id="donate-tiktok-id"
-                          type="text"
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={tiktokInput}
-                          onChange={(e) => handleTiktokInputChange(e.target.value)}
-                          placeholder="Nhập @ID hoặc dán link TikTok (VD: nguyenvana)…"
-                          className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm pr-10"
-                        />
-                        {isLookingUp && (
-                          <RefreshCw size={14} className="animate-spin text-[#0A58CA] absolute right-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                        )}
+                      <div className="flex items-stretch gap-2">
+                        <div className="relative flex-1 min-w-0">
+                          <input
+                            ref={tiktokInputRef}
+                            id="donate-tiktok-id"
+                            type="text"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={tiktokInput}
+                            onChange={(e) => handleTiktokInputChange(e.target.value)}
+                            placeholder="Nhập @ID hoặc dán link TikTok…"
+                            className="input-light w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm pr-10"
+                          />
+                          {isLookingUp ? (
+                            <RefreshCw size={15} className="animate-spin text-[#0A58CA] absolute right-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                          ) : tiktokInput ? (
+                            <button
+                              type="button"
+                              aria-label="Xóa nội dung"
+                              onClick={() => {
+                                handleTiktokInputChange('');
+                                tiktokInputRef.current?.focus();
+                              }}
+                              className="w-8 h-8 flex items-center justify-center rounded-lg text-[#6B7280] hover:text-[#0D1117] hover:bg-[#EEF1F5] absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors duration-150"
+                            >
+                              <X size={15} aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleQuickPaste}
+                          className="btn-surface-secondary rounded-xl !min-h-[44px] !px-3.5 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 active:scale-[0.96]"
+                        >
+                          <ClipboardPaste size={15} aria-hidden="true" />
+                          <span>Dán</span>
+                        </button>
                       </div>
 
                       {isBlockedAdminInput ? (
@@ -1458,7 +1582,7 @@ const DonateLiveScreen = ({
                                 key={p.user_id}
                                 type="button"
                                 onClick={() => handleSelectSuggestion(p)}
-                                className="w-full flex items-center justify-between gap-2.5 px-3 py-2 hover:bg-[#F6F7F9] text-left transition-colors duration-150"
+                                className="w-full flex items-center justify-between gap-2.5 min-h-[52px] px-3 py-2.5 hover:bg-[#F6F7F9] active:bg-[#EEF1F5] text-left transition-colors duration-150"
                               >
                                 <div className="flex items-center gap-2.5 min-w-0">
                                   <img

@@ -246,3 +246,56 @@ export function filterAndRankDonorSuggestions(candidates, query, limit = 6) {
     ...(entry.fromTikTok ? { fromTikTok: true } : {}),
   }));
 }
+
+export const LAST_BANK_DONOR_STORAGE_KEY = 'shop_last_bank_donor_v1';
+
+export function serializeSavedBankDonor(donor) {
+  if (!donor || typeof donor !== 'object') return null;
+  if (donor.mode === 'anonymous') {
+    const anonymousName = String(donor.anonymousName || '').trim().slice(0, 60);
+    if (!anonymousName || anonymousName.toLowerCase() === ANONYMOUS_DONOR_UID) return null;
+    if (isBlockedAdminDonor('', anonymousName)) return null;
+    return JSON.stringify({ mode: 'anonymous', anonymousName });
+  }
+  if (donor.mode === 'tiktok') {
+    const userId = String(donor.user_id || '').trim().replace(/^@+/, '');
+    if (!userId || userId.toLowerCase().startsWith('discord_') || isAnonymousUid(userId)) return null;
+    const nickname = String(donor.nickname || userId).trim().slice(0, 80) || userId;
+    if (isBlockedAdminDonor(userId, nickname)) return null;
+    const avatarUrl = String(donor.avatar_url || '').trim();
+    const safeAv = /^https?:\/\//i.test(avatarUrl) && !avatarUrl.includes('api.dicebear.com') && !avatarUrl.includes('ui-avatars.com')
+      ? avatarUrl
+      : '';
+    return JSON.stringify({ mode: 'tiktok', user_id: userId, nickname, avatar_url: safeAv });
+  }
+  return null;
+}
+
+export function parseSavedBankDonor(rawJson) {
+  if (!rawJson || typeof rawJson !== 'string') return null;
+  let obj = null;
+  try {
+    obj = JSON.parse(rawJson);
+  } catch {
+    return null;
+  }
+  if (!obj || typeof obj !== 'object') return null;
+  if (obj.mode === 'anonymous') {
+    const anonymousName = String(obj.anonymousName || '').trim().slice(0, 60);
+    if (!anonymousName || anonymousName.toLowerCase() === ANONYMOUS_DONOR_UID) return null;
+    if (isBlockedAdminDonor('', anonymousName)) return null;
+    return { mode: 'anonymous', anonymousName };
+  }
+  if (obj.mode === 'tiktok') {
+    const userId = String(obj.user_id || '').trim().replace(/^@+/, '');
+    if (!userId || userId.toLowerCase().startsWith('discord_') || isAnonymousUid(userId)) return null;
+    const nickname = String(obj.nickname || userId).trim().slice(0, 80) || userId;
+    if (isBlockedAdminDonor(userId, nickname)) return null;
+    const avatarUrl = String(obj.avatar_url || '').trim();
+    const safeAv = /^https?:\/\//i.test(avatarUrl) && !avatarUrl.includes('api.dicebear.com') && !avatarUrl.includes('ui-avatars.com')
+      ? avatarUrl
+      : '';
+    return { mode: 'tiktok', user_id: userId, nickname, avatar_url: safeAv };
+  }
+  return null;
+}
