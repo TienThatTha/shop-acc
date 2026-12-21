@@ -149,7 +149,8 @@ const YouTubeLogo = ({ className = 'w-8 h-[22px]' }) => (
   </svg>
 );
 
-const fallbackAvatarSvg = () => '/mystery-avatar-ck.png';
+const fallbackAvatarSvg = (seed) =>
+  `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(seed || 'donor')}`;
 
 const sanitizePublicAvatarUrl = (rawUrl) => {
   const u = String(rawUrl || '').trim();
@@ -406,7 +407,7 @@ const DonateLiveScreen = ({
 
     const localMatches = filterAndRankDonorSuggestions(knownDonors, raw, 6);
     if (localMatches.length > 0) {
-      setSuggestions(localMatches.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg() })));
+      setSuggestions(localMatches.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg(r.user_id) })));
     }
 
     if (lookupCacheRef.current.has(raw)) {
@@ -415,7 +416,7 @@ const DonateLiveScreen = ({
         raw,
         6
       );
-      setSuggestions(merged.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg() })));
+      setSuggestions(merged.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg(r.user_id) })));
       setIsLookingUp(false);
       setHasSearchedLookup(true);
       return undefined;
@@ -458,7 +459,7 @@ const DonateLiveScreen = ({
         const rankedAll = filterAndRankDonorSuggestions([...knownDonors, ...rankedDbOnly], raw, 6)
           .map((r) => ({
             ...r,
-            avatar_url: r.avatar_url || fallbackAvatarSvg()
+            avatar_url: r.avatar_url || fallbackAvatarSvg(r.user_id)
           }));
 
         if (lookupCacheRef.current.size >= 60) {
@@ -470,7 +471,7 @@ const DonateLiveScreen = ({
         setHasSearchedLookup(true);
       } catch {
         if (!cancelled) {
-          setSuggestions(localMatches.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg() })));
+          setSuggestions(localMatches.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg(r.user_id) })));
           setHasSearchedLookup(true);
         }
       } finally {
@@ -1240,21 +1241,12 @@ const DonateLiveScreen = ({
                   {isAnonymous ? (
                     <div className="p-3 rounded-xl bg-[#EEF1F5]/70 border border-[#CBD5E1] space-y-2.5">
                       <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src="/mystery-avatar-ck.png"
-                            alt={anonymousName.trim() || ANONYMOUS_DONOR_NICKNAME}
-                            width={36}
-                            height={36}
-                            className="w-9 h-9 rounded-full object-cover img-outline-light shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-[#0D1117] text-sm truncate">
-                              {anonymousName.trim() || 'Chế độ ẩn danh'}
-                            </div>
-                            <div className="text-xs text-[#6B7280] leading-snug">
-                              Avatar dấu ? bí ẩn • Không lộ @ID TikTok
-                            </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#0D1117] text-sm truncate">
+                            {anonymousName.trim() || 'Chế độ ẩn danh'}
+                          </div>
+                          <div className="text-xs text-[#6B7280] leading-snug">
+                            Không lộ @ID TikTok
                           </div>
                         </div>
                         <button
@@ -1358,11 +1350,11 @@ const DonateLiveScreen = ({
                         </p>
                       ) : !isLookingUp && hasSearchedLookup && suggestions.length === 0 && parsedTiktokInput.uid.length >= 2 ? (
                         <p className="text-xs text-[#6B7280] font-medium">
-                          Không tìm thấy tài khoản TikTok — sẽ tự dùng chế độ ẩn danh (avatar dấu ?) với tên <strong className="text-[#0D1117]">“{parsedTiktokInput.display}”</strong>.
+                          Không tìm thấy tài khoản TikTok — sẽ tự dùng chế độ ẩn danh với tên <strong className="text-[#0D1117]">“{parsedTiktokInput.display}”</strong>.
                         </p>
                       ) : !tiktokInput.trim() ? (
                         <p className="text-xs text-[#6B7280]">
-                          Nếu tìm không ra tài khoản TikTok, hệ thống sẽ tự dùng chế độ ẩn danh (avatar dấu ?) theo đúng tên bạn điền.
+                          Nếu tìm không ra tài khoản TikTok, hệ thống sẽ tự dùng chế độ ẩn danh theo đúng tên bạn điền.
                         </p>
                       ) : null}
 
