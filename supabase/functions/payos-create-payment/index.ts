@@ -38,6 +38,57 @@ const DONATE_MSG_BONUS_CHARS_PER_STEP = 50;
 const DONATE_MSG_HARD_CAP = 10000;
 
 const CUSTOM_VOICE_MIN_AMOUNT = 10000;
+const ANONYMOUS_DONOR_UID = 'an_danh';
+const ANONYMOUS_DONOR_NICKNAME = 'Ẩn Danh';
+const BLOCKED_ADMIN_DONOR_IDS = new Set(['kyone2408']);
+const TIKTOK_URL_HANDLE_RE = /(?:https?:\/\/)?(?:(?:www|m|vm|vt)\.)?tiktok\.com\/@([A-Za-z0-9._-]{1,64})/i;
+const TIKTOK_SHORT_URL_RE = /(?:https?:\/\/)?(?:vt|vm)\.tiktok\.com\/[A-Za-z0-9_-]+/i;
+
+function isBlockedAdminDonor(userId: unknown, nickname: unknown = ''): boolean {
+  const parsed = extractTikTokUsername(userId);
+  const uid = parsed.uid || String(userId || '').trim().replace(/^@+/, '').toLowerCase();
+  const nick = String(nickname || '').trim().toLowerCase();
+  if (uid && BLOCKED_ADMIN_DONOR_IDS.has(uid)) return true;
+  if (uid === 'admin' || nick === 'admin') return true;
+  return false;
+}
+
+function isAnonymousUid(uid: unknown): boolean {
+  const clean = String(uid || '').trim().toLowerCase();
+  return clean === ANONYMOUS_DONOR_UID || clean.startsWith(`${ANONYMOUS_DONOR_UID}_`);
+}
+
+function buildAnonymousUid(displayName: unknown): string {
+  const raw = String(displayName || '').trim();
+  if (!raw) return ANONYMOUS_DONOR_UID;
+  const slug = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  return slug ? `${ANONYMOUS_DONOR_UID}_${slug}` : ANONYMOUS_DONOR_UID;
+}
+
+function extractTikTokUsername(rawInput: unknown) {
+  const raw = String(rawInput || '').trim();
+  if (!raw) {
+    return { uid: '', display: '', extractedFromUrl: false, isShortUrl: false };
+  }
+  const urlMatch = raw.match(TIKTOK_URL_HANDLE_RE);
+  if (urlMatch && urlMatch[1]) {
+    const handle = urlMatch[1].trim();
+    return { uid: handle.toLowerCase(), display: handle, extractedFromUrl: true, isShortUrl: false };
+  }
+  if (TIKTOK_SHORT_URL_RE.test(raw)) {
+    return { uid: '', display: '', extractedFromUrl: false, isShortUrl: true };
+  }
+  const cleanedDisplay = raw.replace(/^@+/, '').trim();
+  return { uid: cleanedDisplay.toLowerCase(), display: cleanedDisplay, extractedFromUrl: false, isShortUrl: false };
+}
 const ALLOWED_TTS_VOICES = new Set([
   'hoaimy', 'namminh', 'gtts', 'tt_nu_vn', 'tt_nam_vn', 'hoaimy_hd', 'harper_vn', 'grant_vn',
   'grant_cskh', 'grant_narrator',
@@ -197,8 +248,12 @@ const YT_URL_IN_TITLE_RE =
   /(?:https?:\/\/|www\.|t\.me\/|zalo\.me\/|fb\.com\/|bit\.ly\/|tinyurl\.com\/|\b[a-z0-9-]{2,}\.(?:com|net|org|vn|io|xyz|club|bet|vip|win|info|top|co|me)\b)/i;
 const YT_PHONE_IN_TITLE_RE = /(?:\+?84|0)(?:[\s.\-_]*\d){8,10}\b/;
 
+const YT_MASKED_PROFANITY_RE =
+  /(?:^|[^\p{L}\p{N}])(?:c[*_.\-]+c|l[*_.\-]+[nz]|[dđ][*_.\-]+t|[dđ][*_.\-]+m|v[*_.\-]+l|c[*_.\-]+t|f[*_.\-]+(?:u[*_.\-]*)?ck|b[*_.\-]+tch)(?=$|[^\p{L}\p{N}])/iu;
+
 const YT_BANNED_ACCENTED_VN_TOKENS = new Set([
   'lồn', 'cặc', 'buồi', 'địt', 'đụ', 'đéo', 'đĩ', 'điếm',
+  'cứt', 'đcm', 'đmm', 'đm', 'loz', 'lòn', 'kặc', 'cặk', 'đjt', 'phò',
 ]);
 const YT_BANNED_ACCENTED_VN_PHRASES = [
   'vãi lồn', 'địt mẹ', 'đụ má', 'đụ mẹ', 'củ cặc', 'con cặc', 'cái lồn',
@@ -206,10 +261,14 @@ const YT_BANNED_ACCENTED_VN_PHRASES = [
   'làm đĩ', 'ngu ngục', 'chửi thề', 'nhạc chế tục', 'tiếng rên', 'tiếng hét',
   'clip nóng', 'lộ hàng', 'phản động', 'chống phá', 'kích dục', 'bán dâm',
   'ma túy', 'hàng trắng', 'tự tử', 'giết người',
+  'chết mẹ', 'đậu má', 'đậu mẹ', 'mẹ kiếp', 'con mẹ mày', 'con mẹ nó',
+  'chó đẻ', 'súc vật', 'súc sinh', 'khốn nạn', 'ăn cứt', 'mặt lồn', 'mặt cặc',
+  'bú cu', 'bú cặc', 'bú lồn', 'vãi cặc', 'vãi cứt', 'cái đéo', 'nhạc chửi', 'rap chửi',
 ];
 const YT_BANNED_UNAMBIGUOUS_TOKENS = new Set([
   'dm', 'dmm', 'vcl', 'vkl', 'vl', 'clm', 'clmm', 'cc',
-  'fuck', 'fucking', 'fucker', 'bitch', 'shit', 'cock', 'pussy',
+  'dcm', 'dcmm', 'dkm', 'dkmm', 'loz', 'ccmm', 'cmm', 'djt', 'djtme', 'ditme', 'duma', 'dume', 'vlon', 'vlin',
+  'fuck', 'fucking', 'fucker', 'bitch', 'shit', 'cock', 'pussy', 'cunt', 'motherfucker', 'whore', 'slut',
   'porn', 'pornhub', 'hentai', 'xxx', 'jav', 'nsfw', 'sex',
   'earrape', 'screamer', 'jumpscare', 'moaning',
   'kubet', 'sunwin', 'go88', 'hitclub', '789club', 'f8bet', 'jun88',
@@ -220,6 +279,9 @@ const YT_BANNED_ASCII_PHRASES = [
   'dit me', 'du ma', 'du me', 'du con me', 'dit con me',
   'con cac', 'cai lon', 'vai lon', 'cu cac',
   'mat day', 'oc cho', 'ngu nguc', 'cho chet', 'me may', 'bo may',
+  'chet me', 'dau ma', 'dau me', 'me kiep', 'con me may', 'con me no',
+  'cho de', 'suc vat', 'suc sinh', 'khon nan', 'an cut', 'mat lon', 'mat cac',
+  'bu cu', 'bu cac', 'bu lon', 'vai cac', 'vai cut', 'nhac chui', 'rap chui',
   'nha cai', 'tai xiu', 'ca do', 'ca cuoc', 'no hu', 'xoc dia',
   'ban dam', 'ma tuy', 'hang trang', 'tu tu', 'giet nguoi',
   'ear rape', 'bass boosted 1000', 'tieng ren', 'tieng het',
@@ -323,6 +385,9 @@ function validateYouTubeTitleAndChannel(title: string, channelTitle = ''): { ok:
     return { ok: false, error: 'Tên bài hát hoặc kênh chứa số điện thoại không phù hợp.' };
   }
   const nfcLower = combinedRaw.normalize('NFC').toLowerCase();
+  if (YT_MASKED_PROFANITY_RE.test(nfcLower)) {
+    return { ok: false, error: 'Tên bài hát hoặc kênh chứa nội dung không phù hợp trên sóng Live.' };
+  }
   const paddedNfc = ` ${nfcLower} `;
   for (const phrase of YT_BANNED_ACCENTED_VN_PHRASES) {
     if (paddedNfc.includes(phrase)) {
@@ -331,7 +396,12 @@ function validateYouTubeTitleAndChannel(title: string, channelTitle = ''): { ok:
   }
   const rawTokens = nfcLower.match(/[\p{L}\p{N}]+/gu) || [];
   for (const tok of rawTokens) {
-    if (YT_BANNED_ACCENTED_VN_TOKENS.has(tok) || YT_BANNED_RAW_UNACCENTED_TOKENS.has(tok)) {
+    const dedupTok = tok.replace(/(.)\1+/g, '$1');
+    if (
+      YT_BANNED_ACCENTED_VN_TOKENS.has(tok) ||
+      YT_BANNED_ACCENTED_VN_TOKENS.has(dedupTok) ||
+      YT_BANNED_RAW_UNACCENTED_TOKENS.has(tok)
+    ) {
       return { ok: false, error: 'Tên bài hát hoặc kênh chứa nội dung không phù hợp trên sóng Live.' };
     }
   }
@@ -348,7 +418,8 @@ function validateYouTubeTitleAndChannel(title: string, channelTitle = ''): { ok:
   }
   const asciiTokens = asciiCollapsed.match(/[a-z0-9+]+/g) || [];
   for (const tok of asciiTokens) {
-    if (YT_BANNED_UNAMBIGUOUS_TOKENS.has(tok)) {
+    const dedupTok = tok.replace(/(.)\1+/g, '$1');
+    if (YT_BANNED_UNAMBIGUOUS_TOKENS.has(tok) || YT_BANNED_UNAMBIGUOUS_TOKENS.has(dedupTok)) {
       return { ok: false, error: 'Tên bài hát hoặc kênh chứa nội dung không phù hợp trên sóng Live.' };
     }
   }
@@ -591,6 +662,7 @@ serve(async (req) => {
       tiktokUid,
       nickname,
       avatarUrl,
+      isAnonymous,
       donateMessage,
       ttsVoice,
       youtubeUrl
@@ -706,12 +778,30 @@ serve(async (req) => {
       }
 
       const parsedAmount = Math.floor(Number(amount) || 0);
-      const cleanUid = String(tiktokUid || '').trim().replace(/^@/, '').toLowerCase();
-      const cleanNick = String(nickname || cleanUid).trim().slice(0, 80) || cleanUid;
+      const parsedUid = extractTikTokUsername(tiktokUid);
+      const anonymousMode = Boolean(isAnonymous) || !parsedUid.uid || isAnonymousUid(parsedUid.uid) || parsedUid.isShortUrl;
+      const parsedNickUrl = extractTikTokUsername(nickname);
+      const rawCustomNick = String(nickname || '').trim().slice(0, 80);
+      const cleanNick = anonymousMode
+        ? ((!rawCustomNick || rawCustomNick.toLowerCase() === ANONYMOUS_DONOR_UID || parsedNickUrl.extractedFromUrl || parsedNickUrl.isShortUrl)
+            ? ANONYMOUS_DONOR_NICKNAME
+            : rawCustomNick)
+        : (parsedNickUrl.extractedFromUrl
+            ? parsedNickUrl.display
+            : (rawCustomNick || parsedUid.display || parsedUid.uid));
+      const cleanUid = anonymousMode
+        ? (cleanNick === ANONYMOUS_DONOR_NICKNAME
+            ? ANONYMOUS_DONOR_UID
+            : (isAnonymousUid(parsedUid.uid) ? parsedUid.uid : buildAnonymousUid(cleanNick)))
+        : parsedUid.uid;
 
-      if (!cleanUid) {
-        return new Response(JSON.stringify({ error: "Vui lòng nhập hoặc chọn @ID TikTok!" }), { status: 400, headers: corsHeaders });
+      if (!anonymousMode && isBlockedAdminDonor(parsedUid.uid)) {
+        return new Response(
+          JSON.stringify({ error: "Không thể chọn tài khoản Admin của kênh! Vui lòng nhập @ID TikTok của bạn hoặc chọn Donate ẩn danh." }),
+          { status: 400, headers: corsHeaders }
+        );
       }
+
       if (parsedAmount < 5000) {
         return new Response(JSON.stringify({ error: "Số tiền Donate Live tối thiểu là 5.000đ!" }), { status: 400, headers: corsHeaders });
       }
@@ -748,8 +838,8 @@ serve(async (req) => {
       const rawVoice = String(ttsVoice || 'tt_nu_vn').trim().toLowerCase();
       const cleanVoice = (parsedAmount >= CUSTOM_VOICE_MIN_AMOUNT && ALLOWED_TTS_VOICES.has(rawVoice)) ? rawVoice : 'tt_nu_vn';
 
-      let resolvedAvatarUrl = String(avatarUrl || '').trim();
-      if (!isUsablePublicAvatar(resolvedAvatarUrl)) {
+      let resolvedAvatarUrl = anonymousMode ? '' : String(avatarUrl || '').trim();
+      if (!anonymousMode && !isUsablePublicAvatar(resolvedAvatarUrl)) {
         resolvedAvatarUrl = '';
         try {
           const { data: gpRow } = await supabaseAdmin
@@ -792,7 +882,7 @@ serve(async (req) => {
       const txData = {
         id: txId,
         user: userRow.name || userRow.phone || cleanNick,
-        action: `Donate Live [@${cleanUid}]${verifiedYoutubeSong ? ' + Nhạc YT' : ''}`,
+        action: `Donate Live [${anonymousMode ? cleanNick : '@' + cleanUid}]${verifiedYoutubeSong ? ' + Nhạc YT' : ''}`,
         amount: parsedAmount,
         date: nowDateStr,
         status: 'Thành công',
@@ -838,6 +928,7 @@ serve(async (req) => {
             transaction_ref: orderId,
             message: msgCheck.cleaned,
             tts_voice: cleanVoice,
+            is_anonymous: anonymousMode,
             ...(verifiedYoutubeSong ? { youtube_song: verifiedYoutubeSong } : {}),
             avatar_url: resolvedAvatarUrl,
             web_user_id: authUser.id,
@@ -1104,12 +1195,30 @@ serve(async (req) => {
 
     if (purpose === 'live_donate') {
       const parsedAmount = Math.floor(Number(amount) || 0);
-      const cleanUid = String(tiktokUid || '').trim().replace(/^@/, '').toLowerCase();
-      const cleanNick = String(nickname || cleanUid).trim().slice(0, 80) || cleanUid;
+      const parsedUid = extractTikTokUsername(tiktokUid);
+      const anonymousMode = Boolean(isAnonymous) || !parsedUid.uid || isAnonymousUid(parsedUid.uid) || parsedUid.isShortUrl;
+      const parsedNickUrl = extractTikTokUsername(nickname);
+      const rawCustomNick = String(nickname || '').trim().slice(0, 80);
+      const cleanNick = anonymousMode
+        ? ((!rawCustomNick || rawCustomNick.toLowerCase() === ANONYMOUS_DONOR_UID || parsedNickUrl.extractedFromUrl || parsedNickUrl.isShortUrl)
+            ? ANONYMOUS_DONOR_NICKNAME
+            : rawCustomNick)
+        : (parsedNickUrl.extractedFromUrl
+            ? parsedNickUrl.display
+            : (rawCustomNick || parsedUid.display || parsedUid.uid));
+      const cleanUid = anonymousMode
+        ? (cleanNick === ANONYMOUS_DONOR_NICKNAME
+            ? ANONYMOUS_DONOR_UID
+            : (isAnonymousUid(parsedUid.uid) ? parsedUid.uid : buildAnonymousUid(cleanNick)))
+        : parsedUid.uid;
 
-      if (!cleanUid) {
-        return new Response(JSON.stringify({ error: "Vui lòng nhập hoặc chọn @ID TikTok!" }), { status: 400, headers: corsHeaders });
+      if (!anonymousMode && isBlockedAdminDonor(parsedUid.uid)) {
+        return new Response(
+          JSON.stringify({ error: "Không thể chọn tài khoản Admin của kênh! Vui lòng nhập @ID TikTok của bạn hoặc chọn Donate ẩn danh." }),
+          { status: 400, headers: corsHeaders }
+        );
       }
+
       if (parsedAmount < 5000) {
         return new Response(JSON.stringify({ error: "Số tiền Donate Live tối thiểu là 5.000đ!" }), { status: 400, headers: corsHeaders });
       }
@@ -1143,8 +1252,8 @@ serve(async (req) => {
         };
       }
 
-      let resolvedAvatarUrl = String(avatarUrl || '').trim();
-      if (!isUsablePublicAvatar(resolvedAvatarUrl)) {
+      let resolvedAvatarUrl = anonymousMode ? '' : String(avatarUrl || '').trim();
+      if (!anonymousMode && !isUsablePublicAvatar(resolvedAvatarUrl)) {
         resolvedAvatarUrl = '';
         try {
           const { data: gpRow } = await supabaseAdmin
@@ -1185,6 +1294,7 @@ serve(async (req) => {
           tiktok_uid: cleanUid,
           nickname: cleanNick,
           avatar_url: resolvedAvatarUrl,
+          is_anonymous: anonymousMode,
           message: msgCheck.cleaned,
           tts_voice: cleanVoice,
           ...(verifiedYoutubeSong ? { youtube_song: verifiedYoutubeSong } : {}),

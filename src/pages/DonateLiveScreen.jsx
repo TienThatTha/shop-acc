@@ -16,7 +16,13 @@ import {
   extractYouTubeVideoId,
   formatDurationMMSS
 } from '../utils/youtubeSongFilter';
-import { resolveDonatePaymentState } from '../utils/donatePaymentHelpers';
+import {
+  ANONYMOUS_DONOR_NICKNAME,
+  extractTikTokUsername,
+  isBlockedAdminDonor,
+  resolveBankDonorIdentity,
+  resolveDonatePaymentState
+} from '../utils/donatePaymentHelpers';
 
 const QUICK_AMOUNTS = [10000, 20000, 50000, 100000, 200000, 500000];
 const DEFAULT_VOICE_ID = 'tt_nu_vn';
@@ -140,8 +146,7 @@ const YouTubeLogo = ({ className = 'w-8 h-[22px]' }) => (
   </svg>
 );
 
-const fallbackAvatarSvg = (seed) =>
-  `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(seed || 'donor')}`;
+const fallbackAvatarSvg = () => '/mystery-avatar-ck.png';
 
 const sanitizePublicAvatarUrl = (rawUrl) => {
   const u = String(rawUrl || '').trim();
@@ -180,6 +185,12 @@ const DonateLiveScreen = ({
   const [suggestions, setSuggestions] = useState([]);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [selectedDonor, setSelectedDonor] = useState(null);
+  const [isAnonymous, setIsAnonymous] = useState(false);
+  const [anonymousName, setAnonymousName] = useState('');
+  const [extractedLinkHint, setExtractedLinkHint] = useState('');
+  const [shortUrlWarning, setShortUrlWarning] = useState(false);
+  const [hasSearchedLookup, setHasSearchedLookup] = useState(false);
+  const [submittedDonorNick, setSubmittedDonorNick] = useState('');
 
   const [amountInput, setAmountInput] = useState('50000');
   const [messageInput, setMessageInput] = useState('');
@@ -215,13 +226,6 @@ const DonateLiveScreen = ({
     songTitle: '',
     showToast: null
   });
-  latestConfirmCtxRef.current = {
-    amount: payosData?.amount || 0,
-    nickname: selectedDonor?.nickname || customNick.trim() || tiktokInput.trim().replace(/^@/, '') || 'Bạn',
-    message: messageInput.trim(),
-    songTitle: isYoutubeEnabled && youtubeStatus === 'valid' ? (youtubeInfo?.title || '') : '',
-    showToast
-  };
 
   useEffect(() => {
     const raw = youtubeInput.trim();
@@ -348,7 +352,7 @@ const DonateLiveScreen = ({
   };
 
   useEffect(() => {
-    if (!linkedUid) return;
+    if (!linkedUid || isBlockedAdminDonor(linkedUid, bossPlayerSummary?.nickname)) return;
     setSelectedDonor({
       user_id: linkedUid,
       nickname: bossPlayerSummary?.nickname || linkedUid,
@@ -357,18 +361,46 @@ const DonateLiveScreen = ({
     });
   }, [linkedUid, bossPlayerSummary?.nickname, bossPlayerSummary?.avatar_url]);
 
+  const parsedTiktokInput = useMemo(() => extractTikTokUsername(tiktokInput), [tiktokInput]);
+
+  const handleTiktokInputChange = (val) => {
+    const parsed = extractTikTokUsername(val);
+    if (parsed.extractedFromUrl) {
+      setTiktokInput(`@${parsed.display}`);
+      setExtractedLinkHint(`@${parsed.display}`);
+      setShortUrlWarning(false);
+    } else {
+      setTiktokInput(val);
+      setExtractedLinkHint('');
+      setShortUrlWarning(parsed.isShortUrl);
+    }
+    setHasSearchedLookup(false);
+  };
+
   useEffect(() => {
-    if (linkedUid || selectedDonor) return undefined;
-    const raw = tiktokInput.trim().replace(/^@/, '').replace(/[(),]/g, '').toLowerCase();
+    if (isAnonymous || linkedUid || selectedDonor) {
+      setSuggestions([]);
+      setIsLookingUp(false);
+      return undefined;
+    }
+    const raw = parsedTiktokInput.uid.replace(/[(),]/g, '');
     if (raw.length < 3) {
       setSuggestions([]);
       setIsLookingUp(false);
+      setHasSearchedLookup(false);
+      return undefined;
+    }
+    if (isBlockedAdminDonor(raw, parsedTiktokInput.display)) {
+      setSuggestions([]);
+      setIsLookingUp(false);
+      setHasSearchedLookup(true);
       return undefined;
     }
 
     if (lookupCacheRef.current.has(raw)) {
       setSuggestions(lookupCacheRef.current.get(raw));
       setIsLookingUp(false);
+      setHasSearchedLookup(true);
       return undefined;
     }
 
@@ -385,6 +417,7 @@ const DonateLiveScreen = ({
 
         if (cancelled) return;
         const mapped = (rows || [])
+          .filter((r) => !isBlockedAdminDonor(r.user_id, r.nickname))
           .sort((a, b) => (a.user_id === raw ? -1 : b.user_id === raw ? 1 : 0))
           .map((r) => ({
             user_id: r.user_id,
@@ -397,8 +430,12 @@ const DonateLiveScreen = ({
         }
         lookupCacheRef.current.set(raw, mapped);
         setSuggestions(mapped);
+        setHasSearchedLookup(true);
       } catch {
-        if (!cancelled) setSuggestions([]);
+        if (!cancelled) {
+          setSuggestions([]);
+          setHasSearchedLookup(true);
+        }
       } finally {
         if (!cancelled) setIsLookingUp(false);
       }
@@ -408,7 +445,7 @@ const DonateLiveScreen = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [tiktokInput, linkedUid, selectedDonor]);
+  }, [parsedTiktokInput.uid, parsedTiktokInput.display, isAnonymous, linkedUid, selectedDonor]);
 
   useEffect(() => {
     let active = true;
@@ -549,9 +586,31 @@ const DonateLiveScreen = ({
     }
   }, [isCustomVoiceExpanded]);
 
-  const activeDonorUid = selectedDonor?.user_id || tiktokInput.trim().replace(/^@/, '').toLowerCase();
-  const activeDonorNick = selectedDonor?.nickname || customNick.trim() || tiktokInput.trim().replace(/^@/, '') || activeDonorUid;
-  const activeDonorAvatar = selectedDonor?.avatar_url || '';
+  const isBlockedAdminInput = useMemo(
+    () => !isAnonymous && !selectedDonor && isBlockedAdminDonor(parsedTiktokInput.uid, tiktokInput),
+    [isAnonymous, selectedDonor, parsedTiktokInput.uid, tiktokInput]
+  );
+
+  const exactSuggestedDonor = useMemo(() => {
+    if (isAnonymous || selectedDonor || !parsedTiktokInput.uid) return null;
+    return suggestions.find((s) => String(s.user_id || '').toLowerCase() === parsedTiktokInput.uid) || null;
+  }, [isAnonymous, selectedDonor, suggestions, parsedTiktokInput.uid]);
+
+  const previewDonor = useMemo(() => resolveBankDonorIdentity({
+    isAnonymous,
+    selectedDonor,
+    matchedDonor: exactSuggestedDonor,
+    customNick,
+    anonymousName,
+  }), [isAnonymous, selectedDonor, exactSuggestedDonor, customNick, anonymousName]);
+
+  latestConfirmCtxRef.current = {
+    amount: payosData?.amount || 0,
+    nickname: submittedDonorNick || previewDonor.nickname || 'Bạn',
+    message: messageInput.trim(),
+    songTitle: isYoutubeEnabled && youtubeStatus === 'valid' ? (youtubeInfo?.title || '') : '',
+    showToast
+  };
 
   const paymentState = resolveDonatePaymentState({
     currentUser,
@@ -572,8 +631,8 @@ const DonateLiveScreen = ({
 
   const handleSubmitDonate = async (e) => {
     e.preventDefault();
-    if (!activeDonorUid) {
-      showToast('Vui lòng nhập @ID TikTok của bạn để hiển thị trên bảng vinh danh!', 'error');
+    if (isBlockedAdminInput) {
+      showToast('Không thể chọn tài khoản Admin của kênh! Vui lòng nhập @ID TikTok của bạn hoặc tích Donate ẩn danh.', 'error');
       return;
     }
     if (!parsedAmtInfo.ok) {
@@ -602,8 +661,39 @@ const DonateLiveScreen = ({
 
     const validYoutubeSong = isYoutubeEnabled && youtubeStatus === 'valid' && youtubeInfo?.url ? youtubeInfo : null;
 
+    setIsSubmitting(true);
+    let matchedDonor = exactSuggestedDonor;
+    if (!isAnonymous && !selectedDonor && !matchedDonor && parsedTiktokInput.uid && !isBlockedAdminDonor(parsedTiktokInput.uid)) {
+      try {
+        const { data: exactRow } = await supabase
+          .from('game_players')
+          .select('user_id, nickname, avatar_url')
+          .eq('user_id', parsedTiktokInput.uid)
+          .maybeSingle();
+        if (exactRow?.user_id && !isBlockedAdminDonor(exactRow.user_id, exactRow.nickname)) {
+          matchedDonor = {
+            user_id: exactRow.user_id,
+            nickname: exactRow.nickname || exactRow.user_id,
+            avatar_url: exactRow.avatar_url || ''
+          };
+        }
+      } catch { /* fallback to anonymous */ }
+    }
+
+    const finalDonor = resolveBankDonorIdentity({
+      isAnonymous,
+      selectedDonor,
+      matchedDonor,
+      customNick,
+      anonymousName,
+    });
+    const donorUid = finalDonor.uid;
+    const donorNick = finalDonor.nickname;
+    const donorAvatar = finalDonor.avatarUrl;
+    const donorIsAnon = finalDonor.isAnonymous;
+    setSubmittedDonorNick(donorNick);
+
     if (paymentState.effectiveMethod === 'wallet') {
-      setIsSubmitting(true);
       setDonateSuccessData(null);
       try {
         const { data: sessionData } = await supabase.auth.getSession();
@@ -619,9 +709,10 @@ const DonateLiveScreen = ({
           body: {
             purpose: 'live_donate_wallet',
             amount: parsedAmtInfo.amount,
-            tiktokUid: activeDonorUid,
-            nickname: activeDonorNick,
-            avatarUrl: activeDonorAvatar,
+            tiktokUid: donorUid,
+            nickname: donorNick,
+            avatarUrl: donorAvatar,
+            isAnonymous: donorIsAnon,
             donateMessage: parsedMsgInfo.cleaned,
             ttsVoice: effectiveVoiceId,
             youtubeUrl: validYoutubeSong ? validYoutubeSong.url : ''
@@ -665,16 +756,17 @@ const DonateLiveScreen = ({
 
           const txRecord = {
             id: txId,
-            user: currentUser?.name || currentUser?.phone || activeDonorNick,
-            action: `Donate Live [@${activeDonorUid}]${validYoutubeSong ? ' + Nhạc YT' : ''}`,
+            user: currentUser?.name || currentUser?.phone || donorNick,
+            action: `Donate Live [${donorIsAnon ? donorNick : '@' + donorUid}]${validYoutubeSong ? ' + Nhạc YT' : ''}`,
             amount: parsedAmtInfo.amount,
             date: nowDateStr,
             status: 'Thành công',
             type: 'live_donate',
             accDetails: {
               orderId,
-              tiktokUid: activeDonorUid,
-              nickname: activeDonorNick,
+              tiktokUid: donorUid,
+              nickname: donorNick,
+              isAnonymous: donorIsAnon,
               message: parsedMsgInfo.cleaned,
               songTitle: validYoutubeSong?.title || '',
               balanceAfter,
@@ -693,8 +785,8 @@ const DonateLiveScreen = ({
 
           const { error: insertErr } = await supabase.from('game_orders').insert([{
             id: orderId,
-            user_id: activeDonorUid,
-            nickname: activeDonorNick,
+            user_id: donorUid,
+            nickname: donorNick,
             web_user: currentUser.id,
             package_id: 'live_bank_donate',
             package_name: 'Donate Live (Ví Shop)',
@@ -706,6 +798,7 @@ const DonateLiveScreen = ({
               transaction_ref: orderId,
               message: parsedMsgInfo.cleaned,
               tts_voice: effectiveVoiceId,
+              is_anonymous: donorIsAnon,
               ...(validYoutubeSong ? {
                 youtube_song: {
                   video_id: validYoutubeSong.videoId,
@@ -716,7 +809,7 @@ const DonateLiveScreen = ({
                   thumbnail_url: validYoutubeSong.thumbnailUrl || `https://i.ytimg.com/vi/${validYoutubeSong.videoId}/hqdefault.jpg`
                 }
               } : {}),
-              avatar_url: activeDonorAvatar,
+              avatar_url: donorAvatar,
               web_user_id: currentUser.id,
               created_ts: Date.now()
             },
@@ -734,7 +827,7 @@ const DonateLiveScreen = ({
             orderId,
             amount: parsedAmtInfo.amount,
             newBalance: balanceAfter,
-            nickname: activeDonorNick,
+            nickname: donorNick,
             message: parsedMsgInfo.cleaned,
             songTitle: validYoutubeSong?.title || '',
             txRecord
@@ -745,9 +838,9 @@ const DonateLiveScreen = ({
             recent_donations: [
               {
                 tx_id: orderId,
-                user_key: activeDonorUid,
-                nickname: activeDonorNick,
-                avatar_url: activeDonorAvatar,
+                user_key: donorUid,
+                nickname: donorNick,
+                avatar_url: donorAvatar,
                 delta: parsedAmtInfo.amount,
                 message: parsedMsgInfo.cleaned,
                 ...(validYoutubeSong?.title ? { song_title: validYoutubeSong.title } : {}),
@@ -765,7 +858,7 @@ const DonateLiveScreen = ({
         });
         setDonateSuccessData({
           amount: parsedAmtInfo.amount,
-          nickname: activeDonorNick,
+          nickname: donorNick,
           message: parsedMsgInfo.cleaned,
           songTitle: validYoutubeSong?.title || '',
           paymentMethod: 'wallet'
@@ -785,7 +878,6 @@ const DonateLiveScreen = ({
       return;
     }
 
-    setIsSubmitting(true);
     setDonateSuccessData(null);
     try {
       const { data, error } = await supabase.functions.invoke('payos-create-payment', {
@@ -793,9 +885,10 @@ const DonateLiveScreen = ({
           purpose: 'live_donate',
           amount: parsedAmtInfo.amount,
           userId: currentUser?.id || 'LIVE_DONATE_GUEST',
-          tiktokUid: activeDonorUid,
-          nickname: activeDonorNick,
-          avatarUrl: activeDonorAvatar,
+          tiktokUid: donorUid,
+          nickname: donorNick,
+          avatarUrl: donorAvatar,
+          isAnonymous: donorIsAnon,
           donateMessage: parsedMsgInfo.cleaned,
           ttsVoice: effectiveVoiceId,
           youtubeUrl: validYoutubeSong ? validYoutubeSong.url : '',
@@ -846,7 +939,13 @@ const DonateLiveScreen = ({
             </h1>
           </div>
           <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-            Dùng trực tiếp <strong className="font-semibold text-[#0D1117]">Ví Shop</strong> (nếu đủ số dư) hoặc <strong className="font-semibold text-[#0D1117]">Quét mã QR</strong> — tên và lời nhắn hiển thị ngay trên sóng Live.
+            {paymentState.showWalletOption ? (
+              <>
+                Dùng trực tiếp <strong className="font-semibold text-[#0D1117]">Ví Shop</strong> (nếu đủ số dư) hoặc <strong className="font-semibold text-[#0D1117]">Quét mã QR</strong> — tên và lời nhắn hiển thị ngay trên sóng Live.
+              </>
+            ) : (
+              'Quét mã QR bằng App Ngân hàng hoặc Ví MoMo — tên và lời nhắn hiển thị ngay trên sóng Live.'
+            )}
           </p>
         </header>
 
@@ -1016,19 +1115,77 @@ const DonateLiveScreen = ({
                     <label htmlFor="donate-tiktok-id" className="text-xs font-semibold text-[#4B5563]">
                       Tài khoản TikTok của bạn
                     </label>
-                    {!linkedUid && currentUser && (
-                      <button
-                        type="button"
-                        onClick={() => setCurrentView('bossgame')}
-                        className="text-xs text-[#0A58CA] hover:text-[#0847A6] font-medium inline-flex items-center gap-1 transition-colors duration-150"
-                      >
-                        <LinkIcon size={12} aria-hidden="true" />
-                        <span>Liên kết tài khoản</span>
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!linkedUid && currentUser && !isAnonymous && (
+                        <button
+                          type="button"
+                          onClick={() => setCurrentView('bossgame')}
+                          className="text-xs text-[#0A58CA] hover:text-[#0847A6] font-medium inline-flex items-center gap-1 transition-colors duration-150"
+                        >
+                          <LinkIcon size={12} aria-hidden="true" />
+                          <span>Liên kết tài khoản</span>
+                        </button>
+                      )}
+                      <label className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer select-none transition-colors duration-150 ${
+                        isAnonymous
+                          ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                          : 'bg-[#EEF1F5] text-[#4B5563] border-[#E2E6ED] hover:text-[#0D1117] hover:border-[#0A58CA]/50'
+                      }`}>
+                        <input
+                          type="checkbox"
+                          checked={isAnonymous}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setIsAnonymous(next);
+                            if (next) setSuggestions([]);
+                          }}
+                          className="w-3.5 h-3.5 rounded accent-[#0A58CA] cursor-pointer"
+                        />
+                        <span>Donate ẩn danh</span>
+                      </label>
+                    </div>
                   </div>
 
-                  {selectedDonor ? (
+                  {isAnonymous ? (
+                    <div className="p-3 rounded-xl bg-[#EEF1F5]/70 border border-[#CBD5E1] space-y-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src="/mystery-avatar-ck.png"
+                            alt={anonymousName.trim() || ANONYMOUS_DONOR_NICKNAME}
+                            width={36}
+                            height={36}
+                            className="w-9 h-9 rounded-full object-cover img-outline-light shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#0D1117] text-sm truncate">
+                              {anonymousName.trim() || ANONYMOUS_DONOR_NICKNAME}
+                            </div>
+                            <div className="text-xs text-[#6B7280] leading-snug">
+                              Avatar dấu ? bí ẩn • Không lộ @ID TikTok
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsAnonymous(false)}
+                          className="btn-surface-secondary rounded-full !min-h-[34px] !px-3.5 !py-1 text-xs shrink-0"
+                        >
+                          Bỏ ẩn danh
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        aria-label="Tên hiển thị khi ẩn danh"
+                        autoComplete="off"
+                        maxLength={60}
+                        value={anonymousName}
+                        onChange={(e) => setAnonymousName(e.target.value)}
+                        placeholder="Điền tên muốn hiển thị (bỏ trống sẽ là Ẩn Danh)…"
+                        className="input-light w-full px-3 py-2 min-h-[38px] text-xs"
+                      />
+                    </div>
+                  ) : selectedDonor ? (
                     <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#EEF1F5]/70 border border-[#BFDBFE]">
                       <div className="flex items-center gap-3 min-w-0">
                         <img
@@ -1073,14 +1230,39 @@ const DonateLiveScreen = ({
                           autoComplete="off"
                           spellCheck={false}
                           value={tiktokInput}
-                          onChange={(e) => setTiktokInput(e.target.value)}
-                          placeholder="Nhập @ID TikTok (VD: nguyenvana)…"
+                          onChange={(e) => handleTiktokInputChange(e.target.value)}
+                          placeholder="Nhập @ID hoặc dán link TikTok (VD: nguyenvana)…"
                           className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm pr-10"
                         />
                         {isLookingUp && (
                           <RefreshCw size={14} className="animate-spin text-[#0A58CA] absolute right-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                         )}
                       </div>
+
+                      {isBlockedAdminInput ? (
+                        <p className="text-xs text-[#B45309] font-medium flex items-center gap-1">
+                          <AlertCircle size={12} className="shrink-0" aria-hidden="true" />
+                          <span>Không thể chọn tài khoản Admin của kênh — vui lòng nhập @ID TikTok của bạn hoặc tích Donate ẩn danh.</span>
+                        </p>
+                      ) : extractedLinkHint ? (
+                        <p className="text-xs text-[#0D8A5E] font-medium flex items-center gap-1">
+                          <Check size={12} className="shrink-0" aria-hidden="true" />
+                          <span>Đã tự tách <strong translate="no">{extractedLinkHint}</strong> từ link TikTok</span>
+                        </p>
+                      ) : shortUrlWarning ? (
+                        <p className="text-xs text-[#B45309] font-medium flex items-center gap-1">
+                          <AlertCircle size={12} className="shrink-0" aria-hidden="true" />
+                          <span>Link rút gọn chưa chứa @ID — dán link dạng tiktok.com/@ten hoặc nhập @ID (nếu để vậy mặc định sẽ ủng hộ Ẩn Danh).</span>
+                        </p>
+                      ) : !isLookingUp && hasSearchedLookup && suggestions.length === 0 && parsedTiktokInput.uid.length >= 3 ? (
+                        <p className="text-xs text-[#6B7280] font-medium">
+                          Không tìm thấy tài khoản trên hệ thống — mặc định sẽ ủng hộ dưới tên <strong className="text-[#0D1117]">{ANONYMOUS_DONOR_NICKNAME}</strong> (avatar dấu ?).
+                        </p>
+                      ) : !tiktokInput.trim() ? (
+                        <p className="text-xs text-[#6B7280]">
+                          Nếu bỏ trống hoặc tìm không ra tài khoản, hệ thống mặc định hiển thị <strong className="text-[#0D1117]">{ANONYMOUS_DONOR_NICKNAME}</strong>.
+                        </p>
+                      ) : null}
 
                       {suggestions.length > 0 && (
                         <div className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-xl shadow-[0_4px_16px_rgba(13,17,23,0.08)] divide-y divide-[#EEF1F5] overflow-hidden">
@@ -1574,111 +1756,93 @@ const DonateLiveScreen = ({
                   )}
                 </div>
 
-                {/* 5. Phương thức thanh toán: Tự ưu tiên Ví Shop nếu đủ tiền */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#4B5563]">Phương thức thanh toán</span>
-                    {!paymentState.isLoggedIn && (
+                {/* 5. Phương thức thanh toán: Chỉ hiển thị khi đã đăng nhập và Ví Shop > 0đ */}
+                {paymentState.showWalletOption && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#4B5563]">Phương thức thanh toán</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => setCurrentView('login')}
-                        className="text-xs font-semibold text-[#0A58CA] hover:underline"
+                        disabled={!paymentState.canUseWallet}
+                        onClick={() => setPreferredMethod('wallet')}
+                        className={`p-3 rounded-xl border text-left transition-colors duration-150 flex flex-col gap-1 ${
+                          paymentState.effectiveMethod === 'wallet'
+                            ? 'bg-[#EAF8F2] border-[#0D8A5E] shadow-[0_0_0_1px_rgba(13,138,94,0.2)]'
+                            : paymentState.canUseWallet
+                              ? 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0D8A5E]/50'
+                              : 'bg-[#F6F7F9] border-[#E2E6ED] opacity-65 cursor-not-allowed'
+                        }`}
                       >
-                        Đăng nhập dùng ví
-                      </button>
-                    )}
-                  </div>
-
-                  {paymentState.isLoggedIn ? (
-                    <>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          disabled={!paymentState.canUseWallet}
-                          onClick={() => setPreferredMethod('wallet')}
-                          className={`p-3 rounded-xl border text-left transition-colors duration-150 flex flex-col gap-1 ${
-                            paymentState.effectiveMethod === 'wallet'
-                              ? 'bg-[#EAF8F2] border-[#0D8A5E] shadow-[0_0_0_1px_rgba(13,138,94,0.2)]'
-                              : paymentState.canUseWallet
-                                ? 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0D8A5E]/50'
-                                : 'bg-[#F6F7F9] border-[#E2E6ED] opacity-65 cursor-not-allowed'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D1117]">
-                              <Wallet size={14} className={paymentState.effectiveMethod === 'wallet' ? 'text-[#0D8A5E]' : 'text-[#6B7280]'} aria-hidden="true" />
-                              Ví Shop
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D1117]">
+                            <Wallet size={14} className={paymentState.effectiveMethod === 'wallet' ? 'text-[#0D8A5E]' : 'text-[#6B7280]'} aria-hidden="true" />
+                            Ví Shop
+                          </span>
+                          {paymentState.effectiveMethod === 'wallet' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#0D8A5E] text-white font-semibold leading-none">
+                              Chọn
                             </span>
-                            {paymentState.effectiveMethod === 'wallet' && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#0D8A5E] text-white font-semibold leading-none">
-                                Chọn
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] tabular-nums font-semibold text-[#065F46]">
-                            Dư: {formatVND(paymentState.walletBalance)}
-                          </div>
-                          {paymentState.canUseWallet ? (
-                            <div className="text-[10px] text-[#4B5563]">Tức thì · Không cần QR</div>
-                          ) : (
-                            <div className="text-[10px] text-[#C81B3A] font-medium tabular-nums">
-                              {paymentState.shortfall > 0 ? `Thiếu ${formatVND(paymentState.shortfall)}` : 'Chưa đủ số dư'}
-                            </div>
                           )}
-                        </button>
+                        </div>
+                        <div className="text-[11px] tabular-nums font-semibold text-[#065F46]">
+                          Dư: {formatVND(paymentState.walletBalance)}
+                        </div>
+                        {paymentState.canUseWallet ? (
+                          <div className="text-[10px] text-[#4B5563]">Tức thì · Không cần QR</div>
+                        ) : (
+                          <div className="text-[10px] text-[#C81B3A] font-medium tabular-nums">
+                            {paymentState.shortfall > 0 ? `Thiếu ${formatVND(paymentState.shortfall)}` : 'Chưa đủ số dư'}
+                          </div>
+                        )}
+                      </button>
 
+                      <button
+                        type="button"
+                        onClick={() => setPreferredMethod('qr')}
+                        className={`p-3 rounded-xl border text-left transition-colors duration-150 flex flex-col gap-1 ${
+                          paymentState.effectiveMethod === 'qr'
+                            ? 'bg-[#EFF6FF] border-[#0A58CA] shadow-[0_0_0_1px_rgba(10,88,202,0.2)]'
+                            : 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0A58CA]/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D1117]">
+                            <QrCode size={14} className={paymentState.effectiveMethod === 'qr' ? 'text-[#0A58CA]' : 'text-[#6B7280]'} aria-hidden="true" />
+                            Quét mã QR
+                          </span>
+                          {paymentState.effectiveMethod === 'qr' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#0A58CA] text-white font-semibold leading-none">
+                              Chọn
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-medium text-[#4B5563]">Ngân hàng / MoMo</div>
+                        <div className="text-[10px] text-[#6B7280]">Xác nhận tự động</div>
+                      </button>
+                    </div>
+
+                    {paymentState.effectiveMethod === 'wallet' ? (
+                      <p className="text-[11px] text-[#065F46] font-medium flex items-center justify-between gap-2 px-1">
+                        <span>Trừ trực tiếp Ví Shop — không cần quét QR</span>
+                        <span className="tabular-nums shrink-0">Còn lại: {formatVND(paymentState.balanceAfter)}</span>
+                      </p>
+                    ) : paymentState.shortfall > 0 ? (
+                      <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-[#6B7280]">
+                        <span>Ví chưa đủ để trừ tự động, bạn có thể quét QR hoặc nạp thêm.</span>
                         <button
                           type="button"
-                          onClick={() => setPreferredMethod('qr')}
-                          className={`p-3 rounded-xl border text-left transition-colors duration-150 flex flex-col gap-1 ${
-                            paymentState.effectiveMethod === 'qr'
-                              ? 'bg-[#EFF6FF] border-[#0A58CA] shadow-[0_0_0_1px_rgba(10,88,202,0.2)]'
-                              : 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#0A58CA]/50'
-                          }`}
+                          onClick={() => setCurrentView('naptien')}
+                          className="text-[#0A58CA] font-semibold shrink-0 hover:underline"
                         >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0D1117]">
-                              <QrCode size={14} className={paymentState.effectiveMethod === 'qr' ? 'text-[#0A58CA]' : 'text-[#6B7280]'} aria-hidden="true" />
-                              Quét mã QR
-                            </span>
-                            {paymentState.effectiveMethod === 'qr' && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#0A58CA] text-white font-semibold leading-none">
-                                Chọn
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] font-medium text-[#4B5563]">Ngân hàng / MoMo</div>
-                          <div className="text-[10px] text-[#6B7280]">Xác nhận tự động</div>
+                          Nạp ví
                         </button>
                       </div>
-
-                      {paymentState.effectiveMethod === 'wallet' ? (
-                        <p className="text-[11px] text-[#065F46] font-medium flex items-center justify-between gap-2 px-1">
-                          <span>Trừ trực tiếp Ví Shop — không cần quét QR</span>
-                          <span className="tabular-nums shrink-0">Còn lại: {formatVND(paymentState.balanceAfter)}</span>
-                        </p>
-                      ) : paymentState.shortfall > 0 ? (
-                        <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-[#6B7280]">
-                          <span>Ví chưa đủ để trừ tự động, bạn có thể quét QR hoặc nạp thêm.</span>
-                          <button
-                            type="button"
-                            onClick={() => setCurrentView('naptien')}
-                            className="text-[#0A58CA] font-semibold shrink-0 hover:underline"
-                          >
-                            Nạp ví
-                          </button>
-                        </div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#F6F7F9] border border-[#E2E6ED] text-xs text-[#4B5563]">
-                      <span className="inline-flex items-center gap-2">
-                        <QrCode size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                        <span>Thanh toán bằng Quét mã QR Ngân hàng / MoMo</span>
-                      </span>
-                    </div>
-                  )}
-                </div>
+                    ) : null}
+                  </div>
+                )}
 
                 <button
                   type="submit"

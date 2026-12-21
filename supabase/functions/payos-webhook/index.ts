@@ -17,6 +17,48 @@ function isPermanentAvatar(rawUrl: string): boolean {
   return u.includes('/storage/v1/object/public/tiktok-avatars/') && /^https?:\/\//i.test(u);
 }
 
+const ANONYMOUS_DONOR_UID = 'an_danh';
+const ANONYMOUS_DONOR_NICKNAME = 'Ẩn Danh';
+const TIKTOK_URL_HANDLE_RE = /(?:https?:\/\/)?(?:(?:www|m|vm|vt)\.)?tiktok\.com\/@([A-Za-z0-9._-]{1,64})/i;
+const TIKTOK_SHORT_URL_RE = /(?:https?:\/\/)?(?:vt|vm)\.tiktok\.com\/[A-Za-z0-9_-]+/i;
+
+function isAnonymousUid(uid: unknown): boolean {
+  const clean = String(uid || '').trim().toLowerCase();
+  return clean === ANONYMOUS_DONOR_UID || clean.startsWith(`${ANONYMOUS_DONOR_UID}_`);
+}
+
+function buildAnonymousUid(displayName: unknown): string {
+  const raw = String(displayName || '').trim();
+  if (!raw) return ANONYMOUS_DONOR_UID;
+  const slug = raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  return slug ? `${ANONYMOUS_DONOR_UID}_${slug}` : ANONYMOUS_DONOR_UID;
+}
+
+function extractTikTokUsername(rawInput: unknown) {
+  const raw = String(rawInput || '').trim();
+  if (!raw) {
+    return { uid: '', display: '', extractedFromUrl: false, isShortUrl: false };
+  }
+  const urlMatch = raw.match(TIKTOK_URL_HANDLE_RE);
+  if (urlMatch && urlMatch[1]) {
+    const handle = urlMatch[1].trim();
+    return { uid: handle.toLowerCase(), display: handle, extractedFromUrl: true, isShortUrl: false };
+  }
+  if (TIKTOK_SHORT_URL_RE.test(raw)) {
+    return { uid: '', display: '', extractedFromUrl: false, isShortUrl: true };
+  }
+  const cleanedDisplay = raw.replace(/^@+/, '').trim();
+  return { uid: cleanedDisplay.toLowerCase(), display: cleanedDisplay, extractedFromUrl: false, isShortUrl: false };
+}
+
 function isUsablePublicAvatar(rawUrl: string): boolean {
   const u = String(rawUrl || '').trim();
   if (!u || !/^https?:\/\//i.test(u)) return false;
@@ -99,9 +141,23 @@ serve(async (req) => {
           meta = {};
         }
 
-        const tiktokUid = String(meta.tiktok_uid || requestRecord.user || 'an_danh').trim().replace(/^@/, '').toLowerCase();
-        const nickname = String(meta.nickname || tiktokUid).trim();
-        const avatarUrl = String(meta.avatar_url || '').trim();
+        const parsedUid = extractTikTokUsername(meta.tiktok_uid || requestRecord.user || ANONYMOUS_DONOR_UID);
+        const isAnon = Boolean(meta.is_anonymous) || !parsedUid.uid || isAnonymousUid(parsedUid.uid) || parsedUid.isShortUrl;
+        const parsedNickUrl = extractTikTokUsername(meta.nickname);
+        const rawMetaNick = String(meta.nickname || '').trim().slice(0, 80);
+        const nickname = isAnon
+          ? ((!rawMetaNick || rawMetaNick.toLowerCase() === ANONYMOUS_DONOR_UID || parsedNickUrl.extractedFromUrl || parsedNickUrl.isShortUrl)
+              ? ANONYMOUS_DONOR_NICKNAME
+              : rawMetaNick)
+          : (parsedNickUrl.extractedFromUrl
+              ? parsedNickUrl.display
+              : (rawMetaNick || parsedUid.display || parsedUid.uid));
+        const tiktokUid = isAnon
+          ? (nickname === ANONYMOUS_DONOR_NICKNAME
+              ? ANONYMOUS_DONOR_UID
+              : (isAnonymousUid(parsedUid.uid) ? parsedUid.uid : buildAnonymousUid(nickname)))
+          : parsedUid.uid;
+        const avatarUrl = isAnon ? '' : String(meta.avatar_url || '').trim();
         const message = String(meta.message || '').trim();
         const ttsVoice = amount >= 10000 ? (String(meta.tts_voice || 'tt_nu_vn').trim() || 'tt_nu_vn') : 'tt_nu_vn';
         const rawYtSong = (meta.youtube_song && typeof meta.youtube_song === 'object') ? meta.youtube_song : null;
@@ -151,6 +207,7 @@ serve(async (req) => {
               transaction_ref: txRef,
               message: message,
               tts_voice: ttsVoice,
+              is_anonymous: isAnon,
               ...(youtubeSong ? { youtube_song: youtubeSong } : {}),
               avatar_url: avatarUrl,
               web_user_id: String(meta.web_user_id || 'guest'),
