@@ -299,3 +299,91 @@ export function parseSavedBankDonor(rawJson) {
   }
   return null;
 }
+
+export const VIETQR_BIN_TO_CODE = {
+  '970416': 'acb',
+  '970452': 'klb',
+  '970436': 'vcb',
+  '970422': 'mb',
+  '970415': 'icb',
+  '970418': 'bidv',
+  '970407': 'tcb',
+  '970423': 'tpb',
+  '970432': 'vpb',
+  '970448': 'ocb',
+  '970405': 'vba',
+  '970443': 'shb',
+  '970437': 'hdb',
+  '970441': 'vib',
+  '970426': 'msb',
+  '970403': 'stb',
+};
+
+export const POPULAR_VIETQR_APPS = [
+  { appId: 'mb', label: 'MBBank', autofill: true, dotColor: '#141ED2' },
+  { appId: 'icb', label: 'VietinBank', autofill: true, dotColor: '#005BAA' },
+  { appId: 'bidv', label: 'BIDV', autofill: true, dotColor: '#006B68' },
+  { appId: 'acb', label: 'ACB', autofill: true, dotColor: '#0066B3' },
+  { appId: 'ocb', label: 'OCB', autofill: true, dotColor: '#008B45' },
+  { appId: 'vcb', label: 'Vietcombank', autofill: false, dotColor: '#006E3C' },
+  { appId: 'tcb', label: 'Techcombank', autofill: false, dotColor: '#D91E2A' },
+  { appId: 'vpb', label: 'VPBank', autofill: false, dotColor: '#008641' },
+  { appId: 'tpb', label: 'TPBank', autofill: false, dotColor: '#6D28D9' },
+  { appId: 'vba', label: 'Agribank', autofill: false, dotColor: '#991B1B' },
+];
+
+export function getVietQrBankCode(bin) {
+  const clean = String(bin || '').trim();
+  if (!clean) return '';
+  return VIETQR_BIN_TO_CODE[clean] || clean.toLowerCase();
+}
+
+export function buildVietQrImageUrl({
+  bin,
+  accountNumber,
+  amount,
+  description,
+  accountName,
+} = {}) {
+  const cleanBin = String(bin || '').trim();
+  const cleanAcct = String(accountNumber || '').trim();
+  if (!cleanBin || !cleanAcct) return '';
+
+  const params = [];
+  const amt = Math.floor(Number(amount) || 0);
+  if (amt > 0) params.push(`amount=${encodeURIComponent(String(amt))}`);
+  const desc = String(description || '').trim();
+  if (desc) params.push(`addInfo=${encodeURIComponent(desc)}`);
+  const name = String(accountName || '').trim();
+  if (name) params.push(`accountName=${encodeURIComponent(name)}`);
+
+  const base = `https://img.vietqr.io/image/${encodeURIComponent(cleanBin)}-${encodeURIComponent(cleanAcct)}-qr_only.png`;
+  return params.length ? `${base}?${params.join('&')}` : base;
+}
+
+export function buildVietQrDeeplink({
+  appId,
+  bin,
+  accountNumber,
+  amount,
+  description,
+  accountName,
+} = {}) {
+  const cleanApp = String(appId || '').trim().toLowerCase();
+  const cleanAcct = String(accountNumber || '').trim();
+  const bankCode = getVietQrBankCode(bin);
+  if (!cleanApp || !cleanAcct || !bankCode) return '';
+
+  const params = [
+    `app=${encodeURIComponent(cleanApp)}`,
+    `ba=${encodeURIComponent(cleanAcct)}@${encodeURIComponent(bankCode)}`,
+  ];
+  const amt = Math.floor(Number(amount) || 0);
+  if (amt > 0) params.push(`am=${encodeURIComponent(String(amt))}`);
+  const desc = String(description || '').trim();
+  if (desc) params.push(`tn=${encodeURIComponent(desc)}`);
+  const name = String(accountName || '').trim();
+  if (name) params.push(`bn=${encodeURIComponent(name)}`);
+
+  return `https://dl.vietqr.io/pay?${params.join('&')}`;
+}

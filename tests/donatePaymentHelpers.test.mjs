@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LAST_BANK_DONOR_STORAGE_KEY,
+  POPULAR_VIETQR_APPS,
+  buildVietQrDeeplink,
+  buildVietQrImageUrl,
   extractTikTokUsername,
   filterAndRankDonorSuggestions,
+  getVietQrBankCode,
   isBlockedAdminDonor,
   parseSavedBankDonor,
   resolveBankDonorIdentity,
@@ -276,4 +280,49 @@ test('serializeSavedBankDonor & parseSavedBankDonor lưu nhớ an toàn và từ
   assert.equal(serializeSavedBankDonor({ mode: 'anonymous', anonymousName: 'Admin' }), null);
   assert.equal(serializeSavedBankDonor({ mode: 'anonymous', anonymousName: '   ' }), null);
   assert.equal(parseSavedBankDonor('{bad json'), null);
+});
+
+test('getVietQrBankCode và POPULAR_VIETQR_APPS chuẩn xác với cả iOS & Android', () => {
+  assert.equal(getVietQrBankCode('970416'), 'acb');
+  assert.equal(getVietQrBankCode('970452'), 'klb');
+  assert.equal(getVietQrBankCode('970422'), 'mb');
+  assert.equal(getVietQrBankCode(' 970499 '), '970499');
+  assert.equal(getVietQrBankCode(''), '');
+
+  assert.equal(POPULAR_VIETQR_APPS.length, 10);
+  assert.equal(POPULAR_VIETQR_APPS.some((app) => app.appId === 'momo'), false);
+  assert.deepEqual(
+    POPULAR_VIETQR_APPS.filter((app) => app.autofill).map((app) => app.appId),
+    ['mb', 'icb', 'bidv', 'acb', 'ocb']
+  );
+});
+
+test('buildVietQrDeeplink & buildVietQrImageUrl tạo đúng URL và giữ nguyên dấu @ trong ba', () => {
+  assert.equal(
+    buildVietQrDeeplink({
+      appId: 'MB',
+      bin: '970416',
+      accountNumber: '12345678',
+      amount: 50000,
+      description: 'DNT 12345',
+      accountName: 'NGUYEN VAN A',
+    }),
+    'https://dl.vietqr.io/pay?app=mb&ba=12345678@acb&am=50000&tn=DNT%2012345&bn=NGUYEN%20VAN%20A'
+  );
+  assert.equal(buildVietQrDeeplink({ appId: '', bin: '970416', accountNumber: '12345678' }), '');
+  assert.equal(buildVietQrDeeplink({ appId: 'mb', bin: '970416', accountNumber: '' }), '');
+  assert.equal(buildVietQrDeeplink({ appId: 'mb', bin: '', accountNumber: '12345678' }), '');
+
+  assert.equal(
+    buildVietQrImageUrl({
+      bin: '970416',
+      accountNumber: '12345678',
+      amount: 50000,
+      description: 'DNT 12345',
+      accountName: 'NGUYEN VAN A',
+    }),
+    'https://img.vietqr.io/image/970416-12345678-qr_only.png?amount=50000&addInfo=DNT%2012345&accountName=NGUYEN%20VAN%20A'
+  );
+  assert.equal(buildVietQrImageUrl({ bin: '', accountNumber: '12345678' }), '');
+  assert.equal(buildVietQrImageUrl({ bin: '970416', accountNumber: '' }), '');
 });

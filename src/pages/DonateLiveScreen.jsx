@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  QrCode, CheckCircle2, AlertCircle, Copy, Wallet, Music2, ClipboardPaste,
+  QrCode, CheckCircle2, AlertCircle, Copy, Wallet, Music2, ClipboardPaste, Download, ExternalLink, Smartphone,
   ShieldCheck, Clock, Link as LinkIcon, RefreshCw, X, Sparkles, Volume2, Square, Lock, Unlock, Check, ChevronDown, Award
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
@@ -19,6 +19,9 @@ import {
 import {
   ANONYMOUS_DONOR_NICKNAME,
   LAST_BANK_DONOR_STORAGE_KEY,
+  POPULAR_VIETQR_APPS,
+  buildVietQrDeeplink,
+  buildVietQrImageUrl,
   extractTikTokUsername,
   filterAndRankDonorSuggestions,
   isAnonymousUid,
@@ -218,6 +221,8 @@ const DonateLiveScreen = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [payosData, setPayosData] = useState(null);
   const [payosTimeLeft, setPayosTimeLeft] = useState(600);
+  const [isSavingQr, setIsSavingQr] = useState(false);
+  const qrImgRef = useRef(null);
   const [donateSuccessData, setDonateSuccessData] = useState(null);
 
   const [boardState, setBoardState] = useState({
@@ -1198,6 +1203,71 @@ const DonateLiveScreen = ({
     }
   };
 
+  const vietQrImageUrl = useMemo(() => {
+    if (!payosData) return '';
+    return buildVietQrImageUrl({
+      bin: payosData.bin,
+      accountNumber: payosData.accountNumber,
+      amount: payosData.amount,
+      description: payosData.description,
+      accountName: payosData.accountName,
+    });
+  }, [payosData]);
+
+  const handleSaveQrImage = async () => {
+    if (!payosData || !vietQrImageUrl || isSavingQr) return;
+    setIsSavingQr(true);
+    try {
+      const loadImage = (src) =>
+        new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('QR image load failed'));
+          img.src = src;
+        });
+
+      const currentImg = qrImgRef.current;
+      const sourceImg =
+        currentImg && currentImg.complete && currentImg.naturalWidth > 0
+          ? currentImg
+          : await loadImage(vietQrImageUrl);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 640;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, 640, 640);
+      ctx.drawImage(sourceImg, 40, 40, 560, 560);
+
+      const pngBlob = await new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error('PNG export failed'))),
+          'image/png'
+        );
+      });
+
+      const fileName = `QR-Donate-${payosData.orderCode || payosData.amount || 'live'}.png`;
+      const objUrl = URL.createObjectURL(pngBlob);
+      const link = document.createElement('a');
+      link.href = objUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+      showToast('Đã lưu ảnh QR! Mở App Ngân hàng hoặc MoMo chọn Quét QR → Chọn ảnh từ thư viện.', 'success');
+    } catch {
+      window.open(vietQrImageUrl, '_blank', 'noopener,noreferrer');
+      showToast('Nhấn giữ vào ảnh QR vừa mở để lưu về máy nhé!', 'info');
+    } finally {
+      setIsSavingQr(false);
+    }
+  };
+
   const formatTimer = (sec) => {
     const m = Math.floor(sec / 60).toString().padStart(2, '0');
     const s = (sec % 60).toString().padStart(2, '0');
@@ -1297,95 +1367,173 @@ const DonateLiveScreen = ({
             )}
 
             {payosData ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 items-center py-1 sm:py-2">
-                <div className="flex flex-col items-center">
-                  <div className="qr-preserve-light bg-[#FFFFFF] p-3 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[204px] h-[204px] sm:w-[212px] sm:h-[212px] flex items-center justify-center">
-                    <img
-                      src={`https://img.vietqr.io/image/${payosData.bin}-${payosData.accountNumber}-qr_only.png?amount=${payosData.amount}&addInfo=${encodeURIComponent(payosData.description)}&accountName=${encodeURIComponent(payosData.accountName)}`}
-                      alt="Mã QR chuyển khoản ủng hộ"
-                      width={192}
-                      height={192}
-                      className="w-full h-full object-contain rounded-lg"
-                    />
+              <div className="py-1 sm:py-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 items-center">
+                  <div className="flex flex-col items-center">
+                    <div className="qr-preserve-light bg-[#FFFFFF] p-3 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[204px] h-[204px] sm:w-[212px] sm:h-[212px] flex items-center justify-center">
+                      <img
+                        ref={qrImgRef}
+                        crossOrigin="anonymous"
+                        src={vietQrImageUrl}
+                        alt="Mã QR chuyển khoản ủng hộ"
+                        width={192}
+                        height={192}
+                        className="w-full h-full object-contain rounded-lg"
+                      />
+                    </div>
+                    <div className="mt-3 px-3.5 py-1.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-sm sm:text-base inline-flex items-center gap-2">
+                      <Clock size={14} className="text-[#D9820B]" aria-hidden="true" />
+                      <span>{formatTimer(payosTimeLeft)}</span>
+                    </div>
+                    <div className={`mt-3 w-full max-w-[260px] grid gap-2 ${payosData.checkoutUrl ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                      <button
+                        type="button"
+                        onClick={handleSaveQrImage}
+                        disabled={isSavingQr}
+                        className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0A58CA] hover:bg-[#0847A6] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition-[background-color,transform] duration-150"
+                      >
+                        <Download size={15} className="shrink-0" aria-hidden="true" />
+                        <span>{isSavingQr ? 'Đang lưu...' : 'Lưu ảnh QR'}</span>
+                      </button>
+                      {payosData.checkoutUrl && (
+                        <a
+                          href={payosData.checkoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFFFF] border border-[#E2E6ED] hover:border-[#0A58CA]/50 hover:bg-[#F8FAFC] text-[#0D1117] text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[border-color,background-color,transform] duration-150"
+                        >
+                          <ExternalLink size={14} className="shrink-0 text-[#0A58CA]" aria-hidden="true" />
+                          <span>Cổng PayOS</span>
+                        </a>
+                      )}
+                    </div>
                   </div>
-                  <div className="mt-3 px-3.5 py-1.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-sm sm:text-base inline-flex items-center gap-2">
-                    <Clock size={14} className="text-[#D9820B]" aria-hidden="true" />
-                    <span>{formatTimer(payosTimeLeft)}</span>
+
+                  <div className="space-y-3 text-sm">
+                    <h2 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                      <QrCode size={18} className="text-[#0A58CA]" aria-hidden="true" />
+                      <span>Quét mã QR để hoàn tất</span>
+                    </h2>
+                    <div className="bg-[#EEF1F5]/70 border border-[#E2E6ED] rounded-xl divide-y divide-[#E2E6ED]">
+                      <div className="px-3.5 py-2.5 flex justify-between gap-2">
+                        <span className="text-[#6B7280] text-xs">Ngân hàng</span>
+                        <span className="font-medium text-[#0D1117] text-right text-xs sm:text-sm">{BANK_NAMES[payosData.bin] || payosData.bin}</span>
+                      </div>
+                      <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                        <span className="text-[#6B7280] text-xs">Số TK</span>
+                        <button
+                          type="button"
+                          aria-label="Sao chép số tài khoản"
+                          onClick={() => copyToClipboard(payosData.accountNumber)}
+                          className="tabular-nums font-semibold text-[#0D8A5E] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                        >
+                          <span>{payosData.accountNumber}</span>
+                          <Copy size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                        <span className="text-[#6B7280] text-xs">Nội dung</span>
+                        <button
+                          type="button"
+                          aria-label="Sao chép nội dung chuyển khoản"
+                          onClick={() => copyToClipboard(payosData.description)}
+                          className="tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                        >
+                          <span>{payosData.description}</span>
+                          <Copy size={13} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                        <span className="text-[#4B5563] text-xs font-medium">Số tiền</span>
+                        <span className="tabular-nums font-bold text-[#0D8A5E] text-base">{formatVND(payosData.amount)}</span>
+                      </div>
+                    </div>
+                    {isYoutubeEnabled && youtubeStatus === 'valid' && youtubeInfo && (
+                      <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
+                        <div className="relative w-20 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#A7F3D0]">
+                          <img
+                            src={youtubeInfo.thumbnailUrl}
+                            alt={youtubeInfo.title}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-white text-[10px] font-semibold tabular-nums leading-none">
+                            {youtubeInfo.durationText || formatDurationMMSS(youtubeInfo.durationSeconds)}
+                          </span>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-semibold text-[#0D8A5E] flex items-center gap-1">
+                            <YouTubeLogo className="w-4 h-3" />
+                            <span>Bài hát sẽ phát trên Live</span>
+                          </div>
+                          <div className="text-xs font-semibold text-[#0D1117] line-clamp-1 mt-0.5">
+                            {youtubeInfo.title}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    <p className="text-xs text-[#4B5563] leading-relaxed">
+                      Mở App Ngân hàng hoặc Ví MoMo quét mã để chuyển khoản, giữ nguyên màn hình 1–2 giây để xác nhận tự động.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setPayosData(null)}
+                      className="btn-surface-secondary rounded-full w-full text-xs"
+                    >
+                      Quay lại chỉnh sửa
+                    </button>
                   </div>
                 </div>
 
-                <div className="space-y-3 text-sm">
-                  <h2 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
-                    <QrCode size={18} className="text-[#0A58CA]" aria-hidden="true" />
-                    <span>Quét mã QR để hoàn tất</span>
-                  </h2>
-                  <div className="bg-[#EEF1F5]/70 border border-[#E2E6ED] rounded-xl divide-y divide-[#E2E6ED]">
-                    <div className="px-3.5 py-2.5 flex justify-between gap-2">
-                      <span className="text-[#6B7280] text-xs">Ngân hàng</span>
-                      <span className="font-medium text-[#0D1117] text-right text-xs sm:text-sm">{BANK_NAMES[payosData.bin] || payosData.bin}</span>
-                    </div>
-                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
-                      <span className="text-[#6B7280] text-xs">Số TK</span>
-                      <button
-                        type="button"
-                        aria-label="Sao chép số tài khoản"
-                        onClick={() => copyToClipboard(payosData.accountNumber)}
-                        className="tabular-nums font-semibold text-[#0D8A5E] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
-                      >
-                        <span>{payosData.accountNumber}</span>
-                        <Copy size={13} aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
-                      <span className="text-[#6B7280] text-xs">Nội dung</span>
-                      <button
-                        type="button"
-                        aria-label="Sao chép nội dung chuyển khoản"
-                        onClick={() => copyToClipboard(payosData.description)}
-                        className="tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
-                      >
-                        <span>{payosData.description}</span>
-                        <Copy size={13} aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
-                      <span className="text-[#4B5563] text-xs font-medium">Số tiền</span>
-                      <span className="tabular-nums font-bold text-[#0D8A5E] text-base">{formatVND(payosData.amount)}</span>
-                    </div>
+                <div className="mt-4 pt-4 border-t border-[#E2E6ED]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2.5">
+                    <h3 className="text-xs sm:text-sm font-semibold text-[#0D1117] inline-flex items-center gap-1.5">
+                      <Smartphone size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                      <span>Mở nhanh App Ngân hàng</span>
+                    </h3>
+                    <span className="text-[11px] text-[#0D8A5E] font-medium">
+                      MB, VietinBank, BIDV, ACB, OCB tự điền sẵn
+                    </span>
                   </div>
-                  {isYoutubeEnabled && youtubeStatus === 'valid' && youtubeInfo && (
-                    <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#EAF8F2] border border-[#A7F3D0]">
-                      <div className="relative w-20 aspect-video rounded-lg overflow-hidden shrink-0 border border-[#A7F3D0]">
-                        <img
-                          src={youtubeInfo.thumbnailUrl}
-                          alt={youtubeInfo.title}
-                          className="w-full h-full object-cover"
-                        />
-                        <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/80 text-white text-[10px] font-semibold tabular-nums leading-none">
-                          {youtubeInfo.durationText || formatDurationMMSS(youtubeInfo.durationSeconds)}
-                        </span>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-semibold text-[#0D8A5E] flex items-center gap-1">
-                          <YouTubeLogo className="w-4 h-3" />
-                          <span>Bài hát sẽ phát trên Live</span>
-                        </div>
-                        <div className="text-xs font-semibold text-[#0D1117] line-clamp-1 mt-0.5">
-                          {youtubeInfo.title}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  <p className="text-xs text-[#4B5563] leading-relaxed">
-                    Mở App Ngân hàng hoặc Ví MoMo quét mã để chuyển khoản, giữ nguyên màn hình 1–2 giây để xác nhận tự động.
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {POPULAR_VIETQR_APPS.map((app) => {
+                      const deeplink = buildVietQrDeeplink({
+                        appId: app.appId,
+                        bin: payosData.bin,
+                        accountNumber: payosData.accountNumber,
+                        amount: payosData.amount,
+                        description: payosData.description,
+                        accountName: payosData.accountName,
+                      });
+                      return (
+                        <a
+                          key={app.appId}
+                          href={deeplink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#FFFFFF] border border-[#E2E6ED] hover:border-[#0A58CA]/60 hover:bg-[#F8FAFC] active:scale-[0.98] transition-[border-color,background-color,transform] duration-150 flex items-center justify-between gap-1.5 min-w-0"
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: app.dotColor }}
+                              aria-hidden="true"
+                            />
+                            <span className="text-xs font-semibold text-[#0D1117] truncate">
+                              {app.label}
+                            </span>
+                          </span>
+                          {app.autofill && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#EAF8F2] border border-[#A7F3D0] text-[#0D8A5E] text-[9px] font-bold leading-none shrink-0">
+                              Tự điền
+                            </span>
+                          )}
+                        </a>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2.5 text-[11px] sm:text-xs text-[#6B7280] leading-relaxed">
+                    Dùng MoMo, ngân hàng khác hoặc mở trong TikTok không tự bật app? Bấm <strong className="font-semibold text-[#0D1117]">Lưu ảnh QR</strong> rồi chọn ảnh trong app để quét là xong.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setPayosData(null)}
-                    className="btn-surface-secondary rounded-full w-full text-xs"
-                  >
-                    Quay lại chỉnh sửa
-                  </button>
                 </div>
               </div>
             ) : (
