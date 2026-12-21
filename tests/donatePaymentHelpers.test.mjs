@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ANONYMOUS_DONOR_NICKNAME,
-  ANONYMOUS_DONOR_UID,
   extractTikTokUsername,
+  filterAndRankDonorSuggestions,
   isBlockedAdminDonor,
   resolveBankDonorIdentity,
   resolveDonatePaymentState,
+  sanitizePostgrestIlikeTerm,
 } from '../src/utils/donatePaymentHelpers.js';
 
 test('khách chưa đăng nhập luôn dùng QR và ẩn tùy chọn Ví Shop', () => {
@@ -206,4 +206,42 @@ test('isBlockedAdminDonor chặn chọn tài khoản Admin kênh nhưng cho phé
     }),
     { uid: '', nickname: '', avatarUrl: '', isAnonymous: true, missingName: true }
   );
+});
+
+test('sanitizePostgrestIlikeTerm & filterAndRankDonorSuggestions tìm nhanh, bỏ dấu, ưu tiên đúng ID và lọc rác', () => {
+  assert.equal(sanitizePostgrestIlikeTerm('  yu.ntt,(*)"\\  '), 'yu.ntt');
+
+  const pool = [
+    { user_id: 'kyone2408', nickname: 'Admin', avatar_url: 'https://example.com/adm.png' },
+    { user_id: 'discord_123', nickname: 'Đức DC', avatar_url: '' },
+    { user_id: 'an_danh_bi_an', nickname: 'Đức Ẩn Danh', avatar_url: '' },
+    { user_id: 'trongduc_24082000', nickname: 'Đức', avatar_url: '', isPastDonor: true },
+    { user_id: 'trongduc_24082000', nickname: 'Đức', avatar_url: 'https://example.com/duc.png' },
+    { user_id: 'appleuser48696212', nickname: 'Thành bò', avatar_url: 'https://example.com/bo.png', isPastDonor: true },
+    { user_id: 'yu.ntt', nickname: 'Yu', avatar_url: 'https://example.com/yu.png', isPastDonor: true },
+    { user_id: 'yu_other', nickname: 'Bạn Yu', avatar_url: '' },
+    { user_id: 'vxl1sh._', nickname: 'Hwng', avatar_url: 'https://example.com/hwng.png', isPastDonor: true },
+  ];
+
+  // 2-character query matches and ranks prefix ID first
+  const rYu = filterAndRankDonorSuggestions(pool, 'yu', 6);
+  assert.deepEqual(rYu.map((x) => x.user_id), ['yu.ntt', 'yu_other']);
+
+  // Accent-insensitive Vietnamese matching + dedup prefers real avatar
+  const rDuc = filterAndRankDonorSuggestions(pool, 'duc', 6);
+  assert.equal(rDuc.length, 1);
+  assert.equal(rDuc[0].user_id, 'trongduc_24082000');
+  assert.equal(rDuc[0].avatar_url, 'https://example.com/duc.png');
+  assert.equal(rDuc[0].isPastDonor, true);
+
+  const rThanh = filterAndRankDonorSuggestions(pool, 'thanh bo', 6);
+  assert.deepEqual(rThanh.map((x) => x.user_id), ['appleuser48696212']);
+
+  // Dot/underscore IDs match accurately
+  assert.deepEqual(filterAndRankDonorSuggestions(pool, 'yu.ntt', 6).map((x) => x.user_id), ['yu.ntt']);
+  assert.deepEqual(filterAndRankDonorSuggestions(pool, 'vxl1sh._', 6).map((x) => x.user_id), ['vxl1sh._']);
+
+  // Blocked admin / discord / anonymous never appear
+  assert.deepEqual(filterAndRankDonorSuggestions(pool, 'admin', 6), []);
+  assert.deepEqual(filterAndRankDonorSuggestions(pool, 'kyone', 6), []);
 });

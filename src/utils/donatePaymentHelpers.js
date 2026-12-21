@@ -143,3 +143,102 @@ export function resolveBankDonorIdentity({
   const fallbackTyped = parsedTyped.isShortUrl ? '' : parsedTyped.display;
   return resolveAnon(String(customNick || '').trim() || fallbackTyped);
 }
+
+export function normalizeSearchText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+export function sanitizePostgrestIlikeTerm(raw) {
+  return String(raw || '')
+    .replace(/["\\*%,()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function filterAndRankDonorSuggestions(candidates, query, limit = 6) {
+  const qLower = String(query || '').trim().replace(/^@+/, '').toLowerCase();
+  const qNorm = normalizeSearchText(qLower);
+  if (!qLower || !qNorm) return [];
+
+  const byUid = new Map();
+  for (const item of Array.isArray(candidates) ? candidates : []) {
+    if (!item || typeof item !== 'object') continue;
+    const rawUid = String(item.user_id || item.user_key || '').trim().replace(/^@+/, '');
+    const uidLower = rawUid.toLowerCase();
+    if (!uidLower || uidLower.startsWith('discord_')) continue;
+    if (isAnonymousUid(uidLower)) continue;
+    const rawNick = String(item.nickname || rawUid).trim() || rawUid;
+    if (isBlockedAdminDonor(uidLower, rawNick)) continue;
+
+    const rawAv = String(item.avatar_url || '').trim();
+    const isRealAv = Boolean(
+      rawAv &&
+      /^https?:\/\//i.test(rawAv) &&
+      !rawAv.includes('api.dicebear.com') &&
+      !rawAv.includes('ui-avatars.com') &&
+      !rawAv.endsWith('/default.png')
+    );
+    const isPastDonor = Boolean(item.isPastDonor);
+
+    const existing = byUid.get(uidLower);
+    if (!existing) {
+      byUid.set(uidLower, {
+        user_id: rawUid,
+        nickname: rawNick,
+        avatar_url: isRealAv ? rawAv : '',
+        isPastDonor,
+        _hasRealAv: isRealAv,
+      });
+    } else {
+      if (isPastDonor) existing.isPastDonor = true;
+      if (!existing._hasRealAv && isRealAv) {
+        existing.avatar_url = rawAv;
+        existing._hasRealAv = true;
+      }
+      if (existing.nickname === existing.user_id && rawNick !== uidLower) {
+        existing.nickname = rawNick;
+      }
+    }
+  }
+
+  const matched = [];
+  for (const entry of byUid.values()) {
+    const uidLower = entry.user_id.toLowerCase();
+    const uidNorm = normalizeSearchText(uidLower);
+    const nickNorm = normalizeSearchText(entry.nickname);
+
+    const uidExact = uidLower === qLower;
+    const uidPrefix = uidLower.startsWith(qLower) || uidNorm.startsWith(qNorm);
+    const nickExact = nickNorm === qNorm;
+    const nickPrefix = nickNorm.startsWith(qNorm);
+    const subMatch = uidLower.includes(qLower) || uidNorm.includes(qNorm) || nickNorm.includes(qNorm);
+    if (!subMatch) continue;
+
+    let tier = 3;
+    if (uidExact) tier = 0;
+    else if (uidPrefix || nickExact) tier = 1;
+    else if (nickPrefix) tier = 2;
+
+    matched.push({ entry, tier });
+  }
+
+  matched.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    if (a.entry._hasRealAv !== b.entry._hasRealAv) return a.entry._hasRealAv ? -1 : 1;
+    if (a.entry.isPastDonor !== b.entry.isPastDonor) return a.entry.isPastDonor ? -1 : 1;
+    return a.entry.user_id.length - b.entry.user_id.length;
+  });
+
+  return matched.slice(0, Math.max(1, limit)).map(({ entry }) => ({
+    user_id: entry.user_id,
+    nickname: entry.nickname,
+    avatar_url: entry.avatar_url,
+    isPastDonor: entry.isPastDonor,
+  }));
+}

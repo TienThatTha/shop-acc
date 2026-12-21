@@ -19,9 +19,12 @@ import {
 import {
   ANONYMOUS_DONOR_NICKNAME,
   extractTikTokUsername,
+  filterAndRankDonorSuggestions,
+  isAnonymousUid,
   isBlockedAdminDonor,
   resolveBankDonorIdentity,
-  resolveDonatePaymentState
+  resolveDonatePaymentState,
+  sanitizePostgrestIlikeTerm
 } from '../utils/donatePaymentHelpers';
 
 const QUICK_AMOUNTS = [10000, 20000, 50000, 100000, 200000, 500000];
@@ -173,15 +176,16 @@ const DonateLiveScreen = ({
 }) => {
   const linkedUid = useMemo(() => {
     const raw = (bossPlayerSummary?.user_id || currentUser?.linked_game_id || '').trim().toLowerCase().replace(/^@/, '');
-    if (raw && !raw.startsWith('discord_') && isTikTokLinked) return raw;
+    if (raw && !raw.startsWith('discord_') && isTikTokLinked && !isBlockedAdminDonor(raw, bossPlayerSummary?.nickname)) {
+      return raw;
+    }
     return '';
-  }, [bossPlayerSummary?.user_id, currentUser?.linked_game_id, isTikTokLinked]);
+  }, [bossPlayerSummary?.user_id, bossPlayerSummary?.nickname, currentUser?.linked_game_id, isTikTokLinked]);
 
   const [mobileTab, setMobileTab] = useState('donate'); // 'donate' | 'board'
   const [preferredMethod, setPreferredMethod] = useState('auto'); // 'auto' | 'wallet' | 'qr'
   const [tiktokInput, setTiktokInput] = useState('');
-  const [customNick, setCustomNick] = useState('');
-  const [showCustomNick, setShowCustomNick] = useState(false);
+  const [knownDonors, setKnownDonors] = useState([]);
   const [suggestions, setSuggestions] = useState([]);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [selectedDonor, setSelectedDonor] = useState(null);
@@ -218,6 +222,7 @@ const DonateLiveScreen = ({
   });
 
   const lookupCacheRef = useRef(new Map());
+  const immediateLookupRef = useRef(false);
 
   const latestConfirmCtxRef = useRef({
     amount: 0,
@@ -366,10 +371,12 @@ const DonateLiveScreen = ({
   const handleTiktokInputChange = (val) => {
     const parsed = extractTikTokUsername(val);
     if (parsed.extractedFromUrl) {
+      immediateLookupRef.current = true;
       setTiktokInput(`@${parsed.display}`);
       setExtractedLinkHint(`@${parsed.display}`);
       setShortUrlWarning(false);
     } else {
+      immediateLookupRef.current = false;
       setTiktokInput(val);
       setExtractedLinkHint('');
       setShortUrlWarning(parsed.isShortUrl);
@@ -383,8 +390,8 @@ const DonateLiveScreen = ({
       setIsLookingUp(false);
       return undefined;
     }
-    const raw = parsedTiktokInput.uid.replace(/[(),]/g, '');
-    if (raw.length < 3) {
+    const raw = parsedTiktokInput.uid.trim();
+    if (raw.length < 2) {
       setSuggestions([]);
       setIsLookingUp(false);
       setHasSearchedLookup(false);
@@ -397,8 +404,25 @@ const DonateLiveScreen = ({
       return undefined;
     }
 
+    const localMatches = filterAndRankDonorSuggestions(knownDonors, raw, 6);
+    if (localMatches.length > 0) {
+      setSuggestions(localMatches.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg() })));
+    }
+
     if (lookupCacheRef.current.has(raw)) {
-      setSuggestions(lookupCacheRef.current.get(raw));
+      const merged = filterAndRankDonorSuggestions(
+        [...knownDonors, ...lookupCacheRef.current.get(raw)],
+        raw,
+        6
+      );
+      setSuggestions(merged.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg() })));
+      setIsLookingUp(false);
+      setHasSearchedLookup(true);
+      return undefined;
+    }
+
+    const escaped = sanitizePostgrestIlikeTerm(raw);
+    if (!escaped) {
       setIsLookingUp(false);
       setHasSearchedLookup(true);
       return undefined;
@@ -406,56 +430,100 @@ const DonateLiveScreen = ({
 
     let cancelled = false;
     setIsLookingUp(true);
+    const delayMs = immediateLookupRef.current ? 0 : 200;
+    immediateLookupRef.current = false;
+
     const timer = setTimeout(async () => {
       try {
-        const { data: rows } = await supabase
-          .from('game_players')
-          .select('user_id, nickname, avatar_url')
-          .or(`user_id.ilike.${raw}%,nickname.ilike.%${raw}%`)
-          .order('cp', { ascending: false })
-          .limit(4);
+        const [prefixRes, subRes] = await Promise.all([
+          supabase
+            .from('game_players')
+            .select('user_id, nickname, avatar_url')
+            .not('user_id', 'ilike', 'discord_%')
+            .ilike('user_id', `${escaped}%`)
+            .order('cp', { ascending: false })
+            .limit(6),
+          supabase
+            .from('game_players')
+            .select('user_id, nickname, avatar_url')
+            .not('user_id', 'ilike', 'discord_%')
+            .or(`user_id.ilike."*${escaped}*",nickname.ilike."*${escaped}*"`)
+            .order('cp', { ascending: false })
+            .limit(10)
+        ]);
 
         if (cancelled) return;
-        const mapped = (rows || [])
-          .filter((r) => !isBlockedAdminDonor(r.user_id, r.nickname))
-          .sort((a, b) => (a.user_id === raw ? -1 : b.user_id === raw ? 1 : 0))
+        const dbRows = [...(prefixRes?.data || []), ...(subRes?.data || [])];
+        const rankedDbOnly = filterAndRankDonorSuggestions(dbRows, raw, 10);
+        const rankedAll = filterAndRankDonorSuggestions([...knownDonors, ...rankedDbOnly], raw, 6)
           .map((r) => ({
-            user_id: r.user_id,
-            nickname: r.nickname || r.user_id,
-            avatar_url: r.avatar_url || fallbackAvatarSvg(r.user_id)
+            ...r,
+            avatar_url: r.avatar_url || fallbackAvatarSvg()
           }));
-        if (lookupCacheRef.current.size >= 50) {
+
+        if (lookupCacheRef.current.size >= 60) {
           const oldestKey = lookupCacheRef.current.keys().next().value;
           if (oldestKey !== undefined) lookupCacheRef.current.delete(oldestKey);
         }
-        lookupCacheRef.current.set(raw, mapped);
-        setSuggestions(mapped);
+        lookupCacheRef.current.set(raw, rankedDbOnly);
+        setSuggestions(rankedAll);
         setHasSearchedLookup(true);
       } catch {
         if (!cancelled) {
-          setSuggestions([]);
+          setSuggestions(localMatches.map((r) => ({ ...r, avatar_url: r.avatar_url || fallbackAvatarSvg() })));
           setHasSearchedLookup(true);
         }
       } finally {
         if (!cancelled) setIsLookingUp(false);
       }
-    }, 550);
+    }, delayMs);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [parsedTiktokInput.uid, parsedTiktokInput.display, isAnonymous, linkedUid, selectedDonor]);
+  }, [parsedTiktokInput.uid, parsedTiktokInput.display, knownDonors, isAnonymous, linkedUid, selectedDonor]);
 
   useEffect(() => {
     let active = true;
     const applyState = (val) => {
       if (!val || !active) return;
+      const topList = Array.isArray(val.top_donators) ? val.top_donators.slice(0, 5) : [];
+      const recentList = Array.isArray(val.recent_donations) ? val.recent_donations.slice(0, 10) : [];
       setBoardState({
         season_label: val.season_label || 'Top 5 Ủng Hộ',
-        top_donators: Array.isArray(val.top_donators) ? val.top_donators.slice(0, 5) : [],
-        recent_donations: Array.isArray(val.recent_donations) ? val.recent_donations.slice(0, 10) : []
+        top_donators: topList,
+        recent_donations: recentList
       });
+
+      const donorList = [];
+      if (val.totals_map && typeof val.totals_map === 'object') {
+        for (const [k, v] of Object.entries(val.totals_map)) {
+          if (!v || typeof v !== 'object') continue;
+          const uid = String(v.user_key || k || '').trim();
+          if (!uid || uid.toLowerCase().startsWith('discord_') || isAnonymousUid(uid)) continue;
+          if (isBlockedAdminDonor(uid, v.nickname)) continue;
+          donorList.push({
+            user_id: uid,
+            nickname: v.nickname || uid,
+            avatar_url: sanitizePublicAvatarUrl(v.avatar_url),
+            isPastDonor: true
+          });
+        }
+      }
+      for (const item of [...topList, ...recentList]) {
+        if (!item || typeof item !== 'object') continue;
+        const uid = String(item.user_key || '').trim();
+        if (!uid || uid.toLowerCase().startsWith('discord_') || isAnonymousUid(uid)) continue;
+        if (isBlockedAdminDonor(uid, item.nickname)) continue;
+        donorList.push({
+          user_id: uid,
+          nickname: item.nickname || uid,
+          avatar_url: sanitizePublicAvatarUrl(item.avatar_url),
+          isPastDonor: true
+        });
+      }
+      setKnownDonors(donorList);
     };
 
     const loadState = async () => {
@@ -600,10 +668,9 @@ const DonateLiveScreen = ({
     isAnonymous,
     selectedDonor,
     matchedDonor: exactSuggestedDonor,
-    customNick,
     anonymousName,
     typedName: tiktokInput,
-  }), [isAnonymous, selectedDonor, exactSuggestedDonor, customNick, anonymousName, tiktokInput]);
+  }), [isAnonymous, selectedDonor, exactSuggestedDonor, anonymousName, tiktokInput]);
 
   latestConfirmCtxRef.current = {
     amount: payosData?.amount || 0,
@@ -669,27 +736,34 @@ const DonateLiveScreen = ({
     setIsSubmitting(true);
     let matchedDonor = exactSuggestedDonor;
     if (!isAnonymous && !selectedDonor && !matchedDonor && parsedTiktokInput.uid && !isBlockedAdminDonor(parsedTiktokInput.uid)) {
-      try {
-        const { data: exactRow } = await supabase
-          .from('game_players')
-          .select('user_id, nickname, avatar_url')
-          .eq('user_id', parsedTiktokInput.uid)
-          .maybeSingle();
-        if (exactRow?.user_id && !isBlockedAdminDonor(exactRow.user_id, exactRow.nickname)) {
-          matchedDonor = {
-            user_id: exactRow.user_id,
-            nickname: exactRow.nickname || exactRow.user_id,
-            avatar_url: exactRow.avatar_url || ''
-          };
-        }
-      } catch { /* fallback to anonymous */ }
+      const localExact = knownDonors.find(
+        (d) => String(d.user_id || '').toLowerCase() === parsedTiktokInput.uid && !isBlockedAdminDonor(d.user_id, d.nickname)
+      );
+      if (localExact) {
+        matchedDonor = localExact;
+      } else {
+        try {
+          const { data: exactRow } = await supabase
+            .from('game_players')
+            .select('user_id, nickname, avatar_url')
+            .ilike('user_id', parsedTiktokInput.uid)
+            .limit(1)
+            .maybeSingle();
+          if (exactRow?.user_id && !isBlockedAdminDonor(exactRow.user_id, exactRow.nickname)) {
+            matchedDonor = {
+              user_id: exactRow.user_id,
+              nickname: exactRow.nickname || exactRow.user_id,
+              avatar_url: exactRow.avatar_url || ''
+            };
+          }
+        } catch { /* fallback to anonymous */ }
+      }
     }
 
     const finalDonor = resolveBankDonorIdentity({
       isAnonymous,
       selectedDonor,
       matchedDonor,
-      customNick,
       anonymousName,
       typedName: tiktokInput,
     });
@@ -1282,9 +1356,9 @@ const DonateLiveScreen = ({
                           <AlertCircle size={12} className="shrink-0" aria-hidden="true" />
                           <span>Link rút gọn chưa chứa @ID — dán link dạng tiktok.com/@ten hoặc nhập tên hiển thị của bạn.</span>
                         </p>
-                      ) : !isLookingUp && hasSearchedLookup && suggestions.length === 0 && parsedTiktokInput.uid.length >= 3 ? (
+                      ) : !isLookingUp && hasSearchedLookup && suggestions.length === 0 && parsedTiktokInput.uid.length >= 2 ? (
                         <p className="text-xs text-[#6B7280] font-medium">
-                          Không tìm thấy tài khoản TikTok — sẽ tự dùng chế độ ẩn danh (avatar dấu ?) với tên <strong className="text-[#0D1117]">“{customNick.trim() || parsedTiktokInput.display}”</strong>.
+                          Không tìm thấy tài khoản TikTok — sẽ tự dùng chế độ ẩn danh (avatar dấu ?) với tên <strong className="text-[#0D1117]">“{parsedTiktokInput.display}”</strong>.
                         </p>
                       ) : !tiktokInput.trim() ? (
                         <p className="text-xs text-[#6B7280]">
@@ -1297,57 +1371,44 @@ const DonateLiveScreen = ({
                           <div className="px-3 py-1.5 text-[11px] text-[#6B7280] font-medium bg-[#F6F7F9]">
                             Chọn tài khoản của bạn
                           </div>
-                          {suggestions.map((p) => (
-                            <button
-                              key={p.user_id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedDonor(p);
-                                setSuggestions([]);
-                              }}
-                              className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-[#F6F7F9] text-left transition-colors duration-150"
-                            >
-                              <img
-                                src={sanitizePublicAvatarUrl(p.avatar_url) || fallbackAvatarSvg(p.user_id)}
-                                referrerPolicy="no-referrer"
-                                onError={(e) => {
-                                  const fb = fallbackAvatarSvg(p.user_id);
-                                  if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+                          <div className="max-h-[260px] overflow-y-auto divide-y divide-[#EEF1F5] custom-scrollbar">
+                            {suggestions.map((p) => (
+                              <button
+                                key={p.user_id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedDonor(p);
+                                  setSuggestions([]);
                                 }}
-                                alt={p.nickname}
-                                width={32}
-                                height={32}
-                                className="w-8 h-8 rounded-full object-cover img-outline-light shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-[#0D1117] truncate">{p.nickname}</div>
-                                <div className="text-[11px] text-[#6B7280] truncate" translate="no">@{p.user_id}</div>
-                              </div>
-                            </button>
-                          ))}
+                                className="w-full flex items-center justify-between gap-2.5 px-3 py-2 hover:bg-[#F6F7F9] text-left transition-colors duration-150"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <img
+                                    src={sanitizePublicAvatarUrl(p.avatar_url) || fallbackAvatarSvg(p.user_id)}
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => {
+                                      const fb = fallbackAvatarSvg(p.user_id);
+                                      if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+                                    }}
+                                    alt={p.nickname}
+                                    width={32}
+                                    height={32}
+                                    className="w-8 h-8 rounded-full object-cover img-outline-light shrink-0"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-[#0D1117] truncate">{p.nickname}</div>
+                                    <div className="text-[11px] text-[#6B7280] truncate" translate="no">@{p.user_id}</div>
+                                  </div>
+                                </div>
+                                {p.isPastDonor && (
+                                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#EAF8F2] border border-[#A7F3D0] text-[10px] font-semibold text-[#0D8A5E]">
+                                    Đã Donate
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      )}
-
-                      <div>
-                        <button
-                          type="button"
-                          onClick={() => setShowCustomNick((v) => !v)}
-                          className="text-xs text-[#4B5563] hover:text-[#0A58CA] transition-colors duration-150 py-1 font-medium"
-                        >
-                          {showCustomNick ? '− Ẩn tên hiển thị tùy chỉnh' : '+ Tùy chỉnh tên hiển thị (nếu muốn)'}
-                        </button>
-                      </div>
-
-                      {showCustomNick && (
-                        <input
-                          type="text"
-                          aria-label="Tên hiển thị tùy chỉnh"
-                          autoComplete="off"
-                          value={customNick}
-                          onChange={(e) => setCustomNick(e.target.value)}
-                          placeholder="Tên hiển thị trên bảng (bỏ trống sẽ lấy tên TikTok)…"
-                          className="input-light w-full px-3.5 py-2.5 min-h-[42px] text-sm"
-                        />
                       )}
                     </div>
                   )}
