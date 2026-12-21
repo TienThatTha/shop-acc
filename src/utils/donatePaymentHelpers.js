@@ -320,16 +320,16 @@ export const VIETQR_BIN_TO_CODE = {
 };
 
 export const POPULAR_VIETQR_APPS = [
-  { appId: 'mb', label: 'MBBank', autofill: true, dotColor: '#141ED2' },
-  { appId: 'icb', label: 'VietinBank', autofill: true, dotColor: '#005BAA' },
-  { appId: 'bidv', label: 'BIDV', autofill: true, dotColor: '#006B68' },
-  { appId: 'acb', label: 'ACB', autofill: true, dotColor: '#0066B3' },
-  { appId: 'ocb', label: 'OCB', autofill: true, dotColor: '#008B45' },
-  { appId: 'vcb', label: 'Vietcombank', autofill: false, dotColor: '#006E3C' },
-  { appId: 'tcb', label: 'Techcombank', autofill: false, dotColor: '#D91E2A' },
-  { appId: 'vpb', label: 'VPBank', autofill: false, dotColor: '#008641' },
-  { appId: 'tpb', label: 'TPBank', autofill: false, dotColor: '#6D28D9' },
-  { appId: 'vba', label: 'Agribank', autofill: false, dotColor: '#991B1B' },
+  { appId: 'mb', label: 'MBBank', shortCode: 'MB', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/mb-ios.webp', autofill: true, dotColor: '#141ED2' },
+  { appId: 'icb', label: 'VietinBank', shortCode: 'ICB', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/icb-ios.webp', autofill: true, dotColor: '#005BAA' },
+  { appId: 'bidv', label: 'BIDV', shortCode: 'BIDV', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/bidv-ios.webp', autofill: true, dotColor: '#006B68' },
+  { appId: 'acb', label: 'ACB', shortCode: 'ACB', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/acb-ios.webp', autofill: true, dotColor: '#0066B3' },
+  { appId: 'ocb', label: 'OCB', shortCode: 'OCB', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/ocb-ios.webp', autofill: true, dotColor: '#008B45' },
+  { appId: 'vcb', label: 'Vietcombank', shortCode: 'VCB', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/vcb-ios.webp', autofill: false, dotColor: '#006E3C' },
+  { appId: 'tcb', label: 'Techcombank', shortCode: 'TCB', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/tcb-ios.webp', autofill: false, dotColor: '#D91E2A' },
+  { appId: 'vpb', label: 'VPBank', shortCode: 'VPB', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/vpb-ios.webp', autofill: false, dotColor: '#008641' },
+  { appId: 'tpb', label: 'TPBank', shortCode: 'TPB', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/tpb-ios.webp', autofill: false, dotColor: '#6D28D9' },
+  { appId: 'vba', label: 'Agribank', shortCode: 'VBA', logoUrl: 'https://cdn.vietqr.io/bank-app-icon/vba-ios.webp', autofill: false, dotColor: '#991B1B' },
 ];
 
 export function getVietQrBankCode(bin) {

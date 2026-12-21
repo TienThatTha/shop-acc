@@ -295,6 +295,10 @@ test('getVietQrBankCode và POPULAR_VIETQR_APPS chuẩn xác với cả iOS & An
     POPULAR_VIETQR_APPS.filter((app) => app.autofill).map((app) => app.appId),
     ['mb', 'icb', 'bidv', 'acb', 'ocb']
   );
+  for (const app of POPULAR_VIETQR_APPS) {
+    assert.match(app.logoUrl, /^https:\/\/cdn\.vietqr\.io\/bank-app-icon\/[a-z0-9-]+-ios\.webp$/);
+    assert.ok(app.shortCode && app.shortCode.trim().length > 0);
+  }
 });
 
 test('buildVietQrDeeplink & buildVietQrImageUrl tạo đúng URL và giữ nguyên dấu @ trong ba', () => {

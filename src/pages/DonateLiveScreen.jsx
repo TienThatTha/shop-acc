@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import QRCode from 'qrcode';
 import {
-  QrCode, CheckCircle2, AlertCircle, Copy, Wallet, Music2, ClipboardPaste, Download, ExternalLink, Smartphone,
+  QrCode, CheckCircle2, AlertCircle, Copy, Wallet, Music2, ClipboardPaste, Download, Smartphone,
   ShieldCheck, Clock, Link as LinkIcon, RefreshCw, X, Sparkles, Volume2, Square, Lock, Unlock, Check, ChevronDown, Award
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
@@ -222,7 +223,8 @@ const DonateLiveScreen = ({
   const [payosData, setPayosData] = useState(null);
   const [payosTimeLeft, setPayosTimeLeft] = useState(600);
   const [isSavingQr, setIsSavingQr] = useState(false);
-  const qrImgRef = useRef(null);
+  const [localQrPngUrl, setLocalQrPngUrl] = useState('');
+  const [failedBankLogos, setFailedBankLogos] = useState({});
   const [donateSuccessData, setDonateSuccessData] = useState(null);
 
   const [boardState, setBoardState] = useState({
@@ -1196,6 +1198,9 @@ const DonateLiveScreen = ({
       setPayosData(data);
       setPayosTimeLeft(600);
       showToast('Đã tạo mã QR! Bạn dùng App Ngân hàng hoặc MoMo quét để hoàn tất.', 'success');
+      window.setTimeout(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }, 60);
     } catch (err) {
       showToast(err?.message || 'Lỗi tạo mã QR, vui lòng thử lại!', 'error');
     } finally {
@@ -1214,54 +1219,52 @@ const DonateLiveScreen = ({
     });
   }, [payosData]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!payosData?.qrCode) {
+      setLocalQrPngUrl('');
+      return () => { cancelled = true; };
+    }
+    QRCode.toDataURL(String(payosData.qrCode), {
+      width: 640,
+      margin: 3,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#0D1117', light: '#FFFFFF' },
+    })
+      .then((dataUrl) => {
+        if (!cancelled) setLocalQrPngUrl(dataUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setLocalQrPngUrl('');
+      });
+    return () => { cancelled = true; };
+  }, [payosData?.qrCode]);
+
   const handleSaveQrImage = async () => {
-    if (!payosData || !vietQrImageUrl || isSavingQr) return;
+    if (!payosData || (!localQrPngUrl && !vietQrImageUrl) || isSavingQr) return;
     setIsSavingQr(true);
     try {
-      const loadImage = (src) =>
-        new Promise((resolve, reject) => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => resolve(img);
-          img.onerror = () => reject(new Error('QR image load failed'));
-          img.src = src;
-        });
-
-      const currentImg = qrImgRef.current;
-      const sourceImg =
-        currentImg && currentImg.complete && currentImg.naturalWidth > 0
-          ? currentImg
-          : await loadImage(vietQrImageUrl);
-
-      const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 640;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas unavailable');
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, 640, 640);
-      ctx.drawImage(sourceImg, 40, 40, 560, 560);
-
-      const pngBlob = await new Promise((resolve, reject) => {
-        canvas.toBlob(
-          (blob) => (blob ? resolve(blob) : reject(new Error('PNG export failed'))),
-          'image/png'
-        );
-      });
-
-      const fileName = `QR-Donate-${payosData.orderCode || payosData.amount || 'live'}.png`;
-      const objUrl = URL.createObjectURL(pngBlob);
-      const link = document.createElement('a');
-      link.href = objUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
-      showToast('Đã lưu ảnh QR! Mở App Ngân hàng hoặc MoMo chọn Quét QR → Chọn ảnh từ thư viện.', 'success');
-    } catch {
+      if (localQrPngUrl) {
+        const res = await fetch(localQrPngUrl);
+        const pngBlob = await res.blob();
+        const fileName = `QR-Donate-${payosData.orderCode || payosData.amount || 'live'}.png`;
+        const objUrl = URL.createObjectURL(pngBlob);
+        const link = document.createElement('a');
+        link.href = objUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+        showToast('Đã lưu ảnh QR! Mở App Ngân hàng hoặc MoMo chọn Quét QR → Chọn ảnh từ thư viện.', 'success');
+        return;
+      }
       window.open(vietQrImageUrl, '_blank', 'noopener,noreferrer');
+      showToast('Nhấn giữ vào ảnh QR vừa mở để lưu về máy nhé!', 'info');
+    } catch {
+      if (vietQrImageUrl) {
+        window.open(vietQrImageUrl, '_blank', 'noopener,noreferrer');
+      }
       showToast('Nhấn giữ vào ảnh QR vừa mở để lưu về máy nhé!', 'info');
     } finally {
       setIsSavingQr(false);
@@ -1278,8 +1281,8 @@ const DonateLiveScreen = ({
     <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-24 md:pb-12">
       {renderNavbar()}
 
-      <main className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-7">
-        <header className="border-b border-[#E2E6ED] pb-3.5 sm:pb-4 mb-4 sm:mb-6">
+      <main className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-7">
+        <header className={`border-b border-[#E2E6ED] ${payosData ? 'pb-2.5 mb-3 md:pb-4 md:mb-6' : 'pb-3.5 sm:pb-4 mb-4 sm:mb-6'}`}>
           <div className="flex items-center gap-2 mb-1">
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] text-[10px] font-bold tracking-wide uppercase">
               <span className="w-1.5 h-1.5 rounded-full bg-[#F43F5E]" aria-hidden="true"></span>
@@ -1289,7 +1292,7 @@ const DonateLiveScreen = ({
               Ủng hộ Tiến Gaming
             </h1>
           </div>
-          <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
+          <p className={`${payosData ? 'hidden md:block ' : ''}text-xs sm:text-sm text-[#4B5563] leading-relaxed`}>
             {paymentState.showWalletOption ? (
               <>
                 Dùng trực tiếp <strong className="font-semibold text-[#0D1117]">Ví Shop</strong> (nếu đủ số dư) hoặc <strong className="font-semibold text-[#0D1117]">Quét mã QR</strong> — tên và lời nhắn hiển thị ngay trên sóng Live.
@@ -1301,7 +1304,7 @@ const DonateLiveScreen = ({
         </header>
 
         {/* Mobile Tab Switcher */}
-        <div className="lg:hidden grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#EEF1F5] border border-[#E2E6ED] mb-4">
+        <div className={`${payosData ? 'hidden ' : 'lg:hidden grid '}grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#EEF1F5] border border-[#E2E6ED] mb-4`}>
           <button
             type="button"
             onClick={() => setMobileTab('donate')}
@@ -1367,84 +1370,160 @@ const DonateLiveScreen = ({
             )}
 
             {payosData ? (
-              <div className="py-1 sm:py-2">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 items-center">
-                  <div className="flex flex-col items-center">
-                    <div className="qr-preserve-light bg-[#FFFFFF] p-3 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[204px] h-[204px] sm:w-[212px] sm:h-[212px] flex items-center justify-center">
+              <div className="py-0.5 sm:py-2 space-y-3 sm:space-y-4">
+                {/* Mobile quick summary bar */}
+                <div className="md:hidden flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#EEF1F5]/70 border border-[#E2E6ED]">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-[#6B7280] leading-none">Số tiền ủng hộ</div>
+                    <div className="text-lg font-bold tabular-nums text-[#0D8A5E] leading-tight mt-0.5">
+                      {formatVND(payosData.amount)}
+                    </div>
+                  </div>
+                  <div className="px-3 py-1 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-sm inline-flex items-center gap-1.5 shrink-0">
+                    <Clock size={14} className="text-[#D9820B]" aria-hidden="true" />
+                    <span>{formatTimer(payosTimeLeft)}</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 md:gap-6 items-start">
+                  {/* 1. QR + Save QR */}
+                  <div className="order-1 flex flex-col items-center">
+                    <div className="qr-preserve-light bg-[#FFFFFF] p-2 sm:p-2.5 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[176px] h-[176px] sm:w-[216px] sm:h-[216px] flex items-center justify-center">
                       <img
-                        ref={qrImgRef}
-                        crossOrigin="anonymous"
-                        src={vietQrImageUrl}
+                        src={localQrPngUrl || vietQrImageUrl}
                         alt="Mã QR chuyển khoản ủng hộ"
-                        width={192}
-                        height={192}
+                        width={200}
+                        height={200}
                         className="w-full h-full object-contain rounded-lg"
                       />
                     </div>
-                    <div className="mt-3 px-3.5 py-1.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-sm sm:text-base inline-flex items-center gap-2">
+                    <div className="hidden md:inline-flex mt-3 px-3.5 py-1.5 rounded-full bg-[#FEF6E6] border border-[#FDE68A] text-[#8A4B00] font-semibold tabular-nums text-sm items-center gap-2">
                       <Clock size={14} className="text-[#D9820B]" aria-hidden="true" />
                       <span>{formatTimer(payosTimeLeft)}</span>
                     </div>
-                    <div className={`mt-3 w-full max-w-[260px] grid gap-2 ${payosData.checkoutUrl ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                      <button
-                        type="button"
-                        onClick={handleSaveQrImage}
-                        disabled={isSavingQr}
-                        className="min-h-[44px] px-3 py-2 rounded-xl bg-[#0A58CA] hover:bg-[#0847A6] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition-[background-color,transform] duration-150"
-                      >
-                        <Download size={15} className="shrink-0" aria-hidden="true" />
-                        <span>{isSavingQr ? 'Đang lưu...' : 'Lưu ảnh QR'}</span>
-                      </button>
-                      {payosData.checkoutUrl && (
-                        <a
-                          href={payosData.checkoutUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[44px] px-3 py-2 rounded-xl bg-[#FFFFFF] border border-[#E2E6ED] hover:border-[#0A58CA]/50 hover:bg-[#F8FAFC] text-[#0D1117] text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-[border-color,background-color,transform] duration-150"
-                        >
-                          <ExternalLink size={14} className="shrink-0 text-[#0A58CA]" aria-hidden="true" />
-                          <span>Cổng PayOS</span>
-                        </a>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveQrImage}
+                      disabled={isSavingQr}
+                      className="mt-2.5 sm:mt-3 min-h-[44px] sm:min-h-[46px] w-full max-w-[240px] px-4 py-2 rounded-xl bg-[#0A58CA] hover:bg-[#0847A6] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-[background-color,transform] duration-150"
+                    >
+                      <Download size={16} className="shrink-0" aria-hidden="true" />
+                      <span>{isSavingQr ? 'Đang lưu ảnh...' : 'Lưu ảnh QR'}</span>
+                    </button>
                   </div>
 
-                  <div className="space-y-3 text-sm">
-                    <h2 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
-                      <QrCode size={18} className="text-[#0A58CA]" aria-hidden="true" />
-                      <span>Quét mã QR để hoàn tất</span>
+                  {/* 2. Quick-open bank apps (right below Save QR on mobile, full width below on PC) */}
+                  <div className="order-2 md:order-3 md:col-span-2 pt-3 md:pt-4 border-t border-[#E2E6ED]">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mb-2">
+                      <h3 className="text-xs sm:text-sm font-semibold text-[#0D1117] inline-flex items-center gap-1.5">
+                        <Smartphone size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                        <span>Mở nhanh App Ngân hàng</span>
+                      </h3>
+                      <span className="text-[11px] text-[#0D8A5E] font-medium">
+                        5 ngân hàng đầu tự điền sẵn
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
+                      {POPULAR_VIETQR_APPS.map((app) => {
+                        const deeplink = buildVietQrDeeplink({
+                          appId: app.appId,
+                          bin: payosData.bin,
+                          accountNumber: payosData.accountNumber,
+                          amount: payosData.amount,
+                          description: payosData.description,
+                          accountName: payosData.accountName,
+                        });
+                        const logoFailed = Boolean(failedBankLogos[app.appId]);
+                        return (
+                          <a
+                            key={app.appId}
+                            href={deeplink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="bg-[#F6F7F9] border border-[#E2E6ED] hover:border-[#0A58CA]/60 hover:bg-[#EEF1F5]/70 rounded-xl min-h-[50px] sm:min-h-[54px] px-2 py-1.5 flex items-center gap-2 sm:flex-col sm:items-center sm:justify-center sm:text-center sm:py-3 sm:px-2 sm:gap-1.5 active:scale-[0.98] transition-[border-color,background-color,transform] duration-150"
+                          >
+                            {logoFailed ? (
+                              <span
+                                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl shrink-0 shadow-sm flex items-center justify-center text-[10px] font-bold text-white"
+                                style={{ backgroundColor: app.dotColor }}
+                                aria-hidden="true"
+                              >
+                                {app.shortCode}
+                              </span>
+                            ) : (
+                              <img
+                                src={app.logoUrl}
+                                alt={`Logo ${app.label}`}
+                                width={36}
+                                height={36}
+                                loading="lazy"
+                                onError={() =>
+                                  setFailedBankLogos((prev) => ({ ...prev, [app.appId]: true }))
+                                }
+                                className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl object-cover shrink-0 shadow-sm"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1 sm:flex-none">
+                              <div className="text-xs font-semibold text-[#0D1117] leading-tight whitespace-nowrap">
+                                {app.label}
+                              </div>
+                              <div
+                                className={`text-[10px] leading-tight mt-0.5 whitespace-nowrap ${
+                                  app.autofill
+                                    ? 'font-semibold text-[#0D8A5E]'
+                                    : 'text-[#6B7280]'
+                                }`}
+                              >
+                                {app.autofill ? 'Tự điền sẵn' : 'Mở nhanh'}
+                              </div>
+                            </div>
+                          </a>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2.5 text-[11px] sm:text-xs text-[#6B7280] leading-relaxed">
+                      Dùng MoMo hoặc ngân hàng khác? Bấm <strong className="font-semibold text-[#0D1117]">Lưu ảnh QR</strong> ở trên rồi mở app chọn ảnh từ thư viện là quét được ngay.
+                    </p>
+                  </div>
+
+                  {/* 3. Manual transfer info */}
+                  <div className="order-3 md:order-2 space-y-3 text-sm">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                      <QrCode size={18} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                      <span className="md:hidden">Chuyển khoản thủ công (nếu cần)</span>
+                      <span className="hidden md:inline">Quét mã QR để hoàn tất</span>
                     </h2>
                     <div className="bg-[#EEF1F5]/70 border border-[#E2E6ED] rounded-xl divide-y divide-[#E2E6ED]">
-                      <div className="px-3.5 py-2.5 flex justify-between gap-2">
-                        <span className="text-[#6B7280] text-xs">Ngân hàng</span>
+                      <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
+                        <span className="text-[#6B7280] text-xs shrink-0">Ngân hàng</span>
                         <span className="font-medium text-[#0D1117] text-right text-xs sm:text-sm">{BANK_NAMES[payosData.bin] || payosData.bin}</span>
                       </div>
-                      <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
-                        <span className="text-[#6B7280] text-xs">Số TK</span>
+                      <div className="px-3.5 py-2 flex justify-between items-center gap-2">
+                        <span className="text-[#6B7280] text-xs shrink-0">Số TK</span>
                         <button
                           type="button"
                           aria-label="Sao chép số tài khoản"
                           onClick={() => copyToClipboard(payosData.accountNumber)}
-                          className="tabular-nums font-semibold text-[#0D8A5E] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#FFFFFF] border border-[#E2E6ED] hover:border-[#0A58CA]/50 tabular-nums font-semibold text-[#0D8A5E] text-xs sm:text-sm inline-flex items-center gap-1.5 active:scale-[0.97] transition-[border-color,transform] duration-150"
                         >
                           <span>{payosData.accountNumber}</span>
                           <Copy size={13} aria-hidden="true" />
                         </button>
                       </div>
-                      <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
-                        <span className="text-[#6B7280] text-xs">Nội dung</span>
+                      <div className="px-3.5 py-2 flex justify-between items-center gap-2">
+                        <span className="text-[#6B7280] text-xs shrink-0">Nội dung</span>
                         <button
                           type="button"
                           aria-label="Sao chép nội dung chuyển khoản"
                           onClick={() => copyToClipboard(payosData.description)}
-                          className="tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#FFFFFF] border border-[#E2E6ED] hover:border-[#0A58CA]/50 tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 active:scale-[0.97] transition-[border-color,transform] duration-150"
                         >
                           <span>{payosData.description}</span>
                           <Copy size={13} aria-hidden="true" />
                         </button>
                       </div>
                       <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
-                        <span className="text-[#4B5563] text-xs font-medium">Số tiền</span>
+                        <span className="text-[#4B5563] text-xs font-medium shrink-0">Số tiền</span>
                         <span className="tabular-nums font-bold text-[#0D8A5E] text-base">{formatVND(payosData.amount)}</span>
                       </div>
                     </div>
@@ -1472,68 +1551,16 @@ const DonateLiveScreen = ({
                       </div>
                     )}
                     <p className="text-xs text-[#4B5563] leading-relaxed">
-                      Mở App Ngân hàng hoặc Ví MoMo quét mã để chuyển khoản, giữ nguyên màn hình 1–2 giây để xác nhận tự động.
+                      Giữ nguyên màn hình 1–2 giây sau khi chuyển khoản để hệ thống xác nhận tự động lên sóng Live.
                     </p>
                     <button
                       type="button"
                       onClick={() => setPayosData(null)}
-                      className="btn-surface-secondary rounded-full w-full text-xs"
+                      className="btn-surface-secondary rounded-full w-full min-h-[44px] text-xs font-semibold"
                     >
                       Quay lại chỉnh sửa
                     </button>
                   </div>
-                </div>
-
-                <div className="mt-4 pt-4 border-t border-[#E2E6ED]">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2.5">
-                    <h3 className="text-xs sm:text-sm font-semibold text-[#0D1117] inline-flex items-center gap-1.5">
-                      <Smartphone size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                      <span>Mở nhanh App Ngân hàng</span>
-                    </h3>
-                    <span className="text-[11px] text-[#0D8A5E] font-medium">
-                      MB, VietinBank, BIDV, ACB, OCB tự điền sẵn
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {POPULAR_VIETQR_APPS.map((app) => {
-                      const deeplink = buildVietQrDeeplink({
-                        appId: app.appId,
-                        bin: payosData.bin,
-                        accountNumber: payosData.accountNumber,
-                        amount: payosData.amount,
-                        description: payosData.description,
-                        accountName: payosData.accountName,
-                      });
-                      return (
-                        <a
-                          key={app.appId}
-                          href={deeplink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#FFFFFF] border border-[#E2E6ED] hover:border-[#0A58CA]/60 hover:bg-[#F8FAFC] active:scale-[0.98] transition-[border-color,background-color,transform] duration-150 flex items-center justify-between gap-1.5 min-w-0"
-                        >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: app.dotColor }}
-                              aria-hidden="true"
-                            />
-                            <span className="text-xs font-semibold text-[#0D1117] truncate">
-                              {app.label}
-                            </span>
-                          </span>
-                          {app.autofill && (
-                            <span className="px-1.5 py-0.5 rounded bg-[#EAF8F2] border border-[#A7F3D0] text-[#0D8A5E] text-[9px] font-bold leading-none shrink-0">
-                              Tự điền
-                            </span>
-                          )}
-                        </a>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-2.5 text-[11px] sm:text-xs text-[#6B7280] leading-relaxed">
-                    Dùng MoMo, ngân hàng khác hoặc mở trong TikTok không tự bật app? Bấm <strong className="font-semibold text-[#0D1117]">Lưu ảnh QR</strong> rồi chọn ảnh trong app để quét là xong.
-                  </p>
                 </div>
               </div>
             ) : (
@@ -1665,7 +1692,7 @@ const DonateLiveScreen = ({
                             spellCheck={false}
                             value={tiktokInput}
                             onChange={(e) => handleTiktokInputChange(e.target.value)}
-                            placeholder="Nhập @ID hoặc dán link TikTok…"
+                            placeholder="@ID hoặc link TikTok…"
                             className="input-light w-full px-3.5 py-2.5 min-h-[44px] text-base sm:text-sm pr-10"
                           />
                           {isLookingUp ? (
