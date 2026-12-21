@@ -602,7 +602,8 @@ const DonateLiveScreen = ({
     matchedDonor: exactSuggestedDonor,
     customNick,
     anonymousName,
-  }), [isAnonymous, selectedDonor, exactSuggestedDonor, customNick, anonymousName]);
+    typedName: tiktokInput,
+  }), [isAnonymous, selectedDonor, exactSuggestedDonor, customNick, anonymousName, tiktokInput]);
 
   latestConfirmCtxRef.current = {
     amount: payosData?.amount || 0,
@@ -631,6 +632,10 @@ const DonateLiveScreen = ({
 
   const handleSubmitDonate = async (e) => {
     e.preventDefault();
+    if (isAnonymous && isBlockedAdminDonor('', anonymousName)) {
+      showToast('Không thể dùng tên Admin của kênh! Vui lòng nhập tên hiển thị khác.', 'error');
+      return;
+    }
     if (isBlockedAdminInput) {
       showToast('Không thể chọn tài khoản Admin của kênh! Vui lòng nhập @ID TikTok của bạn hoặc tích Donate ẩn danh.', 'error');
       return;
@@ -686,7 +691,19 @@ const DonateLiveScreen = ({
       matchedDonor,
       customNick,
       anonymousName,
+      typedName: tiktokInput,
     });
+    if (finalDonor.missingName) {
+      if (isAnonymous) {
+        showToast('Vui lòng nhập tên hiển thị khi Donate ẩn danh để tránh bị trùng tên!', 'error');
+      } else if (shortUrlWarning) {
+        showToast('Link rút gọn chưa chứa @ID — vui lòng dán link dạng tiktok.com/@ten hoặc nhập tên hiển thị của bạn!', 'error');
+      } else {
+        showToast('Vui lòng nhập @ID TikTok hoặc tên hiển thị của bạn!', 'error');
+      }
+      setIsSubmitting(false);
+      return;
+    }
     const donorUid = finalDonor.uid;
     const donorNick = finalDonor.nickname;
     const donorAvatar = finalDonor.avatarUrl;
@@ -1159,7 +1176,7 @@ const DonateLiveScreen = ({
                           />
                           <div className="min-w-0">
                             <div className="font-semibold text-[#0D1117] text-sm truncate">
-                              {anonymousName.trim() || ANONYMOUS_DONOR_NICKNAME}
+                              {anonymousName.trim() || 'Chế độ ẩn danh'}
                             </div>
                             <div className="text-xs text-[#6B7280] leading-snug">
                               Avatar dấu ? bí ẩn • Không lộ @ID TikTok
@@ -1176,14 +1193,25 @@ const DonateLiveScreen = ({
                       </div>
                       <input
                         type="text"
+                        required
                         aria-label="Tên hiển thị khi ẩn danh"
                         autoComplete="off"
                         maxLength={60}
                         value={anonymousName}
                         onChange={(e) => setAnonymousName(e.target.value)}
-                        placeholder="Điền tên muốn hiển thị (bỏ trống sẽ là Ẩn Danh)…"
+                        placeholder="Nhập tên muốn hiển thị (bắt buộc để tránh trùng)…"
                         className="input-light w-full px-3 py-2 min-h-[38px] text-xs"
                       />
+                      {isBlockedAdminDonor('', anonymousName) ? (
+                        <p className="text-[11px] text-[#B45309] font-medium flex items-center gap-1">
+                          <AlertCircle size={12} className="shrink-0" aria-hidden="true" />
+                          <span>Không thể dùng tên Admin của kênh — vui lòng nhập tên khác.</span>
+                        </p>
+                      ) : !anonymousName.trim() ? (
+                        <p className="text-[11px] text-[#6B7280]">
+                          Bắt buộc điền tên hiển thị để tránh gộp nhầm với người ẩn danh khác trên BXH.
+                        </p>
+                      ) : null}
                     </div>
                   ) : selectedDonor ? (
                     <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#EEF1F5]/70 border border-[#BFDBFE]">
@@ -1252,15 +1280,15 @@ const DonateLiveScreen = ({
                       ) : shortUrlWarning ? (
                         <p className="text-xs text-[#B45309] font-medium flex items-center gap-1">
                           <AlertCircle size={12} className="shrink-0" aria-hidden="true" />
-                          <span>Link rút gọn chưa chứa @ID — dán link dạng tiktok.com/@ten hoặc nhập @ID (nếu để vậy mặc định sẽ ủng hộ Ẩn Danh).</span>
+                          <span>Link rút gọn chưa chứa @ID — dán link dạng tiktok.com/@ten hoặc nhập tên hiển thị của bạn.</span>
                         </p>
                       ) : !isLookingUp && hasSearchedLookup && suggestions.length === 0 && parsedTiktokInput.uid.length >= 3 ? (
                         <p className="text-xs text-[#6B7280] font-medium">
-                          Không tìm thấy tài khoản trên hệ thống — mặc định sẽ ủng hộ dưới tên <strong className="text-[#0D1117]">{ANONYMOUS_DONOR_NICKNAME}</strong> (avatar dấu ?).
+                          Không tìm thấy tài khoản TikTok — sẽ tự dùng chế độ ẩn danh (avatar dấu ?) với tên <strong className="text-[#0D1117]">“{customNick.trim() || parsedTiktokInput.display}”</strong>.
                         </p>
                       ) : !tiktokInput.trim() ? (
                         <p className="text-xs text-[#6B7280]">
-                          Nếu bỏ trống hoặc tìm không ra tài khoản, hệ thống mặc định hiển thị <strong className="text-[#0D1117]">{ANONYMOUS_DONOR_NICKNAME}</strong>.
+                          Nếu tìm không ra tài khoản TikTok, hệ thống sẽ tự dùng chế độ ẩn danh (avatar dấu ?) theo đúng tên bạn điền.
                         </p>
                       ) : null}
 

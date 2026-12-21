@@ -801,6 +801,18 @@ serve(async (req) => {
           { status: 400, headers: corsHeaders }
         );
       }
+      if (anonymousMode && cleanNick === ANONYMOUS_DONOR_NICKNAME) {
+        return new Response(
+          JSON.stringify({ error: "Vui lòng nhập tên hiển thị khi Donate ẩn danh để tránh bị trùng tên!" }),
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      if (isBlockedAdminDonor('', cleanNick)) {
+        return new Response(
+          JSON.stringify({ error: "Không thể dùng tên Admin của kênh! Vui lòng nhập tên hiển thị khác." }),
+          { status: 400, headers: corsHeaders }
+        );
+      }
 
       if (parsedAmount < 5000) {
         return new Response(JSON.stringify({ error: "Số tiền Donate Live tối thiểu là 5.000đ!" }), { status: 400, headers: corsHeaders });
@@ -1215,6 +1227,18 @@ serve(async (req) => {
       if (!anonymousMode && isBlockedAdminDonor(parsedUid.uid)) {
         return new Response(
           JSON.stringify({ error: "Không thể chọn tài khoản Admin của kênh! Vui lòng nhập @ID TikTok của bạn hoặc chọn Donate ẩn danh." }),
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      if (anonymousMode && cleanNick === ANONYMOUS_DONOR_NICKNAME) {
+        return new Response(
+          JSON.stringify({ error: "Vui lòng nhập tên hiển thị khi Donate ẩn danh để tránh bị trùng tên!" }),
+          { status: 400, headers: corsHeaders }
+        );
+      }
+      if (isBlockedAdminDonor('', cleanNick)) {
+        return new Response(
+          JSON.stringify({ error: "Không thể dùng tên Admin của kênh! Vui lòng nhập tên hiển thị khác." }),
           { status: 400, headers: corsHeaders }
         );
       }

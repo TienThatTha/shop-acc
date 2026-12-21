@@ -102,15 +102,17 @@ export function resolveBankDonorIdentity({
   matchedDonor = null,
   customNick = '',
   anonymousName = '',
+  typedName = '',
 } = {}) {
   const resolveAnon = (preferredName) => {
     const cleanName = String(preferredName || '').trim().slice(0, 80);
     if (!cleanName || cleanName.toLowerCase() === ANONYMOUS_DONOR_UID) {
       return {
-        uid: ANONYMOUS_DONOR_UID,
-        nickname: ANONYMOUS_DONOR_NICKNAME,
+        uid: '',
+        nickname: '',
         avatarUrl: '',
         isAnonymous: true,
+        missingName: true,
       };
     }
     return {
@@ -118,6 +120,7 @@ export function resolveBankDonorIdentity({
       nickname: cleanName,
       avatarUrl: '',
       isAnonymous: true,
+      missingName: false,
     };
   };
 
@@ -133,7 +136,10 @@ export function resolveBankDonorIdentity({
       nickname: cleanNick,
       avatarUrl: String(donor.avatar_url || '').trim(),
       isAnonymous: false,
+      missingName: false,
     };
   }
-  return resolveAnon(customNick);
+  const parsedTyped = extractTikTokUsername(typedName);
+  const fallbackTyped = parsedTyped.isShortUrl ? '' : parsedTyped.display;
+  return resolveAnon(String(customNick || '').trim() || fallbackTyped);
 }

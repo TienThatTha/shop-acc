@@ -147,37 +147,47 @@ test('extractTikTokUsername tự tách @xxxx từ mọi dạng link TikTok & c�
   );
 });
 
-test('resolveBankDonorIdentity mặc định Ẩn Danh khi tích box hoặc không tìm ra tài khoản, vẫn cho điền tên', () => {
+test('resolveBankDonorIdentity bắt điền tên khi ẩn danh & giữ đúng tên đã điền khi không tìm thấy tài khoản', () => {
   const realDonor = { user_id: 'yu.ntt', nickname: 'Yu', avatar_url: 'https://example.com/yu.png' };
 
   assert.deepEqual(
     resolveBankDonorIdentity({ isAnonymous: true, selectedDonor: realDonor }),
-    { uid: ANONYMOUS_DONOR_UID, nickname: ANONYMOUS_DONOR_NICKNAME, avatarUrl: '', isAnonymous: true }
+    { uid: '', nickname: '', avatarUrl: '', isAnonymous: true, missingName: true }
   );
 
   assert.deepEqual(
     resolveBankDonorIdentity({ isAnonymous: true, selectedDonor: realDonor, anonymousName: 'Mạnh Thường Quân' }),
-    { uid: 'an_danh_manh_thuong_quan', nickname: 'Mạnh Thường Quân', avatarUrl: '', isAnonymous: true }
+    { uid: 'an_danh_manh_thuong_quan', nickname: 'Mạnh Thường Quân', avatarUrl: '', isAnonymous: true, missingName: false }
+  );
+
+  assert.deepEqual(
+    resolveBankDonorIdentity({ isAnonymous: false, selectedDonor: null, matchedDonor: null, typedName: 'mrbeast' }),
+    { uid: 'an_danh_mrbeast', nickname: 'mrbeast', avatarUrl: '', isAnonymous: true, missingName: false }
+  );
+
+  assert.deepEqual(
+    resolveBankDonorIdentity({ isAnonymous: false, selectedDonor: null, matchedDonor: null, typedName: 'https://www.tiktok.com/@nguoimoi123' }),
+    { uid: 'an_danh_nguoimoi123', nickname: 'nguoimoi123', avatarUrl: '', isAnonymous: true, missingName: false }
   );
 
   assert.deepEqual(
     resolveBankDonorIdentity({ isAnonymous: false, selectedDonor: null, matchedDonor: null }),
-    { uid: ANONYMOUS_DONOR_UID, nickname: ANONYMOUS_DONOR_NICKNAME, avatarUrl: '', isAnonymous: true }
+    { uid: '', nickname: '', avatarUrl: '', isAnonymous: true, missingName: true }
   );
 
   assert.deepEqual(
     resolveBankDonorIdentity({ isAnonymous: false, selectedDonor: null, matchedDonor: null, customNick: 'Người Lạ Đẹp Trai' }),
-    { uid: 'an_danh_nguoi_la_dep_trai', nickname: 'Người Lạ Đẹp Trai', avatarUrl: '', isAnonymous: true }
+    { uid: 'an_danh_nguoi_la_dep_trai', nickname: 'Người Lạ Đẹp Trai', avatarUrl: '', isAnonymous: true, missingName: false }
   );
 
   assert.deepEqual(
     resolveBankDonorIdentity({ isAnonymous: false, selectedDonor: realDonor }),
-    { uid: 'yu.ntt', nickname: 'Yu', avatarUrl: 'https://example.com/yu.png', isAnonymous: false }
+    { uid: 'yu.ntt', nickname: 'Yu', avatarUrl: 'https://example.com/yu.png', isAnonymous: false, missingName: false }
   );
 
   assert.deepEqual(
     resolveBankDonorIdentity({ isAnonymous: false, matchedDonor: realDonor, customNick: 'Đại Gia Yu' }),
-    { uid: 'yu.ntt', nickname: 'Đại Gia Yu', avatarUrl: 'https://example.com/yu.png', isAnonymous: false }
+    { uid: 'yu.ntt', nickname: 'Đại Gia Yu', avatarUrl: 'https://example.com/yu.png', isAnonymous: false, missingName: false }
   );
 });
 
@@ -194,6 +204,6 @@ test('isBlockedAdminDonor chặn chọn tài khoản Admin kênh nhưng cho phé
       isAnonymous: false,
       selectedDonor: { user_id: 'kyone2408', nickname: 'Admin', avatar_url: 'https://example.com/admin.png' },
     }),
-    { uid: ANONYMOUS_DONOR_UID, nickname: ANONYMOUS_DONOR_NICKNAME, avatarUrl: '', isAnonymous: true }
+    { uid: '', nickname: '', avatarUrl: '', isAnonymous: true, missingName: true }
   );
 });
