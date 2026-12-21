@@ -26,6 +26,7 @@ import {
   resolveDonatePaymentState,
   sanitizePostgrestIlikeTerm
 } from '../utils/donatePaymentHelpers';
+import { isValidTikTokHandle } from '../utils/tiktokProfileParser';
 
 const QUICK_AMOUNTS = [10000, 20000, 50000, 100000, 200000, 500000];
 const DEFAULT_VOICE_ID = 'tt_nu_vn';
@@ -223,7 +224,60 @@ const DonateLiveScreen = ({
   });
 
   const lookupCacheRef = useRef(new Map());
+  const tiktokProfileCacheRef = useRef(new Map());
   const immediateLookupRef = useRef(false);
+
+  const lookupTikTokProfileLive = async (rawQuery) => {
+    const key = String(rawQuery || '').trim().toLowerCase();
+    if (!key) return null;
+    if (tiktokProfileCacheRef.current.has(key)) {
+      return tiktokProfileCacheRef.current.get(key);
+    }
+    try {
+      const resp = await fetch('/api/tiktok-profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: rawQuery }),
+      });
+      if (!resp.ok) return null;
+      const ct = resp.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return null;
+      const data = await resp.json();
+      const profile =
+        data?.found && data?.profile?.user_id && !isBlockedAdminDonor(data.profile.user_id, data.profile.nickname)
+          ? {
+              user_id: String(data.profile.user_id).trim(),
+              nickname: String(data.profile.nickname || data.profile.user_id).trim(),
+              avatar_url: String(data.profile.avatar_url || '').trim(),
+              fromTikTok: true,
+            }
+          : null;
+      if (tiktokProfileCacheRef.current.size >= 60) {
+        const oldestKey = tiktokProfileCacheRef.current.keys().next().value;
+        if (oldestKey !== undefined) tiktokProfileCacheRef.current.delete(oldestKey);
+      }
+      tiktokProfileCacheRef.current.set(key, profile);
+      return profile;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleSelectSuggestion = (p) => {
+    setSelectedDonor(p);
+    setSuggestions([]);
+    if (!sanitizePublicAvatarUrl(p?.avatar_url) && isValidTikTokHandle(p?.user_id)) {
+      lookupTikTokProfileLive(p.user_id).then((profile) => {
+        const freshAv = sanitizePublicAvatarUrl(profile?.avatar_url);
+        if (!freshAv) return;
+        setSelectedDonor((cur) =>
+          cur && String(cur.user_id || '').toLowerCase() === String(p.user_id || '').toLowerCase()
+            ? { ...cur, avatar_url: freshAv }
+            : cur
+        );
+      });
+    }
+  };
 
   const latestConfirmCtxRef = useRef({
     amount: 0,
@@ -391,6 +445,26 @@ const DonateLiveScreen = ({
       setIsLookingUp(false);
       return undefined;
     }
+    if (parsedTiktokInput.isShortUrl) {
+      const shortUrl = tiktokInput.trim();
+      let cancelled = false;
+      setSuggestions([]);
+      setIsLookingUp(true);
+      lookupTikTokProfileLive(shortUrl).then((profile) => {
+        if (cancelled) return;
+        setIsLookingUp(false);
+        if (profile && profile.user_id) {
+          setTiktokInput(`@${profile.user_id}`);
+          setExtractedLinkHint(`@${profile.user_id}`);
+          setShortUrlWarning(false);
+          setSelectedDonor(profile);
+          setSuggestions([]);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     const raw = parsedTiktokInput.uid.trim();
     if (raw.length < 2) {
       setSuggestions([]);
@@ -455,19 +529,30 @@ const DonateLiveScreen = ({
 
         if (cancelled) return;
         const dbRows = [...(prefixRes?.data || []), ...(subRes?.data || [])];
-        const rankedDbOnly = filterAndRankDonorSuggestions(dbRows, raw, 10);
-        const rankedAll = filterAndRankDonorSuggestions([...knownDonors, ...rankedDbOnly], raw, 6)
-          .map((r) => ({
-            ...r,
-            avatar_url: r.avatar_url || fallbackAvatarSvg(r.user_id)
-          }));
+        let rankedDbOnly = filterAndRankDonorSuggestions(dbRows, raw, 10);
+        let rankedAll = filterAndRankDonorSuggestions([...knownDonors, ...rankedDbOnly], raw, 6);
+
+        const hasExactMatch = rankedAll.some((r) => String(r.user_id || '').toLowerCase() === raw);
+        if (!hasExactMatch && isValidTikTokHandle(raw)) {
+          const liveProfile = await lookupTikTokProfileLive(raw);
+          if (cancelled) return;
+          if (liveProfile) {
+            rankedDbOnly = filterAndRankDonorSuggestions([liveProfile, ...rankedDbOnly], raw, 10);
+            rankedAll = filterAndRankDonorSuggestions([liveProfile, ...knownDonors, ...rankedDbOnly], raw, 6);
+          }
+        }
+
+        const withFallback = rankedAll.map((r) => ({
+          ...r,
+          avatar_url: r.avatar_url || fallbackAvatarSvg(r.user_id)
+        }));
 
         if (lookupCacheRef.current.size >= 60) {
           const oldestKey = lookupCacheRef.current.keys().next().value;
           if (oldestKey !== undefined) lookupCacheRef.current.delete(oldestKey);
         }
         lookupCacheRef.current.set(raw, rankedDbOnly);
-        setSuggestions(rankedAll);
+        setSuggestions(withFallback);
         setHasSearchedLookup(true);
       } catch {
         if (!cancelled) {
@@ -483,7 +568,7 @@ const DonateLiveScreen = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [parsedTiktokInput.uid, parsedTiktokInput.display, knownDonors, isAnonymous, linkedUid, selectedDonor]);
+  }, [parsedTiktokInput.uid, parsedTiktokInput.display, parsedTiktokInput.isShortUrl, tiktokInput, knownDonors, isAnonymous, linkedUid, selectedDonor]);
 
   useEffect(() => {
     let active = true;
@@ -757,7 +842,11 @@ const DonateLiveScreen = ({
               avatar_url: exactRow.avatar_url || ''
             };
           }
-        } catch { /* fallback to anonymous */ }
+        } catch { /* fallback to TikTok lookup */ }
+      }
+      if (!matchedDonor && isValidTikTokHandle(parsedTiktokInput.uid)) {
+        const liveProfile = await lookupTikTokProfileLive(parsedTiktokInput.uid);
+        if (liveProfile) matchedDonor = liveProfile;
       }
     }
 
@@ -1368,10 +1457,7 @@ const DonateLiveScreen = ({
                               <button
                                 key={p.user_id}
                                 type="button"
-                                onClick={() => {
-                                  setSelectedDonor(p);
-                                  setSuggestions([]);
-                                }}
+                                onClick={() => handleSelectSuggestion(p)}
                                 className="w-full flex items-center justify-between gap-2.5 px-3 py-2 hover:bg-[#F6F7F9] text-left transition-colors duration-150"
                               >
                                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1392,11 +1478,15 @@ const DonateLiveScreen = ({
                                     <div className="text-[11px] text-[#6B7280] truncate" translate="no">@{p.user_id}</div>
                                   </div>
                                 </div>
-                                {p.isPastDonor && (
+                                {p.isPastDonor ? (
                                   <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#EAF8F2] border border-[#A7F3D0] text-[10px] font-semibold text-[#0D8A5E]">
                                     Đã Donate
                                   </span>
-                                )}
+                                ) : p.fromTikTok ? (
+                                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[10px] font-semibold text-[#0A58CA]">
+                                    TikTok
+                                  </span>
+                                ) : null}
                               </button>
                             ))}
                           </div>

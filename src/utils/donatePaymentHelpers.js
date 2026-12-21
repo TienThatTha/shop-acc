@@ -185,6 +185,7 @@ export function filterAndRankDonorSuggestions(candidates, query, limit = 6) {
       !rawAv.endsWith('/default.png')
     );
     const isPastDonor = Boolean(item.isPastDonor);
+    const fromTikTok = Boolean(item.fromTikTok);
 
     const existing = byUid.get(uidLower);
     if (!existing) {
@@ -193,10 +194,12 @@ export function filterAndRankDonorSuggestions(candidates, query, limit = 6) {
         nickname: rawNick,
         avatar_url: isRealAv ? rawAv : '',
         isPastDonor,
+        fromTikTok,
         _hasRealAv: isRealAv,
       });
     } else {
       if (isPastDonor) existing.isPastDonor = true;
+      if (fromTikTok) existing.fromTikTok = true;
       if (!existing._hasRealAv && isRealAv) {
         existing.avatar_url = rawAv;
         existing._hasRealAv = true;
@@ -240,5 +243,6 @@ export function filterAndRankDonorSuggestions(candidates, query, limit = 6) {
     nickname: entry.nickname,
     avatar_url: entry.avatar_url,
     isPastDonor: entry.isPastDonor,
+    ...(entry.fromTikTok ? { fromTikTok: true } : {}),
   }));
 }
