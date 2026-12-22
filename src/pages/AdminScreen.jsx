@@ -159,6 +159,7 @@ const AdminScreen = ({
   const chatScrollRef = useRef(null);
   const chatInputRef = useRef(null);
   const adminChatFileRef = useRef(null);
+  const mobileTabBtnRefs = useRef({});
   const isNearBottomRef = useRef(true);
   const prevActiveChatIdRef = useRef(null);
   const prevLastMsgIdRef = useRef(null);
@@ -242,12 +243,16 @@ const AdminScreen = ({
     }
   };
 
-  const scrollAdminChatToBottom = useCallback((behavior = 'smooth') => {
+  const scrollAdminChatToBottom = useCallback((behavior = 'auto') => {
     const el = chatScrollRef.current;
     if (el) {
-      el.scrollTo({ top: el.scrollHeight, behavior });
+      if (behavior === 'smooth') {
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
     } else {
-      chatMessagesEndRef.current?.scrollIntoView({ behavior });
+      chatMessagesEndRef.current?.scrollIntoView({ behavior, block: 'end' });
     }
     isNearBottomRef.current = true;
     setShowScrollBottomBtn(false);
@@ -340,37 +345,75 @@ const AdminScreen = ({
   }, [adminTab, liveActiveChatUser?.id, currentUser?.id, currentUser?.role, messagesDb, clearedChatTick, setMessagesDb]);
 
   useEffect(() => {
+    if (adminTab === 'messages') {
+      window.scrollTo(0, 0);
+    }
+    const activeBtn = mobileTabBtnRefs.current[adminTab];
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    }
+  }, [adminTab]);
+
+  useEffect(() => {
     if (currentUser?.role !== 'admin' || adminTab !== 'messages' || !liveActiveChatUser?.id) {
       prevActiveChatIdRef.current = null;
       prevLastMsgIdRef.current = null;
-      return;
+      return undefined;
     }
 
-    const isConversationSwitch = prevActiveChatIdRef.current !== liveActiveChatUser.id;
+    const prevChatId = prevActiveChatIdRef.current;
+    const isConversationSwitch = prevChatId !== liveActiveChatUser.id;
     prevActiveChatIdRef.current = liveActiveChatUser.id;
 
     if (isConversationSwitch) {
-      if (prevActiveChatIdRef.current && sendChatTyping) {
-        sendChatTyping(prevActiveChatIdRef.current, false);
+      if (prevChatId && sendChatTyping) {
+        sendChatTyping(prevChatId, false);
       }
       prevLastMsgIdRef.current = activeLastMsgId;
       isNearBottomRef.current = true;
       setShowScrollBottomBtn(false);
       setUnreadBelowCount(0);
       setShowQuickReplies(false);
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          scrollAdminChatToBottom('auto');
+        });
+      });
       const timer = setTimeout(() => {
         scrollAdminChatToBottom('auto');
-      }, 30);
-      return () => clearTimeout(timer);
+      }, 60);
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+        clearTimeout(timer);
+      };
     }
 
     if (activeLastMsgId && activeLastMsgId !== prevLastMsgIdRef.current) {
+      const wasEmpty = !prevLastMsgIdRef.current;
       prevLastMsgIdRef.current = activeLastMsgId;
-      if (activeLastMsgSenderId === currentUser?.id || isNearBottomRef.current) {
+      if (wasEmpty) {
+        let raf2 = 0;
+        const raf1 = requestAnimationFrame(() => {
+          raf2 = requestAnimationFrame(() => {
+            scrollAdminChatToBottom('auto');
+          });
+        });
         const timer = setTimeout(() => {
+          scrollAdminChatToBottom('auto');
+        }, 60);
+        return () => {
+          cancelAnimationFrame(raf1);
+          cancelAnimationFrame(raf2);
+          clearTimeout(timer);
+        };
+      }
+      if (activeLastMsgSenderId === currentUser?.id || isNearBottomRef.current) {
+        const raf = requestAnimationFrame(() => {
           scrollAdminChatToBottom('smooth');
-        }, 30);
-        return () => clearTimeout(timer);
+        });
+        return () => cancelAnimationFrame(raf);
       }
       setShowScrollBottomBtn(true);
       setUnreadBelowCount(prev => prev + 1);
@@ -1383,7 +1426,7 @@ const AdminScreen = ({
         { id: 'users', label: 'Người Dùng' },
         { id: 'messages', label: 'Hộp Thư', badge: totalUnreadAdmin },
         { id: 'deposits', label: 'Nạp Tiền', badge: pendingDepositsCount },
-        { id: 'gametopup', label: 'Nạp Zingspeed Mobile -5%', badge: pendingGameTopupCount },
+        { id: 'gametopup', label: 'Nạp Zingspeed Mobile -5%', shortLabel: 'Nạp Zing -5%', badge: pendingGameTopupCount },
         { id: 'rentreqs', label: 'Thuê Nick', badge: activeRentReqsCount },
         { id: 'installments', label: 'Trả Góp', badge: pendingInstallmentsCount },
       ],
@@ -1406,6 +1449,7 @@ const AdminScreen = ({
   ];
   const adminAllTabs = adminNavGroups.flatMap(g => g.items);
   const activeAdminTab = adminAllTabs.find(t => t.id === adminTab);
+  const isMessagesTab = adminTab === 'messages';
 
   const inputCls = 'w-full h-9 px-3 input-light text-sm';
   const textareaCls = 'w-full px-3 py-2 input-light text-sm';
@@ -1425,16 +1469,16 @@ const AdminScreen = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans">
+    <div className={`${isMessagesTab ? 'h-[100dvh] flex flex-col overflow-hidden [&>header]:shrink-0' : 'min-h-screen'} bg-[#F6F7F9] text-[#0D1117] font-sans`}>
       {renderNavbar()}
 
-      <div className="min-h-[calc(100vh-64px)] bg-[#F6F7F9] text-[#0D1117] flex flex-col lg:flex-row w-full">
+      <div className={`${isMessagesTab ? 'flex-1 min-h-0 overflow-hidden' : 'min-h-[calc(100dvh-68px)]'} bg-[#F6F7F9] text-[#0D1117] flex flex-col lg:flex-row w-full`}>
         {/* SIDEBAR DESKTOP — EDGE-TO-EDGE */}
-        <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 bg-white border-r border-[#E2E6ED]">
-          <div className="h-14 px-4 border-b border-[#E2E6ED] flex items-center text-sm font-semibold text-[#0D1117]">
+        <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 min-h-0 bg-white border-r border-[#E2E6ED]">
+          <div className="h-14 px-4 border-b border-[#E2E6ED] flex items-center text-sm font-semibold text-[#0D1117] shrink-0">
             Quản trị hệ thống
           </div>
-          <nav aria-label="Điều hướng quản trị" className="p-2.5 space-y-1 flex-1">
+          <nav aria-label="Điều hướng quản trị" className="p-2.5 space-y-1 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
             {adminNavGroups.map((group, groupIdx) => (
               <div key={group.title} className={groupIdx > 0 ? 'pt-2' : ''}>
                 <p className="text-[11px] font-semibold text-[#6B7280] px-2.5 pt-3 pb-1 uppercase tracking-wider">
@@ -1472,13 +1516,14 @@ const AdminScreen = ({
         {/* MOBILE TAB STRIP (< lg) */}
         <nav
           aria-label="Điều hướng quản trị"
-          className="lg:hidden bg-white border-b border-[#E2E6ED] px-3 py-2 flex flex-wrap gap-1 justify-start"
+          className="lg:hidden shrink-0 bg-white border-b border-[#E2E6ED] px-3 py-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto scrollbar-hide"
         >
           {adminAllTabs.map(tab => {
             const isActive = adminTab === tab.id;
             return (
               <button
                 key={tab.id}
+                ref={(el) => { mobileTabBtnRefs.current[tab.id] = el; }}
                 type="button"
                 onClick={() => setAdminTab(tab.id)}
                 className={`whitespace-nowrap py-1.5 px-2.5 text-xs transition-[background-color,border-color,color] duration-150 cursor-pointer flex items-center gap-1.5 shrink-0 border ${
@@ -1487,7 +1532,7 @@ const AdminScreen = ({
                     : 'bg-transparent border-transparent text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] rounded-lg font-medium'
                 }`}
               >
-                <span>{tab.label}</span>
+                <span>{tab.shortLabel || tab.label}</span>
                 {tab.badge > 0 && (
                   <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md font-semibold ${getNavBadgeCls(tab.id)}`}>
                     {tab.badge}
@@ -1499,39 +1544,44 @@ const AdminScreen = ({
         </nav>
 
         {/* CỘT NỘI DUNG CHÍNH */}
-        <div className="flex-1 min-w-0 flex flex-col bg-[#F6F7F9]">
+        <div className={`flex-1 min-w-0 flex flex-col bg-[#F6F7F9] ${isMessagesTab ? 'min-h-0 overflow-hidden' : ''}`}>
           {/* TOP TOOLBAR */}
-          <div className="min-h-[56px] px-4 sm:px-6 py-2.5 bg-white border-b border-[#E2E6ED] flex flex-wrap items-center justify-between gap-3">
+          <div className={`shrink-0 min-h-[56px] px-4 sm:px-6 py-2.5 bg-white border-b border-[#E2E6ED] ${isMessagesTab ? 'hidden md:flex' : 'flex'} flex-wrap items-center justify-between gap-3`}>
             <h1 className="text-base font-semibold text-[#0D1117]">
               {activeAdminTab?.label || 'Quản trị hệ thống'}
             </h1>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {adminTab === 'mtc' && (
+            <div className="grid grid-cols-2 w-full sm:w-auto sm:flex sm:flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleSaveMtcGameConfig(
                   { ...mtcGameConfig, status: isMtcGameOpen ? 'hidden' : 'public' },
                   isMtcGameOpen ? 'Đã ẨN cổng Mộng Thiên Cửu H5 khỏi khách thường!' : 'Đã HIỆN CÔNG KHAI cổng Mộng Thiên Cửu H5!'
                 )}
-                className="h-8 px-2.5 rounded-lg border border-[#E2E6ED] bg-[#F6F7F9] hover:bg-[#EEF1F5] hover:border-[#CBD5E1] text-xs font-medium flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer"
+                className="h-8 px-2.5 rounded-lg border border-[#E2E6ED] bg-[#F6F7F9] hover:bg-[#EEF1F5] hover:border-[#CBD5E1] text-xs font-medium flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer min-w-0"
                 title="Bấm để Ẩn / Hiện nhanh menu Mộng Thiên Cửu H5 ngoài trang chủ"
               >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isMtcGameOpen ? 'bg-[#10B981]' : 'bg-[#C81B3A]'}`} />
-                <span className="text-[#0D1117] font-semibold">Cổng MTC</span>
-                <span className={`text-[11px] font-medium ${isMtcGameOpen ? 'text-[#0D8A5E]' : 'text-[#6B7280]'}`}>
-                  {isMtcGameOpen ? 'Hiện' : 'Ẩn'}
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isMtcGameOpen ? 'bg-[#10B981]' : 'bg-[#C81B3A]'}`} />
+                  <span className="text-[#0D1117] font-semibold truncate">Cổng MTC</span>
                 </span>
-                <span
-                  aria-hidden="true"
-                  className={`w-7 h-4 rounded-full p-0.5 flex items-center border transition-colors duration-150 shrink-0 ${
-                    isMtcGameOpen ? 'bg-[#D1FAE5] border-[#6EE7B7]' : 'bg-[#E2E6ED] border-[#CBD5E1]'
-                  }`}
-                >
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className={`hidden sm:inline text-[11px] font-medium ${isMtcGameOpen ? 'text-[#0D8A5E]' : 'text-[#6B7280]'}`}>
+                    {isMtcGameOpen ? 'Hiện' : 'Ẩn'}
+                  </span>
                   <span
-                    className={`w-2.5 h-2.5 rounded-full transition-transform duration-150 ${
-                      isMtcGameOpen ? 'translate-x-3 bg-[#10B981]' : 'translate-x-0 bg-[#6B7280]'
+                    aria-hidden="true"
+                    className={`w-7 h-4 rounded-full p-0.5 flex items-center border transition-colors duration-150 shrink-0 ${
+                      isMtcGameOpen ? 'bg-[#D1FAE5] border-[#6EE7B7]' : 'bg-[#E2E6ED] border-[#CBD5E1]'
                     }`}
-                  />
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full transition-transform duration-150 ${
+                        isMtcGameOpen ? 'translate-x-3 bg-[#10B981]' : 'translate-x-0 bg-[#6B7280]'
+                      }`}
+                    />
+                  </span>
                 </span>
               </button>
 
@@ -1541,58 +1591,63 @@ const AdminScreen = ({
                   { ...mtcGameConfig, webPlayStatus: isMtcWebPlayPublic ? 'hidden' : 'public' },
                   isMtcWebPlayPublic ? 'Đã ẨN nút Chơi Trên Web (chỉ nội bộ Admin dùng)!' : 'Đã HIỆN CÔNG KHAI nút Chơi Trên Web cho mọi người!'
                 )}
-                className="h-8 px-2.5 rounded-lg border border-[#E2E6ED] bg-[#F6F7F9] hover:bg-[#EEF1F5] hover:border-[#CBD5E1] text-xs font-medium flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer"
+                className="h-8 px-2.5 rounded-lg border border-[#E2E6ED] bg-[#F6F7F9] hover:bg-[#EEF1F5] hover:border-[#CBD5E1] text-xs font-medium flex items-center justify-between sm:justify-start gap-1.5 sm:gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer min-w-0"
                 title="Bấm để Ẩn / Hiện chế độ Chơi Trên Web (/play/) cho khách"
               >
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isMtcWebPlayPublic ? 'bg-[#10B981]' : 'bg-[#D9820B]'}`} />
-                <span className="text-[#0D1117] font-semibold">Chơi Web MTC</span>
-                <span className={`text-[11px] font-medium ${isMtcWebPlayPublic ? 'text-[#0D8A5E]' : 'text-[#8A4B00]'}`}>
-                  {isMtcWebPlayPublic ? 'Công khai' : 'Nội bộ'}
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isMtcWebPlayPublic ? 'bg-[#10B981]' : 'bg-[#D9820B]'}`} />
+                  <span className="text-[#0D1117] font-semibold truncate">Web MTC</span>
                 </span>
-                <span
-                  aria-hidden="true"
-                  className={`w-7 h-4 rounded-full p-0.5 flex items-center border transition-colors duration-150 shrink-0 ${
-                    isMtcWebPlayPublic ? 'bg-[#D1FAE5] border-[#6EE7B7]' : 'bg-[#E2E6ED] border-[#CBD5E1]'
-                  }`}
-                >
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className={`hidden sm:inline text-[11px] font-medium ${isMtcWebPlayPublic ? 'text-[#0D8A5E]' : 'text-[#8A4B00]'}`}>
+                    {isMtcWebPlayPublic ? 'Công khai' : 'Nội bộ'}
+                  </span>
                   <span
-                    className={`w-2.5 h-2.5 rounded-full transition-transform duration-150 ${
-                      isMtcWebPlayPublic ? 'translate-x-3 bg-[#10B981]' : 'translate-x-0 bg-[#6B7280]'
+                    aria-hidden="true"
+                    className={`w-7 h-4 rounded-full p-0.5 flex items-center border transition-colors duration-150 shrink-0 ${
+                      isMtcWebPlayPublic ? 'bg-[#D1FAE5] border-[#6EE7B7]' : 'bg-[#E2E6ED] border-[#CBD5E1]'
                     }`}
-                  />
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full transition-transform duration-150 ${
+                        isMtcWebPlayPublic ? 'translate-x-3 bg-[#10B981]' : 'translate-x-0 bg-[#6B7280]'
+                      }`}
+                    />
+                  </span>
                 </span>
               </button>
             </div>
+            )}
           </div>
 
           {/* KPI STRIP — CHỈ HIỆN TRÊN TAB NGƯỜI DÙNG */}
           {adminTab === 'users' && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 bg-white border-b border-[#E2E6ED] divide-y lg:divide-y-0 divide-x divide-[#E2E6ED]">
-              <div className="px-5 py-3.5">
-                <p className="text-xs font-medium text-[#6B7280]">Tổng khách hàng</p>
-                <p className="text-lg font-bold tabular-nums text-[#0A58CA] mt-0.5">{usersDb.length}</p>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E2E6ED] border-b border-[#E2E6ED]">
+              <div className="bg-white px-3.5 sm:px-5 py-3 sm:py-3.5 min-w-0">
+                <p className="text-xs font-medium text-[#6B7280] truncate">Tổng khách hàng</p>
+                <p className="text-base sm:text-lg font-bold tabular-nums text-[#0A58CA] mt-0.5">{usersDb.length}</p>
               </div>
-              <div className="px-5 py-3.5">
-                <p className="text-xs font-medium text-[#6B7280]">Tổng giao dịch</p>
-                <p className="text-lg font-bold tabular-nums text-[#0D1117] mt-0.5">{transactionsDb.length}</p>
+              <div className="bg-white px-3.5 sm:px-5 py-3 sm:py-3.5 min-w-0">
+                <p className="text-xs font-medium text-[#6B7280] truncate">Tổng giao dịch</p>
+                <p className="text-base sm:text-lg font-bold tabular-nums text-[#0D1117] mt-0.5">{transactionsDb.length}</p>
               </div>
-              <div className="px-5 py-3.5">
-                <p className="text-xs font-medium text-[#6B7280]">Tổng doanh thu</p>
-                <p className="text-lg font-bold tabular-nums text-[#0D8A5E] mt-0.5 truncate">
+              <div className="bg-white px-3.5 sm:px-5 py-3 sm:py-3.5 min-w-0">
+                <p className="text-xs font-medium text-[#6B7280] truncate">Tổng doanh thu</p>
+                <p className="text-base sm:text-lg font-bold tabular-nums text-[#0D8A5E] mt-0.5 truncate">
                   {new Intl.NumberFormat('vi-VN').format(totalRevenue)}đ
                 </p>
               </div>
-              <div className="px-5 py-3.5">
-                <p className="text-xs font-medium text-[#6B7280]">Lượt truy cập</p>
-                <p className="text-lg font-bold tabular-nums text-[#D9820B] mt-0.5">{visitorCount}</p>
+              <div className="bg-white px-3.5 sm:px-5 py-3 sm:py-3.5 min-w-0">
+                <p className="text-xs font-medium text-[#6B7280] truncate">Lượt truy cập</p>
+                <p className="text-base sm:text-lg font-bold tabular-nums text-[#D9820B] mt-0.5">{visitorCount}</p>
               </div>
             </div>
           )}
 
           {/* TAB HỘP THƯ TIN NHẮN — FULL-BLEED SPLIT PANE */}
           {adminTab === 'messages' ? (
-            <div className="flex-1 flex flex-col md:flex-row min-h-[560px] md:h-[calc(100vh-120px)] overflow-hidden">
-              <div className={`w-full md:w-[340px] shrink-0 border-b md:border-b-0 md:border-r border-[#E2E6ED] bg-white flex flex-col ${liveActiveChatUser ? 'hidden md:flex' : 'flex'}`}>
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+              <div className={`w-full md:w-[340px] flex-1 md:flex-none shrink-0 min-h-0 overflow-hidden border-b md:border-b-0 md:border-r border-[#E2E6ED] bg-white flex flex-col ${liveActiveChatUser ? 'hidden md:flex' : 'flex'}`}>
                 <div className="px-4 py-3 border-b border-[#E2E6ED] flex items-center justify-between gap-2 shrink-0 bg-[#F6F7F9]">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-xs font-semibold text-[#0D1117] truncate">Hội thoại khách hàng</span>
@@ -1605,7 +1660,7 @@ const AdminScreen = ({
                       <button
                         type="button"
                         onClick={handleMarkAllReadAdmin}
-                        className="text-[11px] font-semibold text-[#0A58CA] hover:underline cursor-pointer"
+                        className="text-[11px] font-semibold text-[#0A58CA] hover:underline cursor-pointer px-2 py-1"
                         title="Đánh dấu tất cả tin nhắn khách hàng là đã đọc"
                       >
                         Đọc hết
@@ -1617,7 +1672,7 @@ const AdminScreen = ({
                         onClick={onToggleChatSound}
                         aria-label={chatSoundEnabled ? 'Tắt âm báo tin nhắn' : 'Bật âm báo tin nhắn'}
                         title={chatSoundEnabled ? 'Đang bật âm báo tin nhắn (bấm để tắt)' : 'Đang tắt âm báo tin nhắn (bấm để bật)'}
-                        className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                        className={`w-8 h-8 rounded-md border flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                           chatSoundEnabled
                             ? 'bg-white border-[#E2E6ED] text-[#0A58CA] hover:bg-[#EFF6FF]'
                             : 'bg-[#EEF1F5] border-[#E2E6ED] text-[#6B7280] hover:text-[#0D1117]'
@@ -1687,7 +1742,7 @@ const AdminScreen = ({
                   </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto custom-scrollbar divide-y divide-[#EEF1F5]">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar divide-y divide-[#EEF1F5]">
                   {displayChatThreads.length === 0 ? (
                     <div className="p-8 text-center text-[#6B7280]">
                       <MessageCircle size={28} className="mx-auto mb-2 text-[#94A3B8]" aria-hidden="true" />
@@ -1775,7 +1830,7 @@ const AdminScreen = ({
                 </div>
               </div>
 
-              <div className={`flex-1 min-w-0 flex flex-col bg-[#F6F7F9] ${liveActiveChatUser ? 'fixed inset-0 h-[100dvh] z-[60] md:relative md:inset-auto md:h-auto md:z-auto' : 'hidden md:flex'}`}>
+              <div className={`flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col bg-[#F6F7F9] ${liveActiveChatUser ? 'fixed inset-0 h-[100dvh] z-[60] md:relative md:inset-auto md:h-auto md:z-auto' : 'hidden md:flex'}`}>
                 {liveActiveChatUser ? (
                   <>
                     <div className="px-3.5 sm:px-4 py-3 border-b border-[#E2E6ED] bg-white flex items-center justify-between gap-2 shrink-0">
@@ -1783,10 +1838,11 @@ const AdminScreen = ({
                         <button
                           type="button"
                           onClick={() => setActiveChatUser(null)}
-                          className="md:hidden btn-surface-secondary rounded-lg !min-h-[34px] !px-2.5 !py-1 text-xs cursor-pointer shrink-0"
+                          aria-label="Quay lại"
+                          className="md:hidden btn-surface-secondary rounded-lg !min-h-[36px] !w-9 sm:!w-auto !px-0 sm:!px-2.5 !py-1 text-xs cursor-pointer shrink-0"
                         >
-                          <ArrowLeft size={14} aria-hidden="true" />
-                          <span>Quay lại</span>
+                          <ArrowLeft size={15} aria-hidden="true" />
+                          <span className="hidden sm:inline">Quay lại</span>
                         </button>
                         <div className="relative shrink-0">
                           {liveActiveChatUser.avatar_url ? (
@@ -1823,7 +1879,7 @@ const AdminScreen = ({
                             const status = resolveUserOnlineStatus(liveActiveChatUser, onlineUserIds, getActiveStatus);
                             const isTypingNow = Boolean(typingUsers?.[liveActiveChatUser.id]);
                             return (
-                              <div className="flex items-center gap-2 flex-wrap text-xs mt-0.5">
+                              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-[11px] sm:text-xs mt-0.5">
                                 {isTypingNow ? (
                                   <span className="text-[#0A58CA] font-medium italic">
                                     Đang nhập tin nhắn…
@@ -1865,10 +1921,11 @@ const AdminScreen = ({
                               showToast("Không tìm thấy thông tin chi tiết khách hàng!", "error");
                             }
                           }}
-                          className="hidden sm:inline-flex btn-surface-secondary rounded-lg !min-h-[34px] !px-2.5 !py-1 text-xs cursor-pointer"
+                          className="inline-flex btn-surface-secondary rounded-lg !min-h-[34px] !w-9 sm:!w-auto !px-0 sm:!px-2.5 !py-1 text-xs cursor-pointer"
                           title="Xem hồ sơ khách hàng"
+                          aria-label="Xem hồ sơ khách hàng"
                         >
-                          <User size={13} aria-hidden="true" /> Hồ sơ
+                          <User size={13} aria-hidden="true" /> <span className="hidden sm:inline">Hồ sơ</span>
                         </button>
                         <button
                           type="button"
@@ -1880,11 +1937,11 @@ const AdminScreen = ({
                       </div>
                     </div>
 
-                    <div className="relative flex-1 min-h-0 flex flex-col">
+                    <div className="relative flex-1 min-h-0 overflow-hidden flex flex-col">
                       <div
                         ref={chatScrollRef}
                         onScroll={handleChatStreamScroll}
-                        className="flex-1 p-4 sm:p-5 overflow-y-auto custom-scrollbar bg-[#F6F7F9]"
+                        className="flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overscroll-contain custom-scrollbar bg-[#F6F7F9]"
                       >
                         {activeMessages.length >= 20 && olderChatMeta[liveActiveChatUser.id]?.hasMore !== false && (
                           <div className="flex justify-center mb-3">
@@ -1948,6 +2005,9 @@ const AdminScreen = ({
                                           src={parsed.imageUrl}
                                           alt="Ảnh đính kèm trong hội thoại"
                                           loading="lazy"
+                                          onLoad={() => {
+                                            if (isNearBottomRef.current) scrollAdminChatToBottom('auto');
+                                          }}
                                           className="max-h-64 max-w-full w-auto object-cover block"
                                         />
                                       </button>
@@ -2006,7 +2066,7 @@ const AdminScreen = ({
 
                     <div className="border-t border-[#E2E6ED] bg-white shrink-0">
                       {showQuickReplies && (
-                        <div className="px-3.5 pt-2.5 pb-1 flex flex-wrap gap-1.5 border-b border-[#EEF1F5] bg-[#F6F7F9]">
+                        <div className="px-3.5 pt-2.5 pb-2 max-h-36 overflow-y-auto custom-scrollbar flex flex-wrap gap-1.5 border-b border-[#EEF1F5] bg-[#F6F7F9]">
                           {ADMIN_QUICK_REPLIES.map((tpl) => (
                             <button
                               key={tpl}
@@ -2049,7 +2109,7 @@ const AdminScreen = ({
                         </div>
                       )}
 
-                      <form onSubmit={handleAdminSendMessage} className="p-3 sm:p-3.5 flex items-end gap-2">
+                      <form onSubmit={handleAdminSendMessage} className="p-3 sm:p-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-end gap-2">
                         <input
                           ref={adminChatFileRef}
                           type="file"
@@ -2111,8 +2171,9 @@ const AdminScreen = ({
                             }
                           }}
                           aria-label={`Trả lời ${liveActiveChatUser.name}`}
-                          placeholder={`Trả lời ${liveActiveChatUser.name}… (Enter gửi, Ctrl+V dán ảnh)`}
-                          className="input-light flex-1 min-h-[36px] max-h-[112px] px-3 py-2 text-sm resize-none leading-snug"
+                          placeholder={`Trả lời ${liveActiveChatUser.name}…`}
+                          title="Enter gửi, Ctrl+V dán ảnh"
+                          className="input-light flex-1 min-w-0 min-h-[36px] max-h-[112px] px-3 py-2 text-sm resize-none leading-snug"
                           autoComplete="off"
                         />
                         <button
@@ -2141,8 +2202,8 @@ const AdminScreen = ({
               {/* TAB NGƯỜI DÙNG */}
               {adminTab === 'users' && (
                 <>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="relative flex-1 max-w-md min-w-[220px]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+                    <div className="relative flex-1 sm:max-w-md min-w-0">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" size={15} aria-hidden="true" />
                       <input
                         type="text"
@@ -2161,7 +2222,7 @@ const AdminScreen = ({
                           handleCheckBossPlayer(id.trim(), false).then(() => setShowBossStatModal(true));
                         }
                       }}
-                      className="btn-surface-secondary rounded-lg !min-h-[36px] !h-9 text-xs cursor-pointer"
+                      className="btn-surface-secondary rounded-lg w-full sm:w-auto !min-h-[36px] !h-9 text-xs cursor-pointer shrink-0"
                       title="Kiểm tra toàn bộ Chỉ số (Stat), HP, Tấn công, DEF, Crit của bất kỳ người chơi nào"
                     >
                       <Target size={14} aria-hidden="true" /> Tra cứu Stat Game
@@ -2177,6 +2238,144 @@ const AdminScreen = ({
                       }
                     }}
                   >
+                    {/* MOBILE CARDS (< md) */}
+                    <div className="md:hidden divide-y divide-[#EEF1F5]">
+                      {filteredUsersList.length === 0 ? (
+                        <div className="p-8 text-center text-[#6B7280] text-sm">Không tìm thấy kết quả nào.</div>
+                      ) : (
+                        filteredUsersList.slice(0, visibleUsersCount).map(u => (
+                          <div key={u.id} className="bg-white p-3.5 space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-semibold text-sm text-[#0D1117] break-words">{u.name}</span>
+                                  {u.role === 'admin' && (
+                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA]">
+                                      Admin
+                                    </span>
+                                  )}
+                                  {u.isLocked && <Lock size={12} className="text-[#C81B3A]" aria-label="Đã khóa" />}
+                                </div>
+                                {u.linked_game_id && (
+                                  <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#F6F7F9] border border-[#E2E6ED] text-[#4B5563] inline-flex items-center gap-1 max-w-full truncate">
+                                    <Gamepad2 size={11} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                                    <span className="truncate">{String(u.linked_game_id).startsWith('discord_') ? 'DC: ' + u.linked_game_id.replace('discord_', '') : '@' + u.linked_game_id}</span>
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-right shrink-0 tabular-nums">
+                                <p className="text-sm font-bold text-[#0D8A5E]">{new Intl.NumberFormat('vi-VN').format(u.balance)}đ</p>
+                                <p className="text-[11px] text-[#4B5563] inline-flex items-center gap-1 mt-0.5">
+                                  <Ticket size={11} className="text-[#0A58CA]" aria-hidden="true" />
+                                  <span>{u.spins || 0} lượt</span>
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-lg px-3 py-2 space-y-1 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="tabular-nums text-[#0D1117] font-medium flex items-center gap-1.5">
+                                  <Phone size={11} className="text-[#6B7280] shrink-0" aria-hidden="true" />
+                                  <span>{u.phone}</span>
+                                </span>
+                                {u.is_email_verified ? (
+                                  <span className="text-[10px] bg-[#EAF8F2] text-[#0D8A5E] font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 border border-[#A7F3D0] shrink-0">
+                                    <CheckCircle2 size={10} aria-hidden="true" /> Đã xác thực
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] bg-[#FEF2F2] text-[#C81B3A] font-semibold px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 border border-[#FECACA] shrink-0">
+                                    <AlertCircle size={10} aria-hidden="true" /> Chưa xác thực
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[#4B5563] min-w-0">
+                                <Mail size={11} className="shrink-0 text-[#6B7280]" aria-hidden="true" />
+                                <span className="truncate">{u.email}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const targetId = u.linked_game_id || u.phone || u.email || u.name;
+                                  showToast(`Đang tra cứu hồ sơ game cho ${u.name}...`, 'info');
+                                  await handleCheckBossPlayer(targetId, true);
+                                  setShowBossProfileModal(true);
+                                }}
+                                className="min-h-[36px] px-2.5 bg-white text-[#0D1117] border border-[#E2E6ED] rounded-lg text-xs font-medium hover:bg-[#F6F7F9] flex items-center gap-1 cursor-pointer"
+                              >
+                                <Target size={13} className="text-[#0A58CA]" aria-hidden="true" /> Stat
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setViewUserHistory(u)}
+                                className="min-h-[36px] px-2.5 bg-white text-[#0D1117] border border-[#E2E6ED] rounded-lg text-xs font-medium hover:bg-[#F6F7F9] flex items-center gap-1 cursor-pointer"
+                              >
+                                <History size={13} className="text-[#6B7280]" aria-hidden="true" /> Lịch sử
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Chỉnh sửa ${u.name}`}
+                                onClick={() => { setEditingUser(u); setShowUserModal(true); }}
+                                className="min-h-[36px] w-9 flex items-center justify-center bg-white text-[#4B5563] border border-[#E2E6ED] rounded-lg hover:bg-[#F6F7F9] cursor-pointer"
+                              >
+                                <Edit size={14} />
+                              </button>
+                              {u.role !== 'admin' && (
+                                <button
+                                  type="button"
+                                  aria-label={`Nhắn tin cho ${u.name}`}
+                                  onClick={() => { setActiveChatUser(u); setAdminTab('messages'); setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100); }}
+                                  className="min-h-[36px] w-9 flex items-center justify-center bg-[#EFF6FF] text-[#0A58CA] border border-[#BFDBFE] rounded-lg hover:bg-[#0A58CA] hover:text-white cursor-pointer"
+                                >
+                                  <MessageCircle size={14} />
+                                </button>
+                              )}
+                              {u.role !== 'admin' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    aria-label={u.is_locked ? `Mở khóa ${u.name}` : `Khóa ${u.name}`}
+                                    onClick={async () => {
+                                      const newStatus = !u.is_locked;
+                                      await supabase.from('users').update({ is_locked: newStatus }).eq('id', u.id);
+                                      setUsersDb(usersDb.map(user => user.id === u.id ? { ...user, is_locked: newStatus } : user));
+                                      showToast(newStatus ? "Đã khoá User!" : "Đã mở khoá User!");
+                                    }}
+                                    className={`min-h-[36px] w-9 flex items-center justify-center rounded-lg border cursor-pointer ${
+                                      u.is_locked
+                                        ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]'
+                                        : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                                    }`}
+                                  >
+                                    {u.is_locked ? <Unlock size={14} /> : <Lock size={14} />}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Xóa ${u.name}`}
+                                    onClick={() => {
+                                      setConfirmDialog({
+                                        title: 'Xoá User', message: `Bạn chắc chắn muốn xoá ${u.name}?`, onConfirm: async () => {
+                                          await supabase.from('users').delete().eq('id', u.id);
+                                          setUsersDb(usersDb.filter(x => x.id !== u.id));
+                                          showToast("Đã xoá người dùng vĩnh viễn!");
+                                        }
+                                      });
+                                    }}
+                                    className="min-h-[36px] w-9 flex items-center justify-center bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] rounded-lg hover:bg-[#C81B3A] hover:text-white cursor-pointer"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    <div className="hidden md:block">
                     <table className="w-full text-left text-sm min-w-[780px] border-collapse">
                       <thead className={tableHeaderCls}>
                         <tr>
@@ -2329,10 +2528,11 @@ const AdminScreen = ({
                           </tr>
                         ))}
                         {filteredUsersList.length === 0 && (
-                          <tr><td colSpan="6" className="p-8 text-center text-[#6B7280] text-sm">Không tìm thấy kết quả nào.</td></tr>
+                          <tr><td colSpan="5" className="p-8 text-center text-[#6B7280] text-sm">Không tìm thấy kết quả nào.</td></tr>
                         )}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 </>
               )}
@@ -2361,8 +2561,8 @@ const AdminScreen = ({
                       const gInfo = getGameInfo(acc.game);
                       const installmentCfg = isInstallmentAvailable(acc) ? getInstallmentConfig(acc) : null;
                       return (
-                        <div key={acc.id} className="bg-white border border-[#E2E6ED] hover:border-[#CBD5E1] shadow-sm p-3.5 rounded-xl flex gap-3.5 items-center transition-[border-color] duration-150">
-                          <img src={acc.coverImage} alt={acc.title} className="w-24 h-20 object-cover rounded-lg border border-[#E2E6ED] shrink-0 bg-[#F6F7F9]" />
+                        <div key={acc.id} className="bg-white border border-[#E2E6ED] hover:border-[#CBD5E1] shadow-sm p-3 sm:p-3.5 rounded-xl flex gap-2.5 sm:gap-3.5 items-start sm:items-center transition-[border-color] duration-150">
+                          <img src={acc.coverImage} alt={acc.title} className="w-20 h-16 sm:w-24 sm:h-20 object-cover rounded-lg border border-[#E2E6ED] shrink-0 bg-[#F6F7F9]" />
                           <div className="flex-1 min-w-0">
                             <p className="font-semibold text-sm text-[#0D1117] truncate mb-1.5">{acc.title}</p>
                             <div className="flex items-center gap-1.5 mb-2 flex-wrap">
@@ -2486,14 +2686,14 @@ const AdminScreen = ({
                   </div>
 
                   <div className="border-t border-[#E2E6ED] pt-5 space-y-4">
-                    <div className="flex justify-between items-center gap-3">
+                    <div className="flex flex-wrap justify-between items-center gap-3">
                       <h3 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2">
                         <Ticket size={16} className="text-[#D9820B]" aria-hidden="true" /> Quản lý mã khuyến mãi (Voucher)
                       </h3>
                       <button
                         type="button"
                         onClick={() => { setEditingVoucher(null); setShowVoucherModal(true); }}
-                        className="btn-royal-primary rounded-lg !min-h-[36px] text-xs sm:text-sm cursor-pointer"
+                        className="btn-royal-primary rounded-lg !min-h-[36px] !px-3.5 whitespace-nowrap shrink-0 text-xs sm:text-sm cursor-pointer"
                       >
                         <PlusCircle size={15} aria-hidden="true" /> Tạo Voucher
                       </button>
@@ -2561,6 +2761,136 @@ const AdminScreen = ({
                           if (scrollTop + clientHeight >= scrollHeight - 20) setVisibleDepsAdmin(prev => prev + 5);
                         }}
                       >
+                        <div className="md:hidden divide-y divide-[#EEF1F5]">
+                          {[...depositRequests].filter(d => d.type !== 'live_donate' && d.type !== 'game_topup').sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleDepsAdmin).map(d => {
+                            const isCard = d.type === 'card' || (d.details && d.details.toLowerCase().includes('thẻ')) || String(d.id).startsWith('CARD');
+                            return (
+                              <div key={d.id} className="bg-white p-3.5 space-y-2.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-[#0D1117] tabular-nums break-all">#{d.id}</div>
+                                    <div className="text-[11px] tabular-nums text-[#6B7280] mt-0.5">
+                                      {new Date(getRecordTime(d) || Date.now()).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}
+                                    </div>
+                                  </div>
+                                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border shrink-0 ${
+                                    d.status === 'Thành công'
+                                      ? 'bg-[#EAF8F2] text-[#0D8A5E] border-[#A7F3D0]'
+                                      : d.status === 'Chờ duyệt'
+                                      ? 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]'
+                                      : 'bg-[#FEF2F2] text-[#C81B3A] border-[#FECACA]'
+                                  }`}>
+                                    {d.status}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 bg-[#F6F7F9] border border-[#E2E6ED] rounded-lg px-3 py-2">
+                                  <div className="min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const foundUser = usersDb.find(u => u.id === d.userId);
+                                        if (foundUser) {
+                                          setEditingUser(foundUser);
+                                          setShowUserModal(true);
+                                        } else {
+                                          showToast("Không tìm thấy thông tin chi tiết khách hàng!");
+                                        }
+                                      }}
+                                      className="hover:underline text-left font-semibold text-xs text-[#0D1117] cursor-pointer truncate block"
+                                    >
+                                      {d.user}
+                                    </button>
+                                    <span className="text-[11px] text-[#6B7280] tabular-nums">{isCard ? 'Thẻ cào' : 'Chuyển khoản'}</span>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <span className="text-[#0D8A5E] tabular-nums font-bold text-sm block">
+                                      {new Intl.NumberFormat('vi-VN').format(d.amount)}đ
+                                    </span>
+                                    {d.bonusAmount > 0 && (
+                                      <span className="text-[11px] tabular-nums text-[#D9820B] font-medium block">
+                                        +{new Intl.NumberFormat('vi-VN').format(d.bonusAmount)}đ ({d.voucherCode})
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                {d.status === 'Thất bại' && d.details && (
+                                  <p className="text-[11px] text-[#C81B3A] leading-tight">{d.details}</p>
+                                )}
+                                <div className="flex items-center gap-1.5">
+                                  {d.status === 'Chờ duyệt' ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => setApproveDepositModal(d)}
+                                        className={`flex-1 ${emeraldBtnCls} !min-h-[36px] !px-2.5 !py-1 text-xs whitespace-nowrap cursor-pointer`}
+                                      >
+                                        Duyệt cộng
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmDialog({
+                                            title: 'Từ chối Nạp', message: `Từ chối yêu cầu nạp #${d.id} của khách ${d.user || ''}?`, onConfirm: async () => {
+                                              await supabase.from('deposit_requests').update({ status: 'Từ chối' }).eq('id', d.id);
+                                              setDepositRequests(depositRequests.map(req => req.id === d.id ? { ...req, status: 'Từ chối' } : req));
+                                              supabase.functions.invoke('telegram-bot', {
+                                                body: { type: 'web_rejected', requestId: d.id }
+                                              }).catch(err => console.error("Lỗi cập nhật Telegram:", err));
+                                              showToast("Đã từ chối lệnh!");
+                                            }
+                                          });
+                                        }}
+                                        className="flex-1 btn-crimson-danger rounded-lg !min-h-[36px] !px-2.5 !py-1 text-xs whitespace-nowrap cursor-pointer"
+                                      >
+                                        Từ chối
+                                      </button>
+                                    </>
+                                  ) : d.status !== 'Thành công' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setApproveDepositModal(d)}
+                                      className={`flex-1 ${emeraldBtnCls} !min-h-[36px] !px-2.5 !py-1 text-xs whitespace-nowrap cursor-pointer`}
+                                    >
+                                      Duyệt bù
+                                    </button>
+                                  ) : <div className="flex-1" />}
+                                  <button
+                                    type="button"
+                                    aria-label={`Xóa đơn nạp ${d.id}`}
+                                    onClick={() => setConfirmDialog({
+                                      title: 'Xoá Đơn Nạp',
+                                      message: `Bạn có chắc chắn muốn xoá vĩnh viễn đơn nạp #${d.id} (${d.user || ''}) khỏi hệ thống?`,
+                                      onConfirm: async () => {
+                                        try {
+                                          const { error } = await supabase.from('deposit_requests').delete().eq('id', d.id);
+                                          if (error) {
+                                            console.error("Lỗi xoá đơn nạp:", error);
+                                            showToast("Lỗi CSDL khi xoá đơn: " + (error.message || "vui lòng thử lại!"), "error");
+                                            return;
+                                          }
+                                          setDepositRequests(prev => prev.filter(x => String(x.id) !== String(d.id)));
+                                          if (d.telegram_message_id) {
+                                            supabase.functions.invoke('telegram-bot', {
+                                              body: { type: 'delete_request', requestId: d.id }
+                                            }).catch(err => console.error("Lỗi cập nhật Telegram:", err));
+                                          }
+                                          showToast("Đã xoá đơn nạp vĩnh viễn thành công!", "success");
+                                        } catch (err) {
+                                          console.error("Lỗi xoá đơn:", err);
+                                          showToast("Có lỗi xảy ra khi xoá đơn!", "error");
+                                        }
+                                      }
+                                    })}
+                                    className="min-h-[36px] w-9 flex items-center justify-center bg-white border border-[#E2E6ED] text-[#6B7280] rounded-lg hover:text-[#C81B3A] hover:border-[#FECACA] hover:bg-[#FEF2F2] cursor-pointer shrink-0"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="hidden md:block">
                         <table className="w-full text-left text-sm min-w-[680px] border-collapse">
                           <thead className={tableHeaderCls}>
                             <tr>
@@ -2705,6 +3035,7 @@ const AdminScreen = ({
                             ))}
                           </tbody>
                         </table>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2730,6 +3061,281 @@ const AdminScreen = ({
                         if (scrollTop + clientHeight >= scrollHeight - 20) setVisibleRentsAdmin(prev => prev + 5);
                       }}
                     >
+                      {/* MOBILE CARDS (< md) */}
+                      <div className="md:hidden divide-y divide-[#EEF1F5]">
+                        {[...regularRentRequests].sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleRentsAdmin).map(r => {
+                          const accObj = accountsDb.find(a => a.code === r.accCode);
+                          const isStillRented = accObj?.rentedUntil && accObj.rentedUntil > Date.now() && regularRentRequests.find(req => req.accCode === r.accCode && req.status === 'Đã giao acc')?.id === r.id;
+                          return (
+                            <div key={r.id} className="bg-white p-3.5 space-y-2.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const foundUser = usersDb.find(u => u.id === r.userId);
+                                        if (foundUser) {
+                                          setEditingUser(foundUser);
+                                          setShowUserModal(true);
+                                        } else {
+                                          showToast("Không tìm thấy thông tin chi tiết khách hàng!");
+                                        }
+                                      }}
+                                      className="text-sm font-semibold text-[#0D1117] hover:underline text-left cursor-pointer"
+                                    >
+                                      {r.user}
+                                    </button>
+                                    {r.info?.kycMethod === 'vip' && (
+                                      <span className="bg-[#FEF6E6] text-[#8A4B00] border border-[#FDE68A] text-[10px] font-semibold px-1.5 py-0.5 rounded">VIP</span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                                    <span className="font-semibold text-[#0D1117] bg-[#F6F7F9] px-1.5 py-0.5 rounded border border-[#E2E6ED] tabular-nums">{r.accCode}</span>
+                                    <span className="text-[#4B5563] tabular-nums">{r.time}</span>
+                                  </div>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  {r.status === 'Đã giao acc' && isStillRented && (
+                                    <span className="inline-block bg-[#EAF8F2] text-[#0D8A5E] border border-[#A7F3D0] text-[11px] font-semibold px-2 py-0.5 rounded-md">Đang thuê</span>
+                                  )}
+                                  {r.status === 'Đã giao acc' && !isStillRented && (
+                                    <span className="inline-block bg-[#EEF1F5] border border-[#E2E6ED] text-[#4B5563] text-[11px] font-semibold px-2 py-0.5 rounded-md">Đã hết hạn</span>
+                                  )}
+                                  {r.status === 'Đã trả acc' && (
+                                    <span className="inline-block bg-[#EEF1F5] border border-[#E2E6ED] text-[#4B5563] text-[11px] font-semibold px-2 py-0.5 rounded-md">Đã trả acc</span>
+                                  )}
+                                  {r.status === 'Từ chối' && (
+                                    <span className="inline-block bg-[#FEF2F2] text-[#C81B3A] border border-[#FECACA] text-[11px] font-semibold px-2 py-0.5 rounded-md">Đã từ chối</span>
+                                  )}
+                                  {r.status === 'Chờ xử lý' && (
+                                    <span className="inline-block bg-[#FEF6E6] text-[#8A4B00] border border-[#FDE68A] text-[11px] font-semibold px-2 py-0.5 rounded-md">Chờ xử lý</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-[#6B7280]">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] text-[#0A58CA] font-medium">
+                                  <Clock size={11} aria-hidden="true" /> {r.date}
+                                </span>
+                                {Number(r.info?.depositAmount) > 0 && (
+                                  <span className="font-semibold text-[#8A4B00]">Cọc {new Intl.NumberFormat('vi-VN').format(r.info.depositAmount)}đ</span>
+                                )}
+                              </div>
+
+                              {(r.info?.facePhotoKey || r.info?.cccdPhotoKey) && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  {r.info?.facePhotoKey && (
+                                    <button
+                                      type="button"
+                                      disabled={loadingKycId === r.id}
+                                      onClick={() => handleOpenRentKycPhotos(r, 'face')}
+                                      className="btn-surface-secondary rounded-lg !min-h-[34px] !px-2 text-xs cursor-pointer disabled:opacity-50"
+                                    >
+                                      <ImageIcon size={13} aria-hidden="true" /> Ảnh mặt
+                                    </button>
+                                  )}
+                                  {r.info?.cccdPhotoKey && (
+                                    <button
+                                      type="button"
+                                      disabled={loadingKycId === r.id}
+                                      onClick={() => handleOpenRentKycPhotos(r, 'cccd')}
+                                      className="btn-surface-secondary rounded-lg !min-h-[34px] !px-2 text-xs cursor-pointer disabled:opacity-50"
+                                    >
+                                      <ShieldCheck size={13} aria-hidden="true" /> Ảnh CCCD
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-2.5 rounded-lg flex items-center justify-between gap-2 text-xs">
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <p className="tabular-nums text-[#4B5563] break-all">
+                                    SĐT: <span className="font-semibold text-[#0D1117]">{r.info?.phone || '—'}</span>
+                                  </p>
+                                  <p className="text-[#4B5563] break-all">
+                                    {(r.info?.awesunId || r.info?.awesunPass)
+                                      ? <>ID/MK: <span className="font-semibold text-[#0D1117]">{r.info?.awesunId} / {r.info?.awesunPass}</span></>
+                                      : <>Zalo/FB: <span className="font-semibold text-[#0D1117]">{r.info?.contactChannel || '—'}</span></>
+                                    }
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  aria-label="Copy liên hệ"
+                                  onClick={() => copyToClipboard(
+                                    (r.info?.awesunId || r.info?.awesunPass)
+                                      ? `${r.info?.awesunId || ''} ${r.info?.awesunPass || ''}`.trim()
+                                      : `${r.info?.phone || ''} ${r.info?.contactChannel || ''}`.trim()
+                                  )}
+                                  className="p-2 bg-white border border-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] shrink-0 cursor-pointer"
+                                >
+                                  <Copy size={14} />
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {r.status === 'Chờ xử lý' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setConfirmDialog({
+                                          title: 'Xác nhận giao tài khoản', message: 'Bạn đã xem ảnh mặt + ảnh CCCD, duyệt tay và liên hệ Zalo/Facebook cấp TK/MK cho khách?', onConfirm: async () => {
+                                            const parseTimeStr = (str) => {
+                                              if (!str) return 0;
+                                              const s = str.toLowerCase();
+                                              const match = s.match(/(\d+)/);
+                                              if (match) {
+                                                const val = parseInt(match[1]);
+                                                if (s.includes('phút') || s.includes('p')) return val * 60 * 1000;
+                                                if (s.includes('giờ') || s.includes('h')) return val * 60 * 60 * 1000;
+                                                if (s.includes('ngày') || s.includes('d')) return val * 24 * 60 * 60 * 1000;
+                                              }
+                                              return 0;
+                                            };
+                                            const timeStrLower = r.time.toLowerCase();
+                                            const now = new Date();
+                                            const bonusMs = r.info?.bonusTime ? parseTimeStr(r.info.bonusTime) : 0;
+                                            let endTime;
+                                            if (timeStrLower.includes('combo đêm')) {
+                                              let end = new Date(now);
+                                              end.setHours(8, 0, 0, 0);
+                                              if (now.getHours() >= 8) end.setDate(end.getDate() + 1);
+                                              endTime = end.getTime() + bonusMs;
+                                            } else if (timeStrLower.includes('combo ngày')) {
+                                              let end = new Date(now);
+                                              end.setHours(23, 0, 0, 0);
+                                              if (now.getHours() >= 23) end.setDate(end.getDate() + 1);
+                                              endTime = end.getTime() + bonusMs;
+                                            } else {
+                                              let durationMs = parseTimeStr(r.time) + bonusMs;
+                                              if (durationMs === 0) durationMs = 2 * 60 * 60 * 1000;
+                                              endTime = Date.now() + durationMs;
+                                            }
+                                            const { data: accData, error: accErr } = await supabase.from('accounts')
+                                              .update({ rentedUntil: endTime, rentStartedAt: Date.now(), currentRenterId: r.userId })
+                                              .eq('code', r.accCode).select();
+                                            if (accErr || !accData || accData.length === 0) {
+                                              alert("BẢNG ACCOUNTS TỪ CHỐI LƯU (0 dòng được sửa)!");
+                                              return;
+                                            }
+                                            const { data: reqData, error: reqErr } = await supabase.from('rent_requests')
+                                              .update({ status: 'Đã giao acc' }).eq('id', r.id).select();
+                                            if (reqErr || !reqData || reqData.length === 0) {
+                                              alert("BẢNG THUÊ NICK TỪ CHỐI LƯU (0 dòng được sửa)!");
+                                              return;
+                                            }
+                                            setRentRequests(rentRequests.map(req => req.id === r.id ? { ...req, status: 'Đã giao acc' } : req));
+                                            setAccountsDb(accountsDb.map(a => a.code === r.accCode ? { ...a, rentedUntil: endTime, rentStartedAt: Date.now(), currentRenterId: r.userId } : a));
+                                            showToast("Đã đánh dấu hoàn thành & Bắt đầu đếm ngược!");
+                                          }
+                                        });
+                                      }}
+                                      className="flex-1 btn-royal-primary rounded-lg !min-h-[36px] !px-2.5 text-xs whitespace-nowrap cursor-pointer"
+                                    >
+                                      Đã giao TK
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        let safeInfoPre = r.info;
+                                        if (typeof safeInfoPre === 'string') {
+                                          try { safeInfoPre = JSON.parse(safeInfoPre); } catch { safeInfoPre = {}; }
+                                        }
+                                        safeInfoPre = safeInfoPre || {};
+                                        const preTotalRefund = (safeInfoPre.paidFromFund || 0) + (safeInfoPre.paidFromMain || 0) + (safeInfoPre.depositAmount || 0);
+                                        setConfirmDialog({
+                                          title: preTotalRefund === 0 ? 'Cảnh báo: Hoàn tiền = 0đ' : 'Từ chối & Hoàn tiền',
+                                          message: preTotalRefund === 0
+                                            ? 'CẢNH BÁO: Đơn này bị lỗi mất dữ liệu nguồn tiền (Hoàn = 0đ). Bạn có chắc vẫn muốn từ chối không?'
+                                            : 'Hệ thống sẽ hoàn toàn bộ tiền thuê và tiền cọc về Ví chính của khách. Bạn chắc chắn chứ?',
+                                          onConfirm: async () => {
+                                            let safeInfo = r.info;
+                                            if (typeof safeInfo === 'string') {
+                                              try { safeInfo = JSON.parse(safeInfo); } catch { safeInfo = {}; }
+                                            }
+                                            safeInfo = safeInfo || {};
+                                            const refundFromMain = (safeInfo.paidFromMain || 0) + (safeInfo.paidFromFund || 0) + (safeInfo.depositAmount || 0);
+                                            const { data: targetUser } = await supabase.from('users').select('id, name, phone, email, balance, spins, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').eq('id', r.userId).single();
+                                            if (targetUser) {
+                                              const newBalance = targetUser.balance + refundFromMain;
+                                              const { error: userErr } = await supabase.from('users').update({ balance: newBalance }).eq('id', r.userId);
+                                              if (userErr) return alert("Lỗi hoàn tiền: " + userErr.message);
+                                              const refundTxs = [];
+                                              if (refundFromMain > 0) {
+                                                refundTxs.push({
+                                                  id: `TX${Date.now()}_M`, user: targetUser.name,
+                                                  action: `Hoàn tiền thuê Mã ${r.accCode} (bị từ chối)`, amount: -refundFromMain,
+                                                  date: new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN'),
+                                                  status: 'Thành công', type: 'refund', accDetails: { balanceAfter: newBalance }
+                                                });
+                                              }
+                                              if (refundTxs.length > 0) await supabase.from('transactions').insert(refundTxs);
+                                              setTransactionsDb(prev => [...refundTxs, ...prev]);
+                                              const updatedTargetUser = { ...targetUser, balance: newBalance };
+                                              setUsersDb(prev => prev.map(u => u.id === r.userId ? updatedTargetUser : u));
+                                              if (currentUser?.id === r.userId) setCurrentUser(updatedTargetUser);
+                                            }
+                                            await supabase.from('rent_requests').update({ status: 'Từ chối' }).eq('id', r.id);
+                                            setRentRequests(prev => prev.map(req => req.id === r.id ? { ...req, status: 'Từ chối' } : req));
+                                            if (currentUser && r.userId) {
+                                              await supabase.from('messages').insert([{
+                                                id: `MSG${Date.now()}`, senderId: currentUser.id, receiverId: r.userId,
+                                                content: `Đơn thuê ${r.accCode} bị từ chối. Đã hoàn ${new Intl.NumberFormat('vi-VN').format(refundFromMain)}đ vào Ví chính.`,
+                                                timestamp: Date.now(), isRead: false
+                                              }]);
+                                            }
+                                            showToast("Đã từ chối & Hoàn tiền về Ví chính!");
+                                          }
+                                        });
+                                      }}
+                                      className="flex-1 btn-crimson-danger rounded-lg !min-h-[36px] !px-2.5 text-xs whitespace-nowrap cursor-pointer"
+                                    >
+                                      Từ chối
+                                    </button>
+                                  </>
+                                )}
+                                {r.status === 'Đã giao acc' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRentModalAction(isStillRented && accObj?.id ? 'add' : 'stop');
+                                      setRentPenaltyInput('0');
+                                      setEditRentModal({ req: r, acc: accObj, isStillRented });
+                                    }}
+                                    className={`flex-1 rounded-lg !min-h-[36px] !px-2.5 text-xs whitespace-nowrap cursor-pointer ${isStillRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
+                                  >
+                                    <Edit size={13} aria-hidden="true" /> {isStillRented ? 'Sửa giờ / Chốt cọc' : 'Chốt & Hoàn/Phạt cọc'}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Xóa yêu cầu thuê ${r.accCode}`}
+                                  onClick={() => setConfirmDialog({
+                                    title: 'Xoá yêu cầu',
+                                    message: 'Xoá yêu cầu thuê này khỏi hệ thống?',
+                                    onConfirm: async () => {
+                                      const { error } = await supabase.from('rent_requests').delete().eq('id', r.id);
+                                      if (error) return showToast('Lỗi xóa yêu cầu: ' + error.message, 'error');
+                                      setRentRequests(prev => {
+                                        const next = prev.filter(x => x.id !== r.id);
+                                        try { localStorage.setItem('shop_rent_db', JSON.stringify(next)); } catch { /* ignore */ }
+                                        return next;
+                                      });
+                                      showToast('Đã xóa yêu cầu thuê nick!');
+                                    }
+                                  })}
+                                  className="min-h-[36px] w-9 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="hidden md:block">
                       <table className="w-full text-left text-xs sm:text-sm min-w-[860px] border-collapse">
                         <thead className={tableHeaderCls}>
                           <tr>
@@ -3129,6 +3735,7 @@ const AdminScreen = ({
                           })}
                         </tbody>
                       </table>
+                      </div>
                     </div>
                   )}
                 </>
@@ -3158,6 +3765,101 @@ const AdminScreen = ({
                     </div>
                   ) : (
                     <div className={`${panelCls} overflow-auto max-h-[620px] custom-scrollbar`}>
+                      {/* MOBILE CARDS (< md) */}
+                      <div className="md:hidden divide-y divide-[#EEF1F5]">
+                        {[...installmentRequests].sort((a, b) => getRecordTime(b) - getRecordTime(a)).map((r) => {
+                          const info = getOrderInfo(r.info);
+                          const accPrice = Number(info.accPrice || 0);
+                          const downAmt = Number(info.downPaymentAmount || 0);
+                          const remainingAmt = Number(info.remainingAmount || 0);
+                          const months = Number(info.months || 1);
+                          const rate = Number(info.monthlyInterestRate || 0);
+                          const monthlyAmt = Number(info.monthlyPayment || 0);
+                          const totalPayable = Number(info.totalPayable || 0);
+                          const effectiveDownPct = info.downPaymentPercent !== undefined
+                            ? Number(info.downPaymentPercent)
+                            : (accPrice > 0 ? Math.round((downAmt / accPrice) * 1000) / 10 : Number(info.downPaymentValue || 0));
+                          return (
+                            <div key={r.id} className="bg-white p-3.5 space-y-2.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-[#0D1117] tabular-nums break-all">#{r.id}</p>
+                                  <p className="text-[11px] tabular-nums text-[#6B7280] mt-0.5">{r.date}</p>
+                                </div>
+                                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${getInstallmentStatusCls(r.status)}`}>
+                                  {r.status}
+                                </span>
+                              </div>
+                              <div className="text-xs space-y-1">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const foundUser = usersDb.find((u) => u.id === r.userId);
+                                      if (foundUser) { setEditingUser(foundUser); setShowUserModal(true); }
+                                      else showToast('Không tìm thấy thông tin chi tiết khách hàng!');
+                                    }}
+                                    className="font-semibold text-[#0D1117] hover:underline cursor-pointer"
+                                  >
+                                    {r.user}
+                                  </button>
+                                  <span className="font-semibold text-[#0D1117] bg-[#F6F7F9] px-1.5 py-0.5 rounded border border-[#E2E6ED] tabular-nums">#{r.accCode}</span>
+                                </div>
+                                {info.phone && <p className="tabular-nums text-[#4B5563]">SĐT: <span className="font-medium text-[#0D1117]">{info.phone}</span></p>}
+                                {info.contactChannel && <p className="text-[#4B5563] break-all">Liên hệ: <span className="text-[#0A58CA] font-medium">{info.contactChannel}</span></p>}
+                                {info.accTitle && <p className="font-medium text-[#0D1117] line-clamp-2">{info.accTitle}</p>}
+                                {info.note && <p className="text-[#6B7280]">Ghi chú: <span className="text-[#0D1117]">{info.note}</span></p>}
+                              </div>
+                              <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs tabular-nums">
+                                <div>
+                                  <span className="text-[#6B7280] block text-[11px]">Trả trước</span>
+                                  <span className="font-semibold text-[#0D8A5E]">{formatVnd(downAmt)}{effectiveDownPct > 0 ? ` (${effectiveDownPct}%)` : ''}</span>
+                                </div>
+                                <div>
+                                  <span className="text-[#6B7280] block text-[11px]">Còn lại</span>
+                                  <span className="font-semibold text-[#0D1117]">{formatVnd(remainingAmt)}</span>
+                                </div>
+                                <div>
+                                  <span className="text-[#6B7280] block text-[11px]">Kỳ hạn &amp; Lãi</span>
+                                  <span className="font-semibold text-[#0D1117]">{months}T · {rate}%/T</span>
+                                </div>
+                                <div>
+                                  <span className="text-[#6B7280] block text-[11px]">Góp/tháng</span>
+                                  <span className="font-bold text-[#0A58CA]">{formatVnd(monthlyAmt)}/T</span>
+                                </div>
+                                <div className="col-span-2 pt-1.5 border-t border-[#E2E6ED] flex items-center justify-between">
+                                  <span className="text-[#4B5563] font-medium">Tổng dự kiến</span>
+                                  <span className="font-bold text-[#0D1117]">{formatVnd(totalPayable)}</span>
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <select
+                                  aria-label={`Trạng thái đơn trả góp ${r.id}`}
+                                  value={r.status}
+                                  onChange={(e) => handleUpdateInstallmentStatus(r, e.target.value)}
+                                  className="w-full min-h-[38px] px-2.5 input-light text-xs font-semibold cursor-pointer"
+                                >
+                                  <option value="Chờ xử lý">Chờ xử lý</option>
+                                  <option value="Đã duyệt">Đã duyệt</option>
+                                  <option value="Đang góp">Đang góp</option>
+                                  <option value="Hoàn tất">Hoàn tất</option>
+                                  <option value="Từ chối">Từ chối</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  aria-label={`Xóa đơn trả góp ${r.id}`}
+                                  onClick={() => handleDeleteInstallmentRequest(r)}
+                                  className="min-h-[38px] px-3 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Trash2 size={14} aria-hidden="true" />
+                                  <span>Xoá đơn</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="hidden md:block">
                       <table className="w-full text-left text-xs sm:text-sm min-w-[960px] border-collapse">
                         <thead className={tableHeaderCls}>
                           <tr>
@@ -3317,6 +4019,7 @@ const AdminScreen = ({
                           })}
                         </tbody>
                       </table>
+                      </div>
                     </div>
                   )}
                 </>
@@ -3473,8 +4176,8 @@ const AdminScreen = ({
 
                                   <div className="flex flex-wrap items-center gap-2 text-[#4B5563] pt-1 border-t border-[#E2E6ED]">
                                     <span>Nền tảng: <strong className="text-[#0D1117]">{reqInfo.loginMethod || '—'}</strong></span>
-                                    <span className="inline-flex items-center gap-1">
-                                      TK: <strong className="text-[#0D1117] font-mono">{reqInfo.username || '—'}</strong>
+                                    <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                                      TK: <strong className="text-[#0D1117] font-mono break-all">{reqInfo.username || '—'}</strong>
                                       {reqInfo.username && (
                                         <button
                                           type="button"
@@ -3486,8 +4189,8 @@ const AdminScreen = ({
                                         </button>
                                       )}
                                     </span>
-                                    <span className="inline-flex items-center gap-1">
-                                      MK: <strong className="text-[#0D1117] font-mono">{reqInfo.password || '—'}</strong>
+                                    <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                                      MK: <strong className="text-[#0D1117] font-mono break-all">{reqInfo.password || '—'}</strong>
                                       {reqInfo.password && (
                                         <button
                                           type="button"
@@ -3525,7 +4228,7 @@ const AdminScreen = ({
                                 </div>
                               </div>
 
-                              <div className="flex flex-row md:flex-col gap-2 shrink-0 w-full md:w-auto">
+                              <div className="grid grid-cols-2 md:flex md:flex-col gap-2 shrink-0 w-full md:w-auto">
                                 <select
                                   aria-label={`Trạng thái đơn ${req.boostingTitle}`}
                                   value={statusLabel}
@@ -3582,7 +4285,7 @@ const AdminScreen = ({
                                         : `Đã chuyển trạng thái đơn sang "${newStatus}"!`
                                     );
                                   }}
-                                  className="flex-1 md:flex-none h-9 px-2.5 input-light text-xs font-medium cursor-pointer"
+                                  className="col-span-2 md:col-span-1 h-9 px-2.5 input-light text-xs font-medium cursor-pointer"
                                 >
                                   <option value="Chờ xử lý">Chờ xử lý</option>
                                   <option value="Đang nạp">Đang nạp</option>
@@ -3765,9 +4468,9 @@ const AdminScreen = ({
                                       showToast('Đã xóa đơn nạp Zingspeed Mobile khỏi Database!');
                                     },
                                   })}
-                                  className="px-2.5 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold cursor-pointer"
+                                  className="px-2.5 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold whitespace-nowrap cursor-pointer"
                                 >
-                                  <Trash2 size={13} className="md:mr-0 mr-1" /> <span className="md:hidden">Xóa đơn</span>
+                                  <Trash2 size={13} className="md:mr-0 mr-1 shrink-0" /> <span className="md:hidden">Xóa đơn</span>
                                 </button>
                               </div>
                             </div>
@@ -3858,9 +4561,9 @@ const AdminScreen = ({
                               <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3 rounded-lg">
                                 <p className="text-xs text-[#4B5563]">
                                   {reqInfo.loginMethod === 'Không Cần' ? (
-                                    <>Mã sự kiện / Link: <span className="text-[#0D1117] font-medium">{reqInfo.username}</span></>
+                                    <>Mã sự kiện / Link: <span className="text-[#0D1117] font-medium break-all">{reqInfo.username}</span></>
                                   ) : (
-                                    <>Nền tảng: <span className="text-[#0D1117] font-semibold">{reqInfo.loginMethod}</span> | TK: <span className="text-[#0D1117] font-medium">{reqInfo.username}</span> | MK: <span className="text-[#0D1117] font-medium">{reqInfo.password}</span></>
+                                    <>Nền tảng: <span className="text-[#0D1117] font-semibold">{reqInfo.loginMethod}</span> | TK: <span className="text-[#0D1117] font-medium break-all">{reqInfo.username}</span> | MK: <span className="text-[#0D1117] font-medium break-all">{reqInfo.password}</span></>
                                   )}
                                 </p>
                                 <p className="text-xs mt-1 text-[#4B5563]">
@@ -3895,7 +4598,7 @@ const AdminScreen = ({
                                 {reqInfo.note && <p className="text-xs text-[#8A4B00] font-medium mt-1">Ghi chú: {reqInfo.note}</p>}
                               </div>
                             </div>
-                            <div className="flex flex-row md:flex-col gap-2 shrink-0 w-full md:w-auto">
+                            <div className="grid grid-cols-2 md:flex md:flex-col gap-2 shrink-0 w-full md:w-auto">
                               <select
                                 aria-label={`Trạng thái đơn ${req.boostingTitle}`}
                                 value={req.status || 'Chờ xử lý'}
@@ -3929,7 +4632,7 @@ const AdminScreen = ({
                                   setTransactionsDb(transactionsDb.map(tx => tx.reqId === req.id ? { ...tx, status: newStatus } : tx));
                                   showToast(`Đã chuyển trạng thái & Gửi tin nhắn tự động cho ${req.user}!`);
                                 }}
-                                className="flex-1 md:flex-none h-9 px-2.5 input-light text-xs font-medium cursor-pointer"
+                                className="col-span-2 md:col-span-1 h-9 px-2.5 input-light text-xs font-medium cursor-pointer"
                               >
                                 <option value="Chờ xử lý">Chờ xử lý</option>
                                 <option value="Đang cày">Đang cày</option>
@@ -4057,9 +4760,9 @@ const AdminScreen = ({
                                     showToast("Đã xóa đơn cày thuê khỏi Database!");
                                   }
                                 })}
-                                className="px-2.5 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold cursor-pointer"
+                                className="px-2.5 py-1.5 bg-[#FEF2F2] border border-[#FECACA] text-[#C81B3A] rounded-lg hover:bg-[#C81B3A] hover:text-white flex items-center justify-center text-xs transition-colors duration-150 font-semibold whitespace-nowrap cursor-pointer"
                               >
-                                <Trash2 size={13} className="md:mr-0 mr-1" /> <span className="md:hidden">Xóa đơn</span>
+                                <Trash2 size={13} className="md:mr-0 mr-1 shrink-0" /> <span className="md:hidden">Xóa đơn</span>
                               </button>
                             </div>
                           </div>
@@ -4087,7 +4790,7 @@ const AdminScreen = ({
                             <button
                               type="button"
                               onClick={() => { setAdminBoostingCategoryFilter('rank'); setAdminBoostingGameFilter('Tất cả'); }}
-                              className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
+                              className={`flex-1 md:flex-none min-h-[36px] px-2 sm:px-3.5 py-1.5 whitespace-nowrap text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
                                 adminBoostingCategoryFilter === 'rank'
                                   ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
                                   : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
@@ -4098,7 +4801,7 @@ const AdminScreen = ({
                             <button
                               type="button"
                               onClick={() => { setAdminBoostingCategoryFilter('event'); setAdminBoostingGameFilter('Tất cả'); }}
-                              className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
+                              className={`flex-1 md:flex-none min-h-[36px] px-2 sm:px-3.5 py-1.5 whitespace-nowrap text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
                                 adminBoostingCategoryFilter === 'event'
                                   ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
                                   : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
@@ -4109,7 +4812,7 @@ const AdminScreen = ({
                             <button
                               type="button"
                               onClick={() => { setAdminBoostingCategoryFilter('cup'); setAdminBoostingGameFilter('Tất cả'); }}
-                              className={`flex-1 md:flex-none h-9 px-3.5 text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
+                              className={`flex-1 md:flex-none min-h-[36px] px-2 sm:px-3.5 py-1.5 whitespace-nowrap text-xs sm:text-sm rounded-lg border transition-colors duration-150 cursor-pointer ${
                                 adminBoostingCategoryFilter === 'cup'
                                   ? 'bg-[#0A58CA] text-white border-[#0A58CA] font-semibold'
                                   : 'bg-white text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9] border-[#E2E6ED] font-medium'
@@ -4552,11 +5255,11 @@ const AdminScreen = ({
                   </div>
 
                   {/* TAB CHỌN LOẠI VÒNG QUAY ĐỂ SỬA */}
-                  <div className="flex border-b border-[#E2E6ED] gap-2">
+                  <div className="flex border-b border-[#E2E6ED] gap-1 sm:gap-2 overflow-x-auto scrollbar-hide">
                     <button
                       type="button"
                       onClick={() => setAdminWheelType('money')}
-                      className={`px-4 py-2.5 text-sm border-b-2 transition-colors duration-150 cursor-pointer ${
+                      className={`flex-1 sm:flex-none text-center px-2.5 sm:px-4 py-2.5 text-xs sm:text-sm whitespace-nowrap border-b-2 transition-colors duration-150 cursor-pointer ${
                         adminWheelType === 'money'
                           ? 'border-[#0A58CA] text-[#0A58CA] font-semibold'
                           : 'border-transparent text-[#6B7280] hover:text-[#0D1117] font-medium'
@@ -4567,7 +5270,7 @@ const AdminScreen = ({
                     <button
                       type="button"
                       onClick={() => setAdminWheelType('spin')}
-                      className={`px-4 py-2.5 text-sm border-b-2 transition-colors duration-150 cursor-pointer ${
+                      className={`flex-1 sm:flex-none text-center px-2.5 sm:px-4 py-2.5 text-xs sm:text-sm whitespace-nowrap border-b-2 transition-colors duration-150 cursor-pointer ${
                         adminWheelType === 'spin'
                           ? 'border-[#0A58CA] text-[#0A58CA] font-semibold'
                           : 'border-transparent text-[#6B7280] hover:text-[#0D1117] font-medium'
@@ -4799,6 +5502,28 @@ const AdminScreen = ({
                       {transactionsDb.filter(t => t.type === 'spin_win').length === 0 ? (
                         <div className="p-8 text-center text-[#6B7280] text-sm">Chưa có ai quay trúng thưởng.</div>
                       ) : (
+                        <>
+                        <div className="md:hidden divide-y divide-[#EEF1F5]">
+                          {[...transactionsDb].filter(t => t.type === 'spin_win').sort((a, b) => getRecordTime(b) - getRecordTime(a)).slice(0, visibleSpinsAdmin).map((tx, idx) => (
+                            <div key={idx} className="bg-white px-3.5 py-3 flex items-center justify-between gap-2.5">
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-[#0D1117] truncate">{tx.user}</p>
+                                <p className="text-xs text-[#4B5563] inline-flex items-center gap-1 mt-0.5 max-w-full">
+                                  <Gift size={12} className="text-[#D9820B] shrink-0" aria-hidden="true" />
+                                  <span className="truncate">{tx.action.replace('Trúng thưởng: ', '')}</span>
+                                </p>
+                                <p className="text-[11px] text-[#6B7280] tabular-nums mt-0.5">{tx.date}</p>
+                              </div>
+                              <span className="shrink-0 text-right tabular-nums text-xs font-semibold text-[#0D8A5E]">
+                                {tx.amount === 0
+                                  ? tx.status
+                                  : (tx.isSpinCost ? `+${Math.abs(tx.amount)} Lượt` : `+${new Intl.NumberFormat('vi-VN').format(Math.abs(tx.amount))}đ`)
+                                }
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="hidden md:block">
                         <table className="w-full text-left text-sm min-w-[600px] border-collapse">
                           <thead className={tableHeaderCls}>
                             <tr>
@@ -4829,6 +5554,8 @@ const AdminScreen = ({
                             ))}
                           </tbody>
                         </table>
+                        </div>
+                        </>
                       )}
                     </div>
                   </div>
@@ -4890,18 +5617,18 @@ const AdminScreen = ({
                         Khi đặt ở chế độ <strong className="text-[#0D1117]">Ẩn</strong>, chỉ tài khoản <strong className="text-[#0D1117]">Admin</strong> nhìn thấy nút &quot;Mộng Thiên Cửu&quot; trên menu để tải APK và test nạp. Bật <strong className="text-[#0D1117]">Công khai</strong> khi sẵn sàng mở cho người chơi.
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-2 shrink-0">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 shrink-0 w-full md:w-auto">
                       <button
                         type="button"
                         onClick={() => handleSaveMtcGameConfig({ ...mtcGameConfig, status: isMtcGameOpen ? 'hidden' : 'public' }, isMtcGameOpen ? 'Đã ẨN cổng Mộng Thiên Cửu H5 khỏi khách thường!' : 'Đã HIỆN CÔNG KHAI cổng Mộng Thiên Cửu H5!')}
-                        className={`${isMtcGameOpen ? 'btn-crimson-danger' : 'btn-royal-primary'} rounded-lg !min-h-[36px] text-xs cursor-pointer`}
+                        className={`${isMtcGameOpen ? 'btn-crimson-danger' : 'btn-royal-primary'} w-full sm:w-auto rounded-lg !min-h-[36px] text-xs cursor-pointer`}
                       >
                         {isMtcGameOpen ? <><EyeOff size={14} aria-hidden="true" /> Ẩn khỏi khách</> : <><Eye size={14} aria-hidden="true" /> Bật hiện công khai</>}
                       </button>
                       <button
                         type="button"
                         onClick={() => setCurrentView('mongthiencuu')}
-                        className="btn-surface-secondary rounded-lg !min-h-[36px] text-xs cursor-pointer"
+                        className="btn-surface-secondary w-full sm:w-auto rounded-lg !min-h-[36px] text-xs cursor-pointer"
                       >
                         <Gamepad2 size={14} aria-hidden="true" /> Mở trang game
                       </button>
@@ -4927,14 +5654,14 @@ const AdminScreen = ({
                         Khi đặt ở chế độ <strong className="text-[#0D1117]">Chỉ nội bộ</strong>, nút &quot;Chơi ngay trên Web&quot; và link <span className="text-[#0D1117] font-medium">/play/</span> bị ẩn khỏi khách thường (khách chỉ thấy nút tải APK Android), còn Admin vẫn dùng để test nội bộ.
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-2 shrink-0">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 shrink-0 w-full md:w-auto">
                       <button
                         type="button"
                         onClick={() => handleSaveMtcGameConfig(
                           { ...mtcGameConfig, webPlayStatus: isMtcWebPlayPublic ? 'hidden' : 'public' },
                           isMtcWebPlayPublic ? 'Đã ẨN nút Chơi Trên Web (chỉ nội bộ Admin dùng)!' : 'Đã HIỆN CÔNG KHAI nút Chơi Trên Web cho mọi người!'
                         )}
-                        className={`${isMtcWebPlayPublic ? 'btn-crimson-danger' : 'btn-royal-primary'} rounded-lg !min-h-[36px] text-xs cursor-pointer`}
+                        className={`${isMtcWebPlayPublic ? 'btn-crimson-danger' : 'btn-royal-primary'} w-full sm:w-auto rounded-lg !min-h-[36px] text-xs cursor-pointer`}
                       >
                         {isMtcWebPlayPublic ? <><Lock size={14} aria-hidden="true" /> Ẩn chơi trên Web (Chỉ nội bộ)</> : <><Globe size={14} aria-hidden="true" /> Mở chơi Web công khai</>}
                       </button>
@@ -4942,7 +5669,7 @@ const AdminScreen = ({
                         href="/play/"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn-surface-secondary rounded-lg !min-h-[36px] text-xs cursor-pointer"
+                        className="btn-surface-secondary w-full sm:w-auto rounded-lg !min-h-[36px] text-xs cursor-pointer"
                       >
                         <Gamepad2 size={14} aria-hidden="true" /> Vào chơi Web nội bộ (/play/)
                       </a>
@@ -4982,8 +5709,8 @@ const AdminScreen = ({
                           <a href="/play/" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#0A58CA] underline hover:text-[#0847A6]">
                             https://shoptiengaming.com/play/
                           </a>
-                          <span className="text-[#6B7280] ml-2">
-                            (tự động nối Tunnel đang live: <span className="text-[#0D1117] font-medium">{mtcServerRegistry?.server_url || mtcServerRegistry?.base_url || 'Đang chờ đồng bộ'}</span>)
+                          <span className="text-[#6B7280] ml-0 sm:ml-2 block sm:inline break-all">
+                            (tự động nối Tunnel đang live: <span className="text-[#0D1117] font-medium break-all">{mtcServerRegistry?.server_url || mtcServerRegistry?.base_url || 'Đang chờ đồng bộ'}</span>)
                           </span>
                         </div>
                       </div>
@@ -4993,7 +5720,7 @@ const AdminScreen = ({
                           <input id="mtc-apk-url" name="apkUrl" type="text" defaultValue={mtcGameConfig.apkUrl || '/download/MongThienCuu_s0_beta_online.apk'} className={`${inputCls} text-[#0D8A5E] font-medium`} />
                         </div>
                         <div>
-                          <label htmlFor="mtc-web-play-url" className="text-xs text-[#4B5563] font-medium block mb-1.5">Địa chỉ chơi Web cố định (Tunnel: {mtcServerRegistry?.server_url || 'Chưa đồng bộ'})</label>
+                          <label htmlFor="mtc-web-play-url" className="text-xs text-[#4B5563] font-medium block mb-1.5 break-all">Địa chỉ chơi Web cố định (Tunnel: {mtcServerRegistry?.server_url || 'Chưa đồng bộ'})</label>
                           <input id="mtc-web-play-url" name="webPlayUrl" type="text" defaultValue={mtcGameConfig.webPlayUrl || 'https://shoptiengaming.com/play/'} className={`${inputCls} text-[#0A58CA] font-medium`} />
                         </div>
                         <div>
@@ -5021,6 +5748,25 @@ const AdminScreen = ({
                       </span>
                     </div>
                     <div className="overflow-x-auto max-h-[360px] custom-scrollbar">
+                      <div className="md:hidden divide-y divide-[#EEF1F5]">
+                        {transactionsDb.filter(t => t.type === 'mtc_game_topup').length === 0 ? (
+                          <div className="p-6 text-center text-xs text-[#6B7280]">Chưa có đơn nạp Mộng Thiên Cửu H5 nào.</div>
+                        ) : transactionsDb.filter(t => t.type === 'mtc_game_topup').map((tx, idx) => (
+                          <div key={idx} className="bg-white px-3.5 py-3 flex items-center justify-between gap-2.5 text-xs">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#0D1117] truncate">
+                                {tx.user} <span className="text-[#D9820B] tabular-nums font-semibold">#{tx.id}</span>
+                              </p>
+                              <p className="text-[#4B5563] truncate mt-0.5">{tx.action}</p>
+                              <p className="text-[11px] tabular-nums text-[#6B7280] mt-0.5">{tx.date}</p>
+                            </div>
+                            <span className="shrink-0 tabular-nums font-bold text-[#0D8A5E]">
+                              {new Intl.NumberFormat('vi-VN').format(tx.amount)}đ
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="hidden md:block">
                       <table className="w-full text-left text-xs min-w-[600px] border-collapse">
                         <thead className={tableHeaderCls}>
                           <tr>
@@ -5047,6 +5793,7 @@ const AdminScreen = ({
                           ))}
                         </tbody>
                       </table>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -5061,7 +5808,7 @@ const AdminScreen = ({
       {/* 1. MODAL DUYỆT LỆNH NẠP */}
       {approveDepositModal && (
         <div className={modalBackdropCls}>
-          <div className={`${modalShellCls} w-full max-w-sm`}>
+          <div className={`${modalShellCls} w-full max-w-sm max-h-[90dvh]`}>
             <div className={modalHeaderCls}>
               <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                 <CheckCircle2 size={16} className="text-[#0D8A5E]" aria-hidden="true" /> Duyệt lệnh nạp
@@ -5070,7 +5817,7 @@ const AdminScreen = ({
                 <X size={18} />
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4 flex-1 overflow-y-auto custom-scrollbar">
               <div className="text-xs sm:text-sm text-[#4B5563] bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl space-y-1">
                 <p>Khách: <strong className="text-[#0D1117]">{approveDepositModal.user}</strong></p>
                 <p>Số tiền báo: <strong className="text-[#0D8A5E] tabular-nums">{new Intl.NumberFormat('vi-VN').format(approveDepositModal.amount)}đ</strong></p>
@@ -5161,8 +5908,8 @@ const AdminScreen = ({
                 </div>
 
                 <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
-                  <button type="button" onClick={() => setApproveDepositModal(null)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer">Hủy</button>
-                  <button type="submit" className={`w-2/3 ${emeraldBtnCls} !min-h-[38px] text-xs sm:text-sm cursor-pointer`}>Xác nhận cộng</button>
+                  <button type="button" onClick={() => setApproveDepositModal(null)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-xs sm:text-sm cursor-pointer">Hủy</button>
+                  <button type="submit" className={`w-2/3 ${emeraldBtnCls} !min-h-[38px] !px-3 whitespace-nowrap text-xs sm:text-sm cursor-pointer`}>Xác nhận cộng</button>
                 </div>
               </form>
             </div>
@@ -5202,7 +5949,7 @@ const AdminScreen = ({
 
         return (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-[#0D1117]/60">
-          <div className={`${modalShellCls} w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar`}>
+          <div className={`${modalShellCls} w-full max-w-md max-h-[90dvh]`}>
             <div className={modalHeaderCls}>
               <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                 <Clock size={16} className="text-[#0A58CA]" aria-hidden="true" /> Quản lý phiên thuê &amp; Tiền cọc
@@ -5211,7 +5958,7 @@ const AdminScreen = ({
                 <X size={18} />
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="p-4 sm:p-5 space-y-4 flex-1 overflow-y-auto custom-scrollbar">
               <div className="text-xs sm:text-sm bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl space-y-1">
                 <p className="text-[#4B5563]">Khách thuê: <strong className="text-[#0D1117]">{editRentModal.req.user}</strong></p>
                 <p className="text-[#4B5563]">Nick mã: <strong className="text-[#0D1117] tabular-nums">#{editRentModal.req.accCode}</strong></p>
@@ -5419,17 +6166,17 @@ const AdminScreen = ({
       {/* 3. MODAL SỬA KHÁCH HÀNG */}
       {showUserModal && (
         <div className={modalBackdropCls}>
-          <div className={`${modalShellCls} w-full max-w-md max-h-[90vh]`}>
+          <div className={`${modalShellCls} w-full max-w-md max-h-[90dvh]`}>
             <div className={modalHeaderCls}>
-              <div className="flex items-center gap-2.5">
-                <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
-                  <User size={16} className="text-[#0A58CA]" aria-hidden="true" /> Thông tin khách hàng
+              <div className="flex items-center flex-wrap gap-2 min-w-0">
+                <h3 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2">
+                  <User size={16} className="text-[#0A58CA] shrink-0" aria-hidden="true" /> Thông tin khách hàng
                 </h3>
                 {editingUser && (
                   <button
                     type="button"
                     onClick={() => { setShowUserModal(false); setActiveChatUser(editingUser); setAdminTab('messages'); setTimeout(() => chatMessagesEndRef.current?.scrollIntoView({ behavior: "smooth" }), 100); }}
-                    className="btn-surface-secondary rounded-lg !min-h-[28px] !px-2.5 !py-1 text-xs cursor-pointer"
+                    className="btn-surface-secondary rounded-lg !min-h-[28px] !px-2.5 !py-1 text-xs whitespace-nowrap shrink-0 cursor-pointer"
                     title="Nhắn tin cho khách này"
                   >
                     <MessageCircle size={12} aria-hidden="true" /> Nhắn tin
@@ -5440,13 +6187,13 @@ const AdminScreen = ({
                 <X size={18} />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5">
               <form onSubmit={handleSaveUser} className="space-y-4">
                 <div>
                   <label htmlFor="user-edit-name" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tên</label>
                   <input id="user-edit-name" name="name" defaultValue={editingUser?.name} className={inputCls} required />
                 </div>
-                <div className="grid grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label htmlFor="user-edit-phone" className="text-xs text-[#4B5563] font-medium block mb-1.5">Số ĐT</label>
                     <input id="user-edit-phone" name="phone" type="tel" pattern="[0-9]{10,11}" maxLength="11" onInput={enforceNumberInput} defaultValue={editingUser?.phone} className={`${inputCls} tabular-nums`} title="Nhập 10-11 số" required />
@@ -5484,8 +6231,8 @@ const AdminScreen = ({
                   </div>
                 </div>
                 <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED] sticky bottom-0 bg-white pb-1">
-                  <button type="button" onClick={() => setShowUserModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-sm cursor-pointer">Đóng</button>
-                  <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-sm cursor-pointer">Lưu thay đổi</button>
+                  <button type="button" onClick={() => setShowUserModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-sm cursor-pointer">Đóng</button>
+                  <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-sm cursor-pointer">Lưu thay đổi</button>
                 </div>
               </form>
             </div>
@@ -5496,7 +6243,7 @@ const AdminScreen = ({
       {/* 4. MODAL ĐĂNG BÁN / SỬA NICK */}
       {showAccModal && (
         <div className={modalBackdropCls}>
-          <div className={`${modalShellCls} w-full max-w-3xl max-h-[90vh]`}>
+          <div className={`${modalShellCls} w-full max-w-3xl max-h-[90dvh]`}>
             <div className={modalHeaderCls}>
               <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                 <Gamepad2 size={16} className="text-[#0A58CA]" aria-hidden="true" /> {editingAccount ? 'Chỉnh sửa Nick' : 'Đăng bán Nick mới'}
@@ -5505,7 +6252,7 @@ const AdminScreen = ({
                 <X size={18} />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto custom-scrollbar flex-1">
+            <div className="p-4 sm:p-5 overflow-y-auto custom-scrollbar flex-1">
               <form onSubmit={handleSaveAccount} className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="acc-game" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tên game</label>
@@ -5628,7 +6375,7 @@ const AdminScreen = ({
                           {adminDetailImages.map((img, i) => (
                             <div key={i} className="relative flex-shrink-0 w-32 h-full group">
                               <img src={img} alt={`Detail ${i + 1}`} className="w-full h-full object-cover rounded-lg" />
-                              <button type="button" aria-label={`Xóa ảnh phụ ${i + 1}`} onClick={() => setAdminDetailImages(adminDetailImages.filter((_, idx) => idx !== i))} className="absolute top-1 right-1 bg-[#C81B3A] text-white p-1 rounded-full z-30 hover:bg-[#A61630] opacity-0 group-hover:opacity-100 transition-opacity duration-150 cursor-pointer"><X size={12} /></button>
+                              <button type="button" aria-label={`Xóa ảnh phụ ${i + 1}`} onClick={() => setAdminDetailImages(adminDetailImages.filter((_, idx) => idx !== i))} className="absolute top-1 right-1 bg-[#C81B3A] text-white p-1.5 sm:p-1 rounded-full z-30 hover:bg-[#A61630] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-150 cursor-pointer"><X size={12} /></button>
                             </div>
                           ))}
                           <div className="flex-shrink-0 w-20 h-full border border-dashed border-[#CBD5E1] rounded-lg flex items-center justify-center text-[#6B7280] pointer-events-none bg-[#F6F7F9]"><Plus size={20} aria-hidden="true" /></div>
@@ -5731,13 +6478,13 @@ const AdminScreen = ({
                     </div>
                     <div className="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
                       {adminRentOptions.map((opt, index) => (
-                        <div key={index} className="flex gap-1.5 items-center bg-white border border-[#E2E6ED] p-1.5 rounded-lg">
-                          <input type="text" aria-label="Giờ thuê" placeholder="Giờ thuê" value={opt.time} onChange={e => { const n = [...adminRentOptions]; n[index].time = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-1.5 bg-transparent outline-none text-xs text-[#0D1117]" title="VD: 2 Giờ" />
-                          <div className="w-[1px] h-5 bg-[#E2E6ED]" />
-                          <input type="text" aria-label="Tặng thêm" placeholder="Tặng thêm" value={opt.bonusTime || ''} onChange={e => { const n = [...adminRentOptions]; n[index].bonusTime = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-1.5 bg-transparent outline-none text-xs text-[#0D8A5E] font-medium" title="VD: 30 Phút hoặc 1 Giờ" />
-                          <div className="w-[1px] h-5 bg-[#E2E6ED]" />
-                          <input type="number" aria-label="Giá gói thuê" placeholder="Giá (đ)" value={opt.price} onChange={e => { const n = [...adminRentOptions]; n[index].price = e.target.value; setAdminRentOptions(n) }} className="w-[30%] p-1.5 bg-transparent outline-none text-xs text-[#0D1117] tabular-nums font-semibold" />
-                          <button type="button" aria-label={`Xóa gói ${index + 1}`} onClick={() => setAdminRentOptions(adminRentOptions.filter((_, i) => i !== index))} className="w-[10%] text-[#6B7280] hover:text-[#C81B3A] flex justify-center transition-colors duration-150 cursor-pointer"><X size={15} /></button>
+                        <div key={index} className="grid grid-cols-2 sm:flex gap-1.5 items-center bg-white border border-[#E2E6ED] p-2 sm:p-1.5 rounded-lg">
+                          <input type="text" aria-label="Giờ thuê" placeholder="Giờ thuê" value={opt.time} onChange={e => { const n = [...adminRentOptions]; n[index].time = e.target.value; setAdminRentOptions(n) }} className="w-full sm:w-[30%] min-w-0 p-1.5 bg-[#F6F7F9] sm:bg-transparent rounded sm:rounded-none outline-none text-xs text-[#0D1117]" title="VD: 2 Giờ" />
+                          <div className="hidden sm:block w-[1px] h-5 bg-[#E2E6ED]" />
+                          <input type="text" aria-label="Tặng thêm" placeholder="Tặng thêm" value={opt.bonusTime || ''} onChange={e => { const n = [...adminRentOptions]; n[index].bonusTime = e.target.value; setAdminRentOptions(n) }} className="w-full sm:w-[30%] min-w-0 p-1.5 bg-[#F6F7F9] sm:bg-transparent rounded sm:rounded-none outline-none text-xs text-[#0D8A5E] font-medium" title="VD: 30 Phút hoặc 1 Giờ" />
+                          <div className="hidden sm:block w-[1px] h-5 bg-[#E2E6ED]" />
+                          <input type="number" aria-label="Giá gói thuê" placeholder="Giá (đ)" value={opt.price} onChange={e => { const n = [...adminRentOptions]; n[index].price = e.target.value; setAdminRentOptions(n) }} className="w-full sm:w-[30%] min-w-0 p-1.5 bg-[#F6F7F9] sm:bg-transparent rounded sm:rounded-none outline-none text-xs text-[#0D1117] tabular-nums font-semibold" />
+                          <button type="button" aria-label={`Xóa gói ${index + 1}`} onClick={() => setAdminRentOptions(adminRentOptions.filter((_, i) => i !== index))} className="w-full sm:w-[10%] h-8 sm:h-auto bg-[#FEF2F2] sm:bg-transparent rounded sm:rounded-none text-[#C81B3A] sm:text-[#6B7280] hover:text-[#C81B3A] flex items-center justify-center gap-1 text-xs transition-colors duration-150 cursor-pointer"><X size={15} /><span className="sm:hidden">Xóa</span></button>
                         </div>
                       ))}
                       {adminRentOptions.length === 0 && <p className="text-xs text-[#6B7280] text-center py-3">Không có gói thuê nào. Nick chỉ bán đứt.</p>}
@@ -6009,7 +6756,7 @@ const AdminScreen = ({
       {/* 5. MODAL TẠO / SỬA VOUCHER */}
       {showVoucherModal && (
         <div className={modalBackdropCls}>
-          <div className={`${modalShellCls} w-full max-w-sm`}>
+          <div className={`${modalShellCls} w-full max-w-sm max-h-[90dvh]`}>
             <div className={modalHeaderCls}>
               <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                 <Ticket size={16} className="text-[#D9820B]" aria-hidden="true" /> {editingVoucher ? 'Sửa Voucher' : 'Tạo Voucher khuyến mãi'}
@@ -6018,7 +6765,7 @@ const AdminScreen = ({
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleSaveVoucher} className="p-5 space-y-4">
+            <form onSubmit={handleSaveVoucher} className="p-4 sm:p-5 space-y-4 flex-1 overflow-y-auto custom-scrollbar">
               <div>
                 <label htmlFor="voucher-code" className="text-xs text-[#4B5563] font-medium block mb-1.5">Mã Voucher (Ghi liền, không dấu)</label>
                 <input id="voucher-code" name="code" defaultValue={editingVoucher?.code} placeholder="VD: TET2024" className={`${inputCls} text-[#8A4B00] tabular-nums tracking-wide font-semibold uppercase`} required />
@@ -6031,7 +6778,7 @@ const AdminScreen = ({
                 <label htmlFor="voucher-spins" className="text-xs text-[#4B5563] font-medium block mb-1.5">Tặng thêm lượt quay (Spins)</label>
                 <input id="voucher-spins" name="bonusSpins" type="number" defaultValue={editingVoucher?.bonusSpins || 0} placeholder="VD: 5" min="0" className={`${inputCls} tabular-nums font-semibold`} required />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="voucher-usage-limit" className="text-[11px] text-[#4B5563] font-medium block mb-1.5">Tổng lượt (0 = Vô hạn)</label>
                   <input id="voucher-usage-limit" name="usageLimit" type="number" defaultValue={editingVoucher?.usageLimit || 0} min="0" className={`${inputCls} tabular-nums font-semibold`} required />
@@ -6049,8 +6796,8 @@ const AdminScreen = ({
                 </select>
               </div>
               <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
-                <button type="button" onClick={() => setShowVoucherModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer">Hủy</button>
-                <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer">Lưu Voucher</button>
+                <button type="button" onClick={() => setShowVoucherModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-xs sm:text-sm cursor-pointer">Hủy</button>
+                <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-xs sm:text-sm cursor-pointer">Lưu Voucher</button>
               </div>
             </form>
           </div>
@@ -6060,13 +6807,13 @@ const AdminScreen = ({
       {/* 6. MODAL LỊCH SỬ GIAO DỊCH KHÁCH HÀNG */}
       {viewUserHistory && (
         <div className={modalBackdropCls}>
-          <div className={`${modalShellCls} w-full max-w-2xl max-h-[90vh]`}>
+          <div className={`${modalShellCls} w-full max-w-2xl max-h-[90dvh]`}>
             <div className={modalHeaderCls}>
-              <div>
-                <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
-                  <History size={16} className="text-[#0A58CA]" aria-hidden="true" /> Lịch sử khách: {viewUserHistory.name}
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-semibold text-[#0D1117] flex items-center gap-2 break-words">
+                  <History size={16} className="text-[#0A58CA] shrink-0" aria-hidden="true" /> Lịch sử khách: {viewUserHistory.name}
                 </h3>
-                <p className="text-xs text-[#6B7280] tabular-nums mt-0.5">
+                <p className="text-xs text-[#6B7280] tabular-nums mt-0.5 break-all">
                   SĐT: {viewUserHistory.phone} | Email: {viewUserHistory.email}
                 </p>
               </div>
@@ -6074,7 +6821,7 @@ const AdminScreen = ({
                 <X size={18} />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto custom-scrollbar flex-1">
+            <div className="p-4 sm:p-5 overflow-y-auto custom-scrollbar flex-1">
               {transactionsDb.filter(t => t.user === viewUserHistory.name && !t.isSpinCost && !(t.type === 'spin_win' && t.amount === 0)).length === 0 ? (
                 <div className="text-center text-[#6B7280] py-10 text-sm">Khách hàng chưa có giao dịch bằng tiền nào.</div>
               ) : (
@@ -6139,7 +6886,7 @@ const AdminScreen = ({
                       </div>
 
                       {tx.type === 'buy_acc' && tx.accDetails && (
-                        <div className="mt-1 pt-2 grid grid-cols-2 gap-2 text-xs bg-white p-2.5 rounded-lg border border-[#E2E6ED]">
+                        <div className="mt-1 pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-white p-2.5 rounded-lg border border-[#E2E6ED] break-all">
                           <div><span className="text-[#6B7280]">TK Game:</span> <span className="text-[#0D1117] font-semibold">{tx.accDetails.username}</span></div>
                           <div><span className="text-[#6B7280]">MK Game:</span> <span className="text-[#0D1117] font-semibold">{tx.accDetails.password}</span></div>
                           <div><span className="text-[#6B7280]">Email:</span> <span className="text-[#0D1117]">{tx.accDetails.email}</span></div>
@@ -6159,7 +6906,7 @@ const AdminScreen = ({
       {/* 7. MODAL THÊM / SỬA DỊCH VỤ CÀY THUÊ */}
       {showBoostingModal && (
         <div className={modalBackdropCls}>
-          <div className={`${modalShellCls} w-full max-w-md md:max-w-3xl max-h-[90vh]`}>
+          <div className={`${modalShellCls} w-full max-w-md md:max-w-3xl max-h-[90dvh]`}>
             <div className={modalHeaderCls}>
               <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                 <Target size={16} className="text-[#0A58CA]" aria-hidden="true" /> {editingBoosting ? 'Sửa dịch vụ' : 'Thêm dịch vụ Cày Thuê'}
@@ -6372,7 +7119,7 @@ const AdminScreen = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-3.5 bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED]">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-[#F6F7F9] p-4 rounded-xl border border-[#E2E6ED]">
                       <div>
                         <label htmlFor="boost-base-price" className="text-xs text-[#0D8A5E] font-semibold block mb-1.5">Giá tiền gốc (VNĐ)</label>
                         <input id="boost-base-price" name="basePrice" type="number" defaultValue={editingBoosting ? (editingBoosting.oldPrice || editingBoosting.price) : ''} className={`${inputCls} text-[#0D8A5E] tabular-nums font-semibold`} required />
@@ -6386,8 +7133,8 @@ const AdminScreen = ({
                 </div>
               </div>
               <div className="flex gap-3 pt-4 mt-5 border-t border-[#E2E6ED]">
-                <button type="button" onClick={() => setShowBoostingModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-sm cursor-pointer">Hủy bỏ</button>
-                <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-sm cursor-pointer">Lưu dịch vụ</button>
+                <button type="button" onClick={() => setShowBoostingModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-sm cursor-pointer">Hủy bỏ</button>
+                <button type="submit" className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-sm cursor-pointer">Lưu dịch vụ</button>
               </div>
             </form>
           </div>
@@ -6397,7 +7144,7 @@ const AdminScreen = ({
       {/* 8. MODAL THÊM / SỬA PHẦN THƯỞNG VÒNG QUAY */}
       {showWheelModal && (
         <div className={modalBackdropCls}>
-          <div className={`${modalShellCls} w-full max-w-lg max-h-[90vh]`}>
+          <div className={`${modalShellCls} w-full max-w-lg max-h-[90dvh]`}>
             <div className={modalHeaderCls}>
               <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                 <Gift size={16} className="text-[#D9820B]" aria-hidden="true" /> {editingWheel ? 'Sửa phần thưởng' : 'Thêm phần thưởng'}
@@ -6650,7 +7397,7 @@ const AdminScreen = ({
 
               {/* 5. ẢNH VẬT PHẨM */}
               <div>
-                <div className="flex items-center justify-between mb-1.5 gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-2 gap-2">
                   <span className="text-xs text-[#4B5563] font-medium">Ảnh đại diện vật phẩm (Tùy chọn)</span>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button
@@ -6755,14 +7502,14 @@ const AdminScreen = ({
               </div>
 
               <div className="flex gap-2.5 pt-3 border-t border-[#E2E6ED]">
-                <button type="button" onClick={() => setShowWheelModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer">
+                <button type="button" onClick={() => setShowWheelModal(false)} className="w-1/3 btn-surface-secondary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-xs sm:text-sm cursor-pointer">
                   Hủy bỏ
                 </button>
                 <button
                   type="submit"
-                  className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer"
+                  className="w-2/3 btn-royal-primary rounded-lg !min-h-[38px] !px-3 whitespace-nowrap text-xs sm:text-sm cursor-pointer"
                 >
-                  <Save size={15} aria-hidden="true" /> Lưu cài đặt phần thưởng
+                  <Save size={15} aria-hidden="true" /> <span className="sm:hidden">Lưu phần thưởng</span><span className="hidden sm:inline">Lưu cài đặt phần thưởng</span>
                 </button>
               </div>
             </form>

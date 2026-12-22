@@ -1464,11 +1464,11 @@ const DonateLiveScreen = ({
                               />
                             )}
                             <div className="min-w-0 flex-1 sm:flex-none">
-                              <div className="text-xs font-semibold text-[#0D1117] leading-tight whitespace-nowrap">
+                              <div className="text-xs font-semibold text-[#0D1117] leading-tight truncate">
                                 {app.label}
                               </div>
                               <div
-                                className={`text-[10px] leading-tight mt-0.5 whitespace-nowrap ${
+                                className={`text-[10px] leading-tight mt-0.5 truncate ${
                                   app.autofill
                                     ? 'font-semibold text-[#0D8A5E]'
                                     : 'text-[#6B7280]'
@@ -1516,10 +1516,10 @@ const DonateLiveScreen = ({
                           type="button"
                           aria-label="Sao chép nội dung chuyển khoản"
                           onClick={() => copyToClipboard(payosData.description)}
-                          className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[#FFFFFF] border border-[#E2E6ED] hover:border-[#0A58CA]/50 tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 active:scale-[0.97] transition-[border-color,transform] duration-150"
+                          className="min-h-[36px] min-w-0 max-w-[70%] px-2.5 py-1 rounded-lg bg-[#FFFFFF] border border-[#E2E6ED] hover:border-[#0A58CA]/50 tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 active:scale-[0.97] transition-[border-color,transform] duration-150"
                         >
-                          <span>{payosData.description}</span>
-                          <Copy size={13} aria-hidden="true" />
+                          <span className="truncate">{payosData.description}</span>
+                          <Copy size={13} className="shrink-0" aria-hidden="true" />
                         </button>
                       </div>
                       <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
@@ -2233,7 +2233,7 @@ const DonateLiveScreen = ({
                       <span className="text-xs font-semibold text-[#4B5563]">Phương thức thanh toán</span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
                         type="button"
                         disabled={!paymentState.canUseWallet}

@@ -505,7 +505,7 @@ export default function WizardAdminPanel(props) {
           <div className="sm:col-span-3 flex justify-end pt-1">
             <button
               type="submit"
-              className="btn-royal-primary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer"
+              className="w-full sm:w-auto btn-royal-primary rounded-lg !min-h-[38px] text-xs sm:text-sm cursor-pointer"
             >
               <Save size={15} aria-hidden="true" /> Lưu cài đặt sự kiện
             </button>
@@ -529,11 +529,11 @@ export default function WizardAdminPanel(props) {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={handleInstallSampleRewards}
-              className="btn-surface-secondary rounded-lg !min-h-[36px] text-xs cursor-pointer"
+              className="w-full sm:w-auto btn-surface-secondary rounded-lg !min-h-[36px] text-xs cursor-pointer"
             >
               <RefreshCw size={14} aria-hidden="true" /> Cài đặt 8 quà mẫu chuẩn
             </button>
@@ -541,7 +541,7 @@ export default function WizardAdminPanel(props) {
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="btn-royal-primary rounded-lg !min-h-[36px] text-xs cursor-pointer"
+              className="w-full sm:w-auto btn-royal-primary rounded-lg !min-h-[36px] text-xs cursor-pointer"
             >
               <PlusCircle size={14} aria-hidden="true" /> Thêm phần thưởng mới
             </button>
@@ -550,7 +550,64 @@ export default function WizardAdminPanel(props) {
 
         {/* BẢNG PHẦN THƯỞNG */}
         <div className={panelCls}>
-          <div className="overflow-x-auto max-h-[540px] custom-scrollbar">
+          {/* MOBILE CARDS (< md) */}
+          <div className="md:hidden divide-y divide-[#EEF1F5]">
+            {(wizardItems || []).map((item, idx) => {
+              const isHat = item.is_special || item.type === 'game_hat_legendary' || (item.name && item.name.includes('Nón Huyền Thoại'));
+              return (
+                <div key={item.id || idx} className={`p-3.5 space-y-2.5 ${isHat ? 'bg-[#FEF6E6]' : 'bg-white'}`}>
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-lg bg-[#F6F7F9] border border-[#E2E6ED] flex items-center justify-center p-1 overflow-hidden shrink-0">
+                      {item.image ? (
+                        <img
+                          src={item.image}
+                          alt={item.name}
+                          className="w-full h-full object-contain"
+                          onError={(e) => { e.target.src = '/game-assets/hat_huyen_thoai.png'; }}
+                        />
+                      ) : (
+                        <ImageIcon size={16} className="text-[#6B7280]" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-sm font-semibold truncate ${isHat ? 'text-[#8A4B00]' : 'text-[#0D1117]'}`}>{item.name}</p>
+                      <p className="text-[11px] text-[#6B7280] truncate">{item.id} · {item.type || 'item'}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#0A58CA] border border-[#BFDBFE] font-semibold tabular-nums">
+                      Tỉ lệ: {item.rate || '10%'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-[#EAF8F2] text-[#0D8A5E] border border-[#A7F3D0] font-semibold tabular-nums">
+                      SL: {item.quantity !== undefined ? item.quantity : 999}
+                    </span>
+                    {isHat && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF6E6] text-[#8A4B00] border border-[#FDE68A] font-semibold">
+                        <Crown size={11} aria-hidden="true" /> BH 120
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditModal(item)}
+                      className="flex-1 min-h-[36px] px-3 rounded-lg bg-white hover:bg-[#EEF1F5] text-[#0D1117] border border-[#E2E6ED] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Edit3 size={13} /> Chỉnh sửa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteItem(item.id)}
+                      className="flex-1 min-h-[36px] px-3 rounded-lg bg-[#FEF2F2] hover:bg-[#C81B3A] text-[#C81B3A] hover:text-white border border-[#FECACA] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 size={13} /> Xóa
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto max-h-[540px] custom-scrollbar">
             <table className="w-full text-left text-xs sm:text-sm border-collapse min-w-[680px]">
               <thead className="sticky top-0 z-10 bg-[#F6F7F9] border-b border-[#E2E6ED] text-[#4B5563] text-xs font-semibold">
                 <tr>
@@ -634,7 +691,7 @@ export default function WizardAdminPanel(props) {
       {/* MODAL 1: THÊM / CHỈNH SỬA PHẦN THƯỞNG */}
       {showItemModal && (
         <div className="fixed inset-0 bg-[#0D1117]/60 z-50 flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-xl max-h-[90dvh] flex flex-col overflow-hidden">
             <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
               <div>
                 <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
@@ -740,14 +797,14 @@ export default function WizardAdminPanel(props) {
 
                 {/* HÌNH ẢNH & PREVIEW */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label htmlFor="wiz-item-img" className="text-xs text-[#4B5563] font-medium">Hình ảnh phần thưởng</label>
                     <button
                       type="button"
                       onClick={() => setShowImageGallery(true)}
-                      className="text-xs text-[#0A58CA] hover:underline font-medium flex items-center gap-1 cursor-pointer"
+                      className="text-xs text-[#0A58CA] hover:underline font-medium flex items-center gap-1 shrink-0 cursor-pointer"
                     >
-                      <ImageIcon size={13} aria-hidden="true" /> Đổi ảnh từ kho ảnh có sẵn
+                      <ImageIcon size={13} aria-hidden="true" /> <span className="sm:hidden">Chọn từ kho ảnh</span><span className="hidden sm:inline">Đổi ảnh từ kho ảnh có sẵn</span>
                     </button>
                   </div>
 
@@ -827,8 +884,8 @@ export default function WizardAdminPanel(props) {
       {/* MODAL 2: VISUAL ITEM PICKER (CHỌN 100% KHO ITEM GAME SẴN CÓ) */}
       {showPickerModal && (
         <div className="fixed inset-0 bg-[#0D1117]/60 z-50 flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex items-start justify-between gap-3 shrink-0">
+          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden">
+            <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-4 sm:px-5 py-3.5 flex items-start justify-between gap-3 shrink-0">
               <div>
                 <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                   <Sparkles size={16} className="text-[#D9820B]" aria-hidden="true" />
@@ -848,7 +905,7 @@ export default function WizardAdminPanel(props) {
               </button>
             </div>
 
-            <div className="p-5 space-y-4 flex-1 flex flex-col min-h-0">
+            <div className="p-3.5 sm:p-5 space-y-4 flex-1 flex flex-col min-h-0">
               {/* THANH TÌM KIẾM & BỘ LỌC LOẠI */}
               <div className="flex flex-col sm:flex-row gap-3 shrink-0">
                 <div className="relative flex-1">
@@ -877,7 +934,7 @@ export default function WizardAdminPanel(props) {
                       type="button"
                       key={cat.id}
                       onClick={() => setPickerCategory(cat.id)}
-                      className={`h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer border ${
+                      className={`shrink-0 h-8 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer border ${
                         pickerCategory === cat.id
                           ? 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] font-semibold'
                           : 'bg-white border-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] hover:bg-[#F6F7F9]'
@@ -929,7 +986,7 @@ export default function WizardAdminPanel(props) {
                         </div>
                       </div>
 
-                      <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-[#0A58CA] text-xs font-semibold shrink-0">
+                      <span className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-150 text-[#0A58CA] text-xs font-semibold shrink-0">
                         Chọn
                       </span>
                     </button>
@@ -944,8 +1001,8 @@ export default function WizardAdminPanel(props) {
       {/* MODAL 3: KHO ẢNH SẴN CÓ ĐỂ ĐỔI NHANH (IMAGE GALLERY) */}
       {showImageGallery && (
         <div className="fixed inset-0 bg-[#0D1117]/60 z-50 flex items-center justify-center p-3 sm:p-6">
-          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
-            <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-5 py-3.5 flex items-start justify-between gap-3 shrink-0">
+          <div className="bg-white border border-[#E2E6ED] rounded-2xl shadow-2xl modal-enter text-[#0D1117] overscroll-contain w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden">
+            <div className="bg-[#F6F7F9] border-b border-[#E2E6ED] px-4 sm:px-5 py-3.5 flex items-start justify-between gap-3 shrink-0">
               <div>
                 <h3 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                   <ImageIcon size={16} className="text-[#0A58CA]" aria-hidden="true" /> Thư viện ảnh vật phẩm có sẵn
@@ -964,7 +1021,7 @@ export default function WizardAdminPanel(props) {
               </button>
             </div>
 
-            <div className="p-5 flex-1 overflow-y-auto custom-scrollbar grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3">
+            <div className="p-3.5 sm:p-5 flex-1 overflow-y-auto custom-scrollbar grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2.5 sm:gap-3">
               {availableImagesList.map((imgUrl, idx) => (
                 <button
                   type="button"
@@ -975,7 +1032,7 @@ export default function WizardAdminPanel(props) {
                     setShowImageGallery(false);
                     if (typeof showToast === 'function') showToast("Đã đổi hình ảnh!", "success");
                   }}
-                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-[#F6F7F9] border p-2 flex items-center justify-center cursor-pointer transition-colors duration-150 hover:border-[#0A58CA] ${
+                  className={`w-full aspect-square rounded-xl bg-[#F6F7F9] border p-2 flex items-center justify-center cursor-pointer transition-colors duration-150 hover:border-[#0A58CA] ${
                     formImage === imgUrl ? 'border-[#0A58CA] ring-2 ring-[#0A58CA]/25 bg-[#EFF6FF]' : 'border-[#E2E6ED]'
                   }`}
                 >

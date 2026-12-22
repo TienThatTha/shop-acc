@@ -420,7 +420,7 @@ export const SecurityScreen = ({
         </header>
 
         {/* TÓM TẮT TÀI KHOẢN */}
-        <section className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] p-5 sm:p-6 mb-6">
+        <section className={`${profileTab === 'inbox' ? 'hidden md:block' : 'block'} bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] p-5 sm:p-6 mb-6`}>
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="flex items-start sm:items-center gap-3.5 min-w-0">
               <div className="relative shrink-0">
@@ -511,22 +511,22 @@ export const SecurityScreen = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-4 lg:gap-6 pt-4 lg:pt-0 border-t lg:border-t-0 lg:border-l border-[#E2E6ED] lg:pl-6 shrink-0">
-              <div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 lg:gap-6 pt-4 lg:pt-0 border-t lg:border-t-0 lg:border-l border-[#E2E6ED] lg:pl-6 shrink-0">
+              <div className="min-w-0">
                 <span className="text-xs text-[#6B7280] block">Số dư ví</span>
-                <span className="tabular-nums text-base font-bold text-[#0D8A5E] mt-0.5 block">
+                <span className="tabular-nums text-sm sm:text-base font-bold text-[#0D8A5E] mt-0.5 block truncate">
                   {formatCurrency(currentUser?.balance || 0)}
                 </span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-xs text-[#6B7280] block">Lượt quay</span>
-                <span className="tabular-nums text-base font-semibold text-[#0D1117] mt-0.5 block">
+                <span className="tabular-nums text-sm sm:text-base font-semibold text-[#0D1117] mt-0.5 block truncate">
                   {new Intl.NumberFormat('vi-VN').format(currentUser?.spins || 0)}
                 </span>
               </div>
-              <div>
+              <div className="col-span-2 sm:col-span-1 min-w-0">
                 <span className="text-xs text-[#6B7280] block">Tích lũy VIP</span>
-                <span className="tabular-nums text-base font-semibold text-[#8A4B00] mt-0.5 block">
+                <span className="tabular-nums text-sm sm:text-base font-semibold text-[#8A4B00] mt-0.5 block truncate">
                   {formatCurrency(totalRecharged)}
                 </span>
               </div>
@@ -555,7 +555,7 @@ export const SecurityScreen = ({
         <div
           role="tablist"
           aria-label="Mục tài khoản"
-          className="border-b border-[#E2E6ED] flex flex-wrap gap-1 justify-start mb-6"
+          className="border-b border-[#E2E6ED] flex flex-nowrap overflow-x-auto scrollbar-hide gap-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap justify-start mb-6"
         >
           {profileTabs.map(tab => {
             const isActive = profileTab === tab.id;
@@ -1105,7 +1105,7 @@ export const SecurityScreen = ({
           const adminStatus = resolveUserOnlineStatus(adminUser, onlineUserIds, getActiveStatus);
           const isAdminTyping = Boolean(adminUser?.id && typingUsers?.[adminUser.id]);
           return (
-          <div className="max-w-3xl bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] overflow-hidden flex flex-col h-[calc(100vh-280px)] md:h-[62vh] min-h-[380px] max-h-[760px]">
+          <div className="max-w-3xl bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] overflow-hidden flex flex-col h-[calc(100dvh-200px)] min-h-[340px] md:h-[62vh] max-h-[760px]">
             <div className="px-4 py-3 border-b border-[#E2E6ED] bg-[#EEF1F5]/70 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Gamepad2 size={18} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
@@ -1138,7 +1138,7 @@ export const SecurityScreen = ({
               )}
             </div>
 
-            <div ref={customerChatScrollRef} className="flex-1 p-4 overflow-y-auto custom-scrollbar bg-[#F6F7F9]">
+            <div ref={customerChatScrollRef} className="flex-1 min-h-0 p-4 overflow-y-auto overscroll-contain custom-scrollbar bg-[#F6F7F9]">
               {userMessages.length >= 20 && hasMoreCustomerMsgs && (
                 <div className="flex justify-center mb-3">
                   <button
@@ -1318,8 +1318,8 @@ export const SecurityScreen = ({
                     }
                   }}
                   aria-label="Nhập tin nhắn hỗ trợ"
-                  placeholder="Nhập tin nhắn hỗ trợ… (có thể dán ảnh Ctrl+V)"
-                  className="input-light flex-1 min-h-[44px] px-3.5 py-2 text-sm"
+                  placeholder="Nhập tin nhắn hỗ trợ…"
+                  className="input-light flex-1 min-w-0 min-h-[44px] px-3.5 py-2 text-sm"
                   autoComplete="off"
                 />
                 <button
@@ -1526,7 +1526,7 @@ export const NaptienScreen = ({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* CỘT TRÁI: PANEL NGỮ CẢNH 2 CHẾ ĐỘ (VIETQR / BẢNG QUY ĐỔI THẺ CÀO) */}
-          <section className="lg:col-span-6 bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] p-5 sm:p-6">
+          <section className={`lg:col-span-6 ${(payosPaymentData || payosSuccess) ? 'order-1' : 'order-2 lg:order-1'} bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] p-5 sm:p-6`}>
             {isBankingMode ? (
               <>
                 {payosSuccess ? (
@@ -1626,7 +1626,7 @@ export const NaptienScreen = ({
                             className="shrink-0 min-w-[44px] min-h-[44px] px-3 flex items-center justify-center gap-1 rounded-lg bg-[#FFFFFF] border border-[#E2E6ED] text-xs font-medium text-[#4B5563] hover:text-[#0A58CA] hover:border-[#0A58CA]/40 active:scale-[0.96] transition-[background-color,border-color,color,transform] duration-150"
                           >
                             <Copy size={13} aria-hidden="true" />
-                            <span>Chép</span>
+                            <span className="hidden sm:inline">Chép</span>
                           </button>
                         </div>
                       </div>
@@ -1825,7 +1825,7 @@ export const NaptienScreen = ({
           </section>
 
           {/* CỘT PHẢI: BIỂU MẪU NẠP + LỊCH SỬ + ƯU ĐÃI */}
-          <div className="lg:col-span-6 space-y-6">
+          <div className={`lg:col-span-6 ${(payosPaymentData || payosSuccess) ? 'order-2 lg:order-2' : 'order-1 lg:order-2'} space-y-6`}>
             <section className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] p-5 sm:p-6">
               <div role="tablist" aria-label="Phương thức nạp" className="border-b border-[#E2E6ED] flex flex-wrap gap-2 mb-5">
                 <button
@@ -1926,7 +1926,7 @@ export const NaptienScreen = ({
                                 key={amt}
                                 type="button"
                                 onClick={() => setDepositAmount(formatted)}
-                                className={`min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold tabular-nums active:scale-[0.96] transition-[background-color,border-color,color,transform] duration-150 ${
+                                className={`min-h-[44px] px-1.5 sm:px-2.5 py-1.5 rounded-xl border text-[11px] sm:text-xs font-semibold tabular-nums whitespace-nowrap active:scale-[0.96] transition-[background-color,border-color,color,transform] duration-150 ${
                                   isSelectedAmt
                                     ? 'bg-[#EFF6FF] border-[#0A58CA] text-[#0A58CA]'
                                     : 'bg-[#F6F7F9] border-[#E2E6ED] text-[#0D1117] hover:bg-[#EEF1F5]'
@@ -2257,7 +2257,7 @@ export const LichsuScreen = ({
   const tabs = [
     { id: 'buy', name: 'Mua Acc', icon: <Gamepad2 size={14} aria-hidden="true" />, data: historyBuy },
     { id: 'bossgame', name: 'Nạp Game Boss', icon: <Swords size={14} aria-hidden="true" />, data: historyBossGame },
-    { id: 'topup', name: 'Nạp Zingspeed Mobile -5%', icon: <CreditCard size={14} aria-hidden="true" />, data: historyGameTopup },
+    { id: 'topup', name: 'Nạp Zingspeed Mobile -5%', shortName: 'Nạp Zing -5%', icon: <CreditCard size={14} aria-hidden="true" />, data: historyGameTopup },
     { id: 'rent', name: 'Thuê Acc', icon: <Clock size={14} aria-hidden="true" />, data: historyRent },
     { id: 'installment', name: 'Trả Góp', icon: <Calendar size={14} aria-hidden="true" />, data: historyInstallment },
     { id: 'spin', name: 'Vòng Quay', icon: <Gift size={14} aria-hidden="true" />, data: historySpin },
@@ -2294,7 +2294,7 @@ export const LichsuScreen = ({
         <div
           role="tablist"
           aria-label="Danh mục lịch sử"
-          className="border-b border-[#E2E6ED] flex flex-wrap gap-1 justify-start mb-5"
+          className="border-b border-[#E2E6ED] flex flex-nowrap overflow-x-auto scrollbar-hide gap-1 -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap justify-start mb-5"
         >
           {tabs.map(tab => {
             const isActive = historyTab === tab.id;
@@ -2312,7 +2312,14 @@ export const LichsuScreen = ({
                 }`}
               >
                 <span className={isActive ? 'text-[#0A58CA]' : 'text-[#6B7280]'}>{tab.icon}</span>
-                <span>{tab.name}</span>
+                {tab.shortName ? (
+                  <>
+                    <span className="sm:hidden">{tab.shortName}</span>
+                    <span className="hidden sm:inline">{tab.name}</span>
+                  </>
+                ) : (
+                  <span>{tab.name}</span>
+                )}
                 <span
                   className={`tabular-nums text-[11px] font-semibold px-1.5 py-0.5 rounded-full ${
                     isActive
@@ -2329,7 +2336,7 @@ export const LichsuScreen = ({
 
         {/* UNIFIED LEDGER CONTAINER */}
         <div
-          className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] divide-y divide-[#EEF1F5] overflow-y-auto max-h-[600px] custom-scrollbar"
+          className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] divide-y divide-[#EEF1F5] md:overflow-y-auto md:max-h-[600px] custom-scrollbar"
           onScroll={(e) => {
             const { scrollTop, scrollHeight, clientHeight } = e.target;
             if (scrollTop + clientHeight >= scrollHeight - 24 && remainingCount > 0) {

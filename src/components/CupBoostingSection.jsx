@@ -234,7 +234,7 @@ export default function CupBoostingSection({
                 key={item.key}
                 className="px-3.5 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
               >
-                <div className="min-w-[115px] flex-1">
+                <div className="min-w-0 flex-1">
                   <label htmlFor={`cup-count-${item.key}`} className="text-sm font-semibold text-[#0D1117] block">
                     {item.label}
                   </label>
@@ -267,7 +267,7 @@ export default function CupBoostingSection({
                       updateTierCount(item.key, digitsOnly);
                     }}
                     disabled={isSubmitting}
-                    className="input-light w-16 h-10 sm:h-9 text-center tabular-nums font-bold text-sm px-2"
+                    className="input-light w-12 sm:w-16 h-10 sm:h-9 text-center tabular-nums font-bold text-sm px-1 sm:px-2"
                   />
                   <button
                     type="button"

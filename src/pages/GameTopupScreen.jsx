@@ -239,6 +239,13 @@ export default function GameTopupScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.id]);
 
+  // Cuộn lên đầu trang khi mở mã QR PayOS để khách điện thoại thấy mã ngay
+  useEffect(() => {
+    if (payosData?.orderCode) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [payosData?.orderCode]);
+
   // Đếm ngược & tự động xác nhận thanh toán mã QR PayOS
   useEffect(() => {
     if (!payosData?.orderCode) return undefined;
@@ -519,7 +526,7 @@ export default function GameTopupScreen({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Cột trái: Ảnh hướng dẫn khoanh đỏ ID nhân vật & lưu ý */}
-          <aside className="lg:col-span-4 bg-white border border-[#E2E6ED] rounded-2xl p-4 sm:p-5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] space-y-4">
+          <aside className="order-2 lg:order-1 lg:col-span-4 bg-white border border-[#E2E6ED] rounded-2xl p-4 sm:p-5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] space-y-4">
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-[#0D1117]">
@@ -579,7 +586,7 @@ export default function GameTopupScreen({
           </aside>
 
           {/* Cột phải: Khung QR PayOS hoặc Form chọn 8 gói nạp / tích sẵn Point + thanh toán Ví / QR */}
-          <div className="lg:col-span-8 bg-white border border-[#E2E6ED] rounded-2xl p-4 sm:p-5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] space-y-5">
+          <div className="order-1 lg:order-2 lg:col-span-8 bg-white border border-[#E2E6ED] rounded-2xl p-4 sm:p-5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] space-y-5">
             {qrSuccessData && (
               <div
                 role="status"
@@ -653,28 +660,28 @@ export default function GameTopupScreen({
                         {BANK_NAMES[payosData.bin] || payosData.bin}
                       </span>
                     </div>
-                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
-                      <span className="text-[#6B7280] text-xs">Số TK</span>
+                    <div className="px-3.5 py-2 flex justify-between items-center gap-2">
+                      <span className="text-[#6B7280] text-xs shrink-0">Số TK</span>
                       <button
                         type="button"
                         aria-label="Sao chép số tài khoản"
                         onClick={() => handleCopy(payosData.accountNumber, 'số tài khoản')}
-                        className="tabular-nums font-semibold text-[#0D8A5E] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white border border-[#E2E6ED] hover:border-[#0A58CA]/50 tabular-nums font-semibold text-[#0D8A5E] text-xs sm:text-sm inline-flex items-center gap-1.5 active:scale-[0.96] transition-[border-color,color,transform] duration-150"
                       >
                         <span>{payosData.accountNumber}</span>
-                        <Copy size={13} aria-hidden="true" />
+                        <Copy size={13} className="shrink-0" aria-hidden="true" />
                       </button>
                     </div>
-                    <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
-                      <span className="text-[#6B7280] text-xs">Nội dung</span>
+                    <div className="px-3.5 py-2 flex justify-between items-center gap-2">
+                      <span className="text-[#6B7280] text-xs shrink-0">Nội dung</span>
                       <button
                         type="button"
                         aria-label="Sao chép nội dung chuyển khoản"
                         onClick={() => handleCopy(payosData.description, 'nội dung chuyển khoản')}
-                        className="tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 hover:underline active:scale-[0.96] transition-[color,transform] duration-150"
+                        className="min-h-[36px] max-w-[72%] px-2.5 py-1 rounded-lg bg-white border border-[#E2E6ED] hover:border-[#0A58CA]/50 tabular-nums font-semibold text-[#0D1117] text-xs sm:text-sm inline-flex items-center gap-1.5 active:scale-[0.96] transition-[border-color,color,transform] duration-150"
                       >
-                        <span>{payosData.description}</span>
-                        <Copy size={13} aria-hidden="true" />
+                        <span className="min-w-0 break-all text-left">{payosData.description}</span>
+                        <Copy size={13} className="shrink-0" aria-hidden="true" />
                       </button>
                     </div>
                     <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
@@ -810,28 +817,26 @@ export default function GameTopupScreen({
                               : 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#CBD5E1] hover:bg-white'
                           }`}
                         >
-                          <div className="w-full aspect-[600/377] bg-[#0B0D11] overflow-hidden shrink-0">
+                          <div className="relative w-full aspect-[600/377] bg-[#0B0D11] overflow-hidden shrink-0">
                             <img
                               src={imgSrc}
                               alt={`${pack.name} - ${pack.points} Point`}
                               className="w-full h-full object-cover select-none"
                             />
+                            <span className="absolute top-1.5 right-1.5 text-[9.5px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#C83717] text-white tabular-nums leading-none shadow-sm">
+                              -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
+                            </span>
                           </div>
                           <div className="p-2 flex flex-col gap-1 flex-1">
                             <span className="text-[11.5px] sm:text-xs font-bold text-[#0D1117] leading-tight">
                               {pack.name}
                             </span>
-                            <div className="mt-auto flex items-center justify-between gap-1 flex-wrap">
-                              <div className="flex items-baseline gap-1 flex-wrap min-w-0">
-                                <span className="text-xs sm:text-[13px] font-bold text-[#C83717] tabular-nums">
-                                  {formatVnd(calc.payableAmount)}
-                                </span>
-                                <span className="text-[10px] sm:text-[10.5px] text-[#6B7280] line-through tabular-nums">
-                                  {formatVnd(pack.faceValue)}
-                                </span>
-                              </div>
-                              <span className="shrink-0 text-[9.5px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#C83717] text-white tabular-nums leading-none">
-                                -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
+                            <div className="mt-auto flex flex-col items-start gap-0.5">
+                              <span className="text-xs sm:text-[13px] font-bold text-[#C83717] tabular-nums leading-tight">
+                                {formatVnd(calc.payableAmount)}
+                              </span>
+                              <span className="text-[10px] sm:text-[10.5px] text-[#6B7280] line-through tabular-nums leading-tight">
+                                {formatVnd(pack.faceValue)}
                               </span>
                             </div>
                           </div>

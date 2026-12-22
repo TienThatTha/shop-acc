@@ -268,7 +268,7 @@ const FloatingContact = ({ currentUser, unreadCount, onOpenInbox, isAdminOnline 
   const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex flex-col items-end gap-2.5">
+    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 md:right-6 z-50 flex flex-col items-end gap-2.5">
       {isOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} aria-hidden="true"></div>
@@ -3653,7 +3653,7 @@ const App = () => {
   const renderMobileBottomNav = () => {
     const isCinemaView = ['bossgame', 'vongquay', 'wizard', 'mongthiencuu'].includes(currentView) || isDarkMode;
     return (
-      <div className={`md:hidden fixed bottom-0 left-0 right-0 border-t z-[45] grid grid-cols-6 items-center h-[64px] pb-safe px-0.5 ${isCinemaView
+      <div className={`md:hidden fixed bottom-0 left-0 right-0 border-t z-[45] grid grid-cols-6 items-center min-h-[60px] pb-[env(safe-area-inset-bottom)] px-0.5 ${isCinemaView
         ? 'bg-[#0B0D11]/95 border-white/[0.09] shadow-[0_-4px_20px_rgba(0,0,0,0.45)]'
         : 'bg-white/95 border-[#E2E6ED] shadow-[0_-4px_16px_rgba(13,17,23,0.06)]'
         }`}>
@@ -3674,7 +3674,7 @@ const App = () => {
                 if (item.auth) requireAuth(item.id);
                 else setCurrentView(item.id);
               }}
-              className={`flex flex-col items-center justify-center min-w-0 min-h-[48px] h-full px-0.5 transition-colors duration-150 relative ${isCinemaView
+              className={`flex flex-col items-center justify-center min-w-0 min-h-[48px] h-[60px] px-0.5 transition-colors duration-150 relative ${isCinemaView
                 ? (isActive ? 'text-[#38BDF8]' : 'text-[#94A3B8] hover:text-[#F8FAFC]')
                 : (isActive ? 'text-[#0A58CA]' : 'text-[#6B7280] hover:text-[#0D1117]')
                 }`}
@@ -3683,7 +3683,7 @@ const App = () => {
               <div className="relative z-10">
                 {item.icon}
                 {item.isDiscountTag && (
-                  <span className="absolute -top-1.5 -right-2.5 px-1 py-px rounded bg-[#C83717] text-white text-[8px] font-bold leading-none tabular-nums">
+                  <span className="absolute -top-1.5 -right-2 px-1 py-px rounded bg-[#C83717] text-white text-[8px] font-bold leading-none tabular-nums">
                     -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
                   </span>
                 )}
@@ -3694,7 +3694,7 @@ const App = () => {
                   <span className={`absolute -top-1 -right-1 w-2 h-2 bg-[#C81B3A] rounded-full ring-2 ${isCinemaView ? 'ring-[#0B0D11]' : 'ring-white'}`}></span>
                 )}
               </div>
-              <span className="text-[10px] leading-tight mt-1 whitespace-nowrap truncate max-w-full font-medium" style={isActive ? { fontWeight: 600 } : undefined}>{item.name}</span>
+              <span className="text-[9.5px] sm:text-[10px] leading-tight mt-1 whitespace-nowrap truncate max-w-full font-medium" style={isActive ? { fontWeight: 600 } : undefined}>{item.name}</span>
             </button>
           );
         })}
@@ -3726,7 +3726,7 @@ const App = () => {
               <img
                 src="/Tiengaming.png"
                 alt="Shop Tiến Gaming"
-                className={`h-[52px] sm:h-[60px] lg:h-[66px] w-auto object-contain transition-[filter] duration-150 ${isCinemaView
+                className={`h-[42px] sm:h-[60px] lg:h-[66px] w-auto object-contain transition-[filter] duration-150 ${isCinemaView
                   ? 'drop-shadow-[0_2px_10px_rgba(245,166,35,0.28)]'
                   : 'drop-shadow-[0_1px_2px_rgba(13,17,23,0.18)]'
                   }`}
@@ -3794,7 +3794,7 @@ const App = () => {
               data-testid="theme-toggle"
               aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
               title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-              className={`min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border transition-colors duration-150 active:scale-[0.96] shrink-0 ${isCinemaView
+              className={`hidden sm:inline-flex min-w-[40px] min-h-[40px] w-10 h-10 items-center justify-center rounded-full border transition-colors duration-150 active:scale-[0.96] shrink-0 ${isCinemaView
                 ? 'bg-[#131720] hover:bg-[#1B202C] border-white/[0.14] text-[#F8FAFC]'
                 : 'bg-[#F6F7F9] hover:bg-[#EEF1F5] border-[#E2E6ED] text-[#0D1117]'
                 }`}
@@ -3831,7 +3831,7 @@ const App = () => {
                   <button
                     type="button"
                     onClick={() => requireAuth('naptien')}
-                    className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${isCinemaView
+                    className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-2.5 sm:px-3 py-1.5 tabular-nums text-xs sm:text-[13px] font-semibold transition-colors duration-150 shrink-0 ${isCinemaView
                       ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/35 text-[#34D399]'
                       : 'bg-[#EAF8F2] hover:bg-[#D1FAE5] border-[#A7F3D0] text-[#065F46]'
                       }`}
@@ -3848,7 +3848,7 @@ const App = () => {
                     <button
                       type="button"
                       onClick={() => setCurrentView(isWizardEventVisible ? 'wizard' : 'vongquay')}
-                      className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${isCinemaView
+                      className={`hidden sm:inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-3 py-1.5 tabular-nums text-[13px] font-semibold transition-colors duration-150 shrink-0 ${isCinemaView
                         ? 'bg-[#F5A623]/15 hover:bg-[#F5A623]/25 border-[#F5A623]/35 text-[#F5A623]'
                         : 'bg-[#FEF6E6] hover:bg-[#FEF3C7] border-[#FDE68A] text-[#8A4B00]'
                         }`}
@@ -4005,20 +4005,22 @@ const App = () => {
     );
   };
   const renderForgotPasswordScreen = () => (
-    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex items-center justify-center p-4 pb-24 md:pb-8 relative">
-      <button type="button" onClick={() => setCurrentView('dashboard')} className="absolute top-4 left-4 sm:top-6 sm:left-6 btn-surface-secondary text-sm">
-        <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
-      </button>
-      <button
-        type="button"
-        onClick={toggleTheme}
-        data-testid="theme-toggle"
-        aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-        title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-        className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96]"
-      >
-        {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
-      </button>
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex flex-col items-center justify-center px-4 py-6 sm:py-8">
+      <div className="w-full max-w-md flex items-center justify-between gap-2 mb-4">
+        <button type="button" onClick={() => setCurrentView('dashboard')} className="btn-surface-secondary text-sm">
+          <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
+        </button>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          data-testid="theme-toggle"
+          aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+          title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+          className="min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96] shrink-0"
+        >
+          {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+        </button>
+      </div>
       <div className="max-w-md w-full bg-white border border-[#E2E6ED] rounded-2xl p-6 sm:p-8 modal-enter shadow-[0_20px_48px_-12px_rgba(13,17,23,0.12)]">
         <h1 className="text-xl font-bold text-[#0D1117] tracking-[-0.01em] mb-2 text-center text-balance">Khôi phục mật khẩu</h1>
         {forgotPasswordStep === 1 && (
@@ -4080,20 +4082,22 @@ const App = () => {
     </div>
   );
   const renderLoginScreen = () => (
-    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex items-center justify-center p-4 pb-24 md:pb-8 relative">
-      <button type="button" onClick={() => setCurrentView('dashboard')} className="absolute top-4 left-4 sm:top-6 sm:left-6 btn-surface-secondary text-sm">
-        <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
-      </button>
-      <button
-        type="button"
-        onClick={toggleTheme}
-        data-testid="theme-toggle"
-        aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-        title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-        className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96]"
-      >
-        {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
-      </button>
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex flex-col items-center justify-center px-4 py-6 sm:py-8">
+      <div className="w-full max-w-md flex items-center justify-between gap-2 mb-4">
+        <button type="button" onClick={() => setCurrentView('dashboard')} className="btn-surface-secondary text-sm">
+          <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
+        </button>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          data-testid="theme-toggle"
+          aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+          title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+          className="min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96] shrink-0"
+        >
+          {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+        </button>
+      </div>
       <div className="max-w-md w-full bg-white border border-[#E2E6ED] rounded-2xl overflow-hidden modal-enter shadow-[0_20px_48px_-12px_rgba(13,17,23,0.12)]">
         <div className="p-6 text-center border-b border-[#E2E6ED] bg-[#F6F7F9] flex flex-col items-center gap-2.5">
           <CustomLogo imgClassName="h-20 sm:h-24 w-auto object-contain drop-shadow-[0_2px_8px_rgba(13,17,23,0.16)]" />
@@ -4141,21 +4145,23 @@ const App = () => {
   );
 
   const renderRegisterScreen = () => (
-    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex items-center justify-center p-4 pb-24 md:pb-8 relative">
-      <button type="button" onClick={() => setCurrentView('dashboard')} className="absolute top-4 left-4 sm:top-6 sm:left-6 btn-surface-secondary text-sm">
-        <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
-      </button>
-      <button
-        type="button"
-        onClick={toggleTheme}
-        data-testid="theme-toggle"
-        aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-        title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
-        className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96]"
-      >
-        {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
-      </button>
-      <div className="max-w-md w-full bg-white border border-[#E2E6ED] rounded-2xl p-6 sm:p-7 mt-12 sm:mt-0 modal-enter shadow-[0_20px_48px_-12px_rgba(13,17,23,0.12)]">
+    <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] flex flex-col items-center justify-center px-4 py-6 sm:py-8">
+      <div className="w-full max-w-md flex items-center justify-between gap-2 mb-4">
+        <button type="button" onClick={() => setCurrentView('dashboard')} className="btn-surface-secondary text-sm">
+          <ArrowLeft size={16} aria-hidden="true" /> Về trang chủ
+        </button>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          data-testid="theme-toggle"
+          aria-label={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+          title={isDarkMode ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+          className="min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border border-[#E2E6ED] bg-white hover:bg-[#EEF1F5] text-[#0D1117] transition-colors duration-150 active:scale-[0.96] shrink-0"
+        >
+          {isDarkMode ? <Sun size={17} className="text-[#F5A623]" aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+        </button>
+      </div>
+      <div className="max-w-md w-full bg-white border border-[#E2E6ED] rounded-2xl p-6 sm:p-7 modal-enter shadow-[0_20px_48px_-12px_rgba(13,17,23,0.12)]">
         <h1 className="text-xl font-bold text-[#0D1117] tracking-[-0.01em] mb-1 text-center text-balance">Tạo tài khoản mới</h1>
         <p className="text-xs text-[#4B5563] text-center mb-6">Đăng ký nhanh để mua acc, thuê nick và nạp game tự động</p>
         <form className="space-y-3.5" onSubmit={handleRegister}>
@@ -5963,7 +5969,7 @@ const App = () => {
 
           {/* LƯỚI THẺ SẢN PHẨM SẢNH GIAO DỊCH */}
           <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            <div className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
               {showZingTopupCard && (
                 <div className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
                   <div
@@ -6658,7 +6664,7 @@ const App = () => {
           </div>
         )}
         {renderMobileSidebar()}
-        {renderMobileBottomNav()}
+        {!['admin', 'login', 'register', 'forgot-password'].includes(currentView) && renderMobileBottomNav()}
 
         {/* Non-Blocking Sonner-Style Floating Toast */}
         {toast && (
@@ -7165,19 +7171,21 @@ const App = () => {
           ) : null;
 
           return (
-            <>
-              {/* Nút quay lại lơ lửng trên di động theo sát việc cuộn */}
-              <button
-                type="button"
-                onClick={() => setViewingAcc(null)}
-                className="fixed top-4 left-4 z-[90] md:hidden btn-surface-secondary rounded-full text-sm shadow-md"
-              >
-                <ArrowLeft size={16} aria-hidden="true" /> Quay lại
-              </button>
-
-              <div className="fixed inset-0 z-40 flex items-start md:items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70 overflow-y-auto">
-                <div className="w-full max-w-5xl bg-white border border-[#E2E6ED] rounded-2xl modal-enter mt-2 mb-28 md:my-auto md:max-h-[90vh] flex flex-col md:overflow-y-auto md:custom-scrollbar overflow-visible shadow-2xl text-[#0D1117]">
-                  <div className="grid grid-cols-1 md:grid-cols-2 md:grid-rows-[auto_1fr] md:items-stretch">
+            <div className="fixed inset-0 z-[60] flex items-start md:items-center justify-center p-0 md:p-4 bg-[#0B0D11]/70 overflow-y-auto">
+              <div className="w-full max-w-5xl bg-white border-0 md:border md:border-[#E2E6ED] rounded-none md:rounded-2xl modal-enter my-0 md:my-auto min-h-[100dvh] md:min-h-0 md:max-h-[90dvh] flex flex-col md:overflow-y-auto md:custom-scrollbar overflow-visible shadow-2xl text-[#0D1117]">
+                <div className="md:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 bg-white border-b border-[#E2E6ED] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewingAcc(null)}
+                    className="btn-surface-secondary rounded-full !min-h-[36px] !px-3 !py-1.5 text-xs shrink-0"
+                  >
+                    <ArrowLeft size={15} aria-hidden="true" /> Quay lại
+                  </button>
+                  <span className="tabular-nums text-xs font-bold text-[#0D1117] bg-[#EEF1F5] border border-[#E2E6ED] px-2.5 py-1 rounded-full shrink-0">
+                    #{viewingAcc.code}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 md:grid-rows-[auto_1fr] md:items-stretch">
                     {/* Cột Trái (Hàng 1 trên cả Mobile & Desktop): Thư viện ảnh */}
                     <div className={`bg-[#F6F7F9] md:border-r border-[#E2E6ED] p-3 md:p-4 flex flex-col gap-2.5 md:col-start-1 md:row-start-1 ${hasLeftSecondary ? 'border-b md:border-b-0 md:pb-2.5' : 'border-b md:border-b-0 md:row-span-2'}`}>
                       <div
@@ -7640,7 +7648,7 @@ const App = () => {
                   </div>
 
                   {/* Nút Mua Đứt Tự Động Dock Vào Cuối Content (Dùng Sticky) */}
-                  <div className="md:hidden sticky bottom-[64px] w-full p-3 z-40 bg-white border-t border-[#E2E6ED] rounded-b-2xl flex items-center gap-2">
+                  <div className="md:hidden sticky bottom-0 w-full p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 bg-white border-t border-[#E2E6ED] rounded-none md:rounded-b-2xl flex items-center gap-2 mt-auto">
                     <button type="button" onClick={() => handleBuyAccount(viewingAcc)} className="flex-1 min-w-0 btn-ember-commerce rounded-full px-3.5 py-2.5 min-h-[44px] justify-between">
                       <div className="text-left min-w-0">
                         <p className="font-bold text-sm truncate">Mua đứt ngay</p>
@@ -7660,13 +7668,12 @@ const App = () => {
                   </div>
                 </div>
               </div>
-            </>
           );
         })()}
         {/* MODAL QUY ĐỊNH THUÊ NICK TỪ ADMIN */}
         {showRentRules && (
-          <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
-            <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] flex flex-col shadow-2xl text-[#0D1117]">
+          <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[90dvh] flex flex-col shadow-2xl text-[#0D1117]">
               <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
                 <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><AlertCircle size={18} className="text-[#C81B3A]" aria-hidden="true" /> Quy định thuê nick</h3>
                 <button type="button" onClick={() => setShowRentRules(null)} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center text-[#4B5563] hover:text-[#0D1117] bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
@@ -7722,8 +7729,8 @@ const App = () => {
           const totalRentCost = rentModalData.opt.price + depositAmount;
 
           return (
-            <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
-              <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] sm:max-h-[90vh] flex flex-col shadow-2xl text-[#0D1117]">
+            <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+              <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[90dvh] flex flex-col shadow-2xl text-[#0D1117]">
                 <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
                   <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Clock size={16} className="text-[#0A58CA]" aria-hidden="true" /> Thủ tục thuê Nick</h3>
                   <button type="button" disabled={isSubmittingRent} onClick={() => { resetRentKycPhotos(); setRentModalData(null); }} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center text-[#4B5563] hover:text-[#0D1117] bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg transition-colors duration-150 disabled:opacity-50"><X size={16} aria-hidden="true" /></button>
@@ -8068,8 +8075,8 @@ const App = () => {
         {installmentModalData && (() => {
           const { acc: modalAcc, plan: modalPlan } = installmentModalData;
           return (
-            <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
-              <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] sm:max-h-[90vh] flex flex-col shadow-2xl text-[#0D1117]">
+            <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+              <div className="w-full max-w-lg bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[90dvh] flex flex-col shadow-2xl text-[#0D1117]">
                 <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
                   <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2">
                     <Calendar size={16} className="text-[#0A58CA]" aria-hidden="true" />
@@ -8310,8 +8317,8 @@ const App = () => {
         })()}
         {/* Modal Khách Đặt Cày Thuê (Bước 1: Chọn Bậc / Tính Phí · Bước 2: Thông Tin Bàn Giao) */}
         {boostingModalData && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 pb-20 sm:pb-4 bg-[#0B0D11]/70">
-            <div className="w-full max-w-md bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[88vh] flex flex-col shadow-2xl text-[#0D1117]">
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-md bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden max-h-[90dvh] flex flex-col shadow-2xl text-[#0D1117]">
               <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9] shrink-0">
                 <h3 className="text-base font-bold text-[#0D1117] flex items-center gap-2"><Target size={16} className="text-[#0A58CA]" aria-hidden="true" /> Đặt đơn cày thuê</h3>
                 <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); setBoostUsername(''); setBoostPassword(''); setBoostEventCode(''); }} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
@@ -8696,7 +8703,7 @@ const App = () => {
                                 </p>
                               )}
                             </div>
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label htmlFor="boost-pts-target" className="text-xs text-[#0D1117] font-semibold block mb-1.5">Điểm muốn đạt</label>
                                 <input
@@ -8899,7 +8906,7 @@ const App = () => {
                                 <option value="Khác">Khác</option>
                               </select>
                             </div>
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label htmlFor="boost-username" className="text-xs font-semibold text-[#0D1117] block mb-1.5">Tài khoản</label>
                                 <input id="boost-username" name="username" type="text" spellCheck={false} value={boostUsername} onChange={(e) => setBoostUsername(e.target.value)} className="input-light w-full p-2.5 text-sm" required />
@@ -9041,7 +9048,7 @@ const App = () => {
         )}
 
         {/* --- COMPONENT LIÊN HỆ GÓC DƯỚI --- */}
-        {currentView !== 'admin' && !viewingAcc && !installmentModalData && !rentModalData && !showRentRules && (
+        {currentView !== 'admin' && !(currentView === 'security' && profileTab === 'inbox') && !viewingAcc && !installmentModalData && !rentModalData && !showRentRules && (
           <FloatingContact
             currentUser={currentUser}
             unreadCount={unreadCount}
