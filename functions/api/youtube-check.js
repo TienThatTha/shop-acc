@@ -6,8 +6,11 @@
  */
 
 import {
+  YOUTUBE_SONG_BLOCKED_ERROR,
+  extractBlockedVideoIds,
   extractYouTubeVideoId,
   formatDurationMMSS,
+  isYouTubeVideoBlocked,
   normalizeYouTubeUrl,
   validateYouTubeSongMetadata,
 } from '../../src/utils/youtubeSongFilter.js';
@@ -202,6 +205,30 @@ async function fetchViaInnerTube(videoId) {
   return null;
 }
 
+async function fetchBlockedVideoIds(env) {
+  const sbUrl = String(env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const sbKey = String(env?.SUPABASE_ANON_KEY || env?.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (!sbUrl || !sbKey) return null;
+  try {
+    const resp = await fetch(
+      `${sbUrl}/rest/v1/site_config?id=eq.youtube_blocked_songs&select=value`,
+      {
+        headers: {
+          apikey: sbKey,
+          Authorization: `Bearer ${sbKey}`,
+        },
+        signal: AbortSignal.timeout(2500),
+      }
+    );
+    if (!resp.ok) return null;
+    const rows = await resp.json();
+    const val = Array.isArray(rows) ? rows[0]?.value : null;
+    return extractBlockedVideoIds(val);
+  } catch {
+    return null;
+  }
+}
+
 export async function onRequestOptions() {
   return new Response('ok', { status: 200, headers: CORS_HEADERS });
 }
@@ -223,6 +250,14 @@ export async function onRequestPost(context) {
   if (!videoId) {
     return new Response(
       JSON.stringify({ ok: false, error: 'Link YouTube không hợp lệ. Vui lòng dán link youtube.com hoặc youtu.be.' }),
+      { status: 200, headers: CORS_HEADERS }
+    );
+  }
+
+  const blockedIds = await fetchBlockedVideoIds(env);
+  if (isYouTubeVideoBlocked(videoId, blockedIds)) {
+    return new Response(
+      JSON.stringify({ ok: false, blocked: true, error: YOUTUBE_SONG_BLOCKED_ERROR }),
       { status: 200, headers: CORS_HEADERS }
     );
   }

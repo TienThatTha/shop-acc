@@ -2,10 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  YOUTUBE_SONG_BLOCKED_ERROR,
   YOUTUBE_SONG_MAX_DURATION_SEC,
   YOUTUBE_SONG_MIN_AMOUNT,
+  extractBlockedVideoIds,
   extractYouTubeVideoId,
   formatDurationMMSS,
+  isYouTubeVideoBlocked,
   normalizeYouTubeUrl,
   validateYouTubeSongMetadata,
   validateYouTubeSongTitle,
@@ -53,6 +56,9 @@ describe('2. Song title & channel moderation (accent-safe)', () => {
       ['Lớn Rồi Còn Khóc Nhè - Trúc Nhân', 'Trúc Nhân'],
       ['Các Bạn Trẻ Yêu Đời', 'V-Pop Channel'],
       ['Rick Astley - Never Gonna Give You Up (Official Video)', 'Rick Astley'],
+      ['Tiếng đánh rắm Lo-Fi cực chill giúp bạn thư giãn sau 1 ngày dài | TruongDzVcl', 'Trường Nguyễn'],
+      ['Tiếng máy cưa, tiếng cưa cây, tiếng cưa gỗ', 'Sunny Giải Trí'],
+      ['Tiếng Hóc Xương Lofi Cực Chill', 'Meme Văn Hóa'],
     ];
     for (const [title, ch] of safeSongs) {
       const res = validateYouTubeSongTitle(title, ch);
@@ -71,6 +77,19 @@ describe('2. Song title & channel moderation (accent-safe)', () => {
       ['Nhạc Vui Liên Hệ 0912345678', 'Shop'],
       ['Xem thêm tại https://spam-site.com', 'Music'],
       ['Nhạc S.E.X cực căng', 'Channel'],
+      ['Nhạc Chửi Đời Cực Gắt', 'Rap'],
+      ['Đậu Má Cuộc Đời', 'Channel'],
+      ['Bài Hát DCM Hay Nhất', 'Music'],
+      ['Cứt Trôi Sông Remix', 'Meme'],
+      ['Địtttt Mẹ Mày', 'Troll'],
+      ['Nhạc VCLLLL', 'DJ'],
+      ['Đ*t Con Mẹ', 'Channel'],
+      ['F*ck You Song', 'Artist'],
+      ['ASMR Eating Sounds Relaxing', 'Food Channel'],
+      ['Relaxing Sleep Music', 'JaneASMR'],
+      ['Tiếng thì thầm A.S.M.R ngủ ngon', 'Chill'],
+      ['Nhạc A S M R cực thư giãn', 'Channel'],
+      ['Tiếng gõ phím ASMRRR', 'Creator'],
     ];
     for (const [title, ch] of badSongs) {
       const res = validateYouTubeSongTitle(title, ch);
@@ -104,5 +123,39 @@ describe('3. Full metadata & 7-minute duration boundary validation', () => {
     assert.equal(validateYouTubeSongMetadata({ ...baseMeta, playable: false }).ok, false);
     assert.equal(validateYouTubeSongMetadata({ ...baseMeta, isFamilySafe: false }).ok, false);
     assert.equal(validateYouTubeSongMetadata({ ...baseMeta, isAgeRestricted: true }).ok, false);
+  });
+});
+
+describe('4. Manual blocklist helpers & metadata guard', () => {
+  it('extracts valid 11-char IDs from video_ids, items, blocked_videos, arrays, and sets', () => {
+    const ids = extractBlockedVideoIds({
+      video_ids: ['AAAAAAAAAAA', 'short'],
+      items: [{ video_id: 'BBBBBBBBBBB', title: 'Song B' }],
+      blocked_videos: { CCCCCCCCCCC: { title: 'Song C' } },
+    });
+    assert.deepEqual([...ids].sort(), ['AAAAAAAAAAA', 'BBBBBBBBBBB', 'CCCCCCCCCCC']);
+    assert.equal(isYouTubeVideoBlocked('BBBBBBBBBBB', ids), true);
+    assert.equal(isYouTubeVideoBlocked('ZZZZZZZZZZZ', ids), false);
+    assert.equal(isYouTubeVideoBlocked('invalid', ['invalid']), false);
+    assert.deepEqual([...extractBlockedVideoIds(new Set(['DDDDDDDDDDD']))], ['DDDDDDDDDDD']);
+  });
+
+  it('blocks videos present in options.blockedVideoIds with YOUTUBE_SONG_BLOCKED_ERROR', () => {
+    const res = validateYouTubeSongMetadata(
+      {
+        videoId: 'dQw4w9WgXcQ',
+        playable: true,
+        title: 'Safe Song',
+        channelTitle: 'Official',
+        durationSeconds: 180,
+        isLive: false,
+        isFamilySafe: true,
+        isAgeRestricted: false,
+      },
+      { blockedVideoIds: { video_ids: ['dQw4w9WgXcQ'] } }
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.blocked, true);
+    assert.equal(res.error, YOUTUBE_SONG_BLOCKED_ERROR);
   });
 });

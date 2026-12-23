@@ -12,10 +12,13 @@ import {
   validateDonateMessage
 } from '../utils/donateFilter';
 import {
+  YOUTUBE_SONG_BLOCKED_ERROR,
   YOUTUBE_SONG_MAX_DURATION_SEC,
   YOUTUBE_SONG_MIN_AMOUNT,
+  extractBlockedVideoIds,
   extractYouTubeVideoId,
-  formatDurationMMSS
+  formatDurationMMSS,
+  isYouTubeVideoBlocked
 } from '../utils/youtubeSongFilter';
 import {
   ANONYMOUS_DONOR_NICKNAME,
@@ -213,6 +216,10 @@ const DonateLiveScreen = ({
   const [youtubeInfo, setYoutubeInfo] = useState(null);
   const [youtubePreview, setYoutubePreview] = useState(null);
   const [youtubeError, setYoutubeError] = useState('');
+  const [blockedYoutubeIds, setBlockedYoutubeIds] = useState(() => new Set());
+  const blockedYoutubeIdsRef = useRef(blockedYoutubeIds);
+  const prevBlockedYoutubeIdsRef = useRef(blockedYoutubeIds);
+  const [youtubeRecheckNonce, setYoutubeRecheckNonce] = useState(0);
   const [selectedVoice, setSelectedVoice] = useState('tt_nu_vn');
   const [isCustomVoiceEnabled, setIsCustomVoiceEnabled] = useState(false);
   const [voiceCategory, setVoiceCategory] = useState('all');
@@ -341,6 +348,40 @@ const DonateLiveScreen = ({
     showToast: null
   });
 
+  blockedYoutubeIdsRef.current = blockedYoutubeIds;
+
+  useEffect(() => {
+    let active = true;
+    const applyBlocked = (val) => {
+      if (!active) return;
+      setBlockedYoutubeIds(extractBlockedVideoIds(val));
+    };
+
+    supabase
+      .from('site_config')
+      .select('value')
+      .eq('id', 'youtube_blocked_songs')
+      .maybeSingle()
+      .then(({ data }) => {
+        if (active && data?.value) applyBlocked(data.value);
+      })
+      .catch(() => {});
+
+    const ch = supabase
+      .channel('youtube-blocked-songs-sync')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'site_config', filter: 'id=eq.youtube_blocked_songs' },
+        (payload) => applyBlocked(payload?.new?.value)
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      supabase.removeChannel(ch);
+    };
+  }, []);
+
   useEffect(() => {
     const raw = youtubeInput.trim();
     if (!raw) {
@@ -357,6 +398,14 @@ const DonateLiveScreen = ({
       setYoutubeInfo(null);
       setYoutubePreview(null);
       setYoutubeError('Link YouTube không hợp lệ. Vui lòng dán link youtube.com hoặc youtu.be.');
+      return undefined;
+    }
+
+    if (isYouTubeVideoBlocked(vid, blockedYoutubeIdsRef.current)) {
+      setYoutubeStatus('invalid');
+      setYoutubeInfo(null);
+      setYoutubePreview(null);
+      setYoutubeError(YOUTUBE_SONG_BLOCKED_ERROR);
       return undefined;
     }
 
@@ -426,7 +475,22 @@ const DonateLiveScreen = ({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [youtubeInput]);
+  }, [youtubeInput, youtubeRecheckNonce]);
+
+  useEffect(() => {
+    const prevBlocked = prevBlockedYoutubeIdsRef.current;
+    prevBlockedYoutubeIdsRef.current = blockedYoutubeIds;
+    const vid = extractYouTubeVideoId(youtubeInput.trim());
+    if (!vid) return;
+    if (isYouTubeVideoBlocked(vid, blockedYoutubeIds)) {
+      setYoutubeStatus('invalid');
+      setYoutubeInfo(null);
+      setYoutubePreview(null);
+      setYoutubeError(YOUTUBE_SONG_BLOCKED_ERROR);
+    } else if (prevBlocked.has(vid)) {
+      setYoutubeRecheckNonce((n) => n + 1);
+    }
+  }, [blockedYoutubeIds, youtubeInput]);
 
   useEffect(() => {
     return () => {
@@ -920,6 +984,14 @@ const DonateLiveScreen = ({
     if (isSubmitting) return;
 
     const validYoutubeSong = isYoutubeEnabled && youtubeStatus === 'valid' && youtubeInfo?.url ? youtubeInfo : null;
+    if (validYoutubeSong && isYouTubeVideoBlocked(validYoutubeSong.videoId, blockedYoutubeIds)) {
+      setYoutubeStatus('invalid');
+      setYoutubeInfo(null);
+      setYoutubePreview(null);
+      setYoutubeError(YOUTUBE_SONG_BLOCKED_ERROR);
+      showToast(YOUTUBE_SONG_BLOCKED_ERROR, 'error');
+      return;
+    }
 
     setIsSubmitting(true);
     let matchedDonor = exactSuggestedDonor;

@@ -111,6 +111,7 @@ function isPermanentAvatar(rawUrl: string): boolean {
 
 const YOUTUBE_SONG_MIN_AMOUNT = 5000;
 const YOUTUBE_SONG_MAX_DURATION_SEC = 420;
+const YOUTUBE_SONG_BLOCKED_ERROR = 'Video này đã bị chủ kênh chặn phát trên Live. Vui lòng chọn bài hát khác.';
 const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 const GAME_TOPUP_DISCOUNT_PERCENT = 5;
@@ -270,7 +271,7 @@ const YT_BANNED_UNAMBIGUOUS_TOKENS = new Set([
   'dcm', 'dcmm', 'dkm', 'dkmm', 'loz', 'ccmm', 'cmm', 'djt', 'djtme', 'ditme', 'duma', 'dume', 'vlon', 'vlin',
   'fuck', 'fucking', 'fucker', 'bitch', 'shit', 'cock', 'pussy', 'cunt', 'motherfucker', 'whore', 'slut',
   'porn', 'pornhub', 'hentai', 'xxx', 'jav', 'nsfw', 'sex',
-  'earrape', 'screamer', 'jumpscare', 'moaning',
+  'earrape', 'screamer', 'jumpscare', 'moaning', 'asmr',
   'kubet', 'sunwin', 'go88', 'hitclub', '789club', 'f8bet', 'jun88',
   'hi88', 'shbet', 'new88', 'okvip', 'mb66', '8xbet',
 ]);
@@ -284,7 +285,7 @@ const YT_BANNED_ASCII_PHRASES = [
   'bu cu', 'bu cac', 'bu lon', 'vai cac', 'vai cut', 'nhac chui', 'rap chui',
   'nha cai', 'tai xiu', 'ca do', 'ca cuoc', 'no hu', 'xoc dia',
   'ban dam', 'ma tuy', 'hang trang', 'tu tu', 'giet nguoi',
-  'ear rape', 'bass boosted 1000', 'tieng ren', 'tieng het',
+  'ear rape', 'bass boosted 1000', 'tieng ren', 'tieng het', 'asmr', 'a s m r',
   'clip nong', 'lo hang', 'phim sex', 'nhac che tuc',
   'phan dong', 'chong pha', '18+', '18 cong', 'kich duc',
 ];
@@ -471,10 +472,58 @@ function parseYouTubePlayerData(videoId: string, data: any): any {
   };
 }
 
+async function fetchBlockedYouTubeVideoIds(): Promise<Set<string>> {
+  const result = new Set<string>();
+  try {
+    const { data } = await supabaseAdmin
+      .from('site_config')
+      .select('value')
+      .eq('id', 'youtube_blocked_songs')
+      .maybeSingle();
+    const val = data?.value;
+    if (!val || typeof val !== 'object') return result;
+
+    const add = (cand: unknown) => {
+      if (cand && typeof cand === 'object') {
+        const obj = cand as Record<string, unknown>;
+        const vid = String(obj.video_id || obj.videoId || '').trim();
+        if (YT_VIDEO_ID_RE.test(vid)) result.add(vid);
+        return;
+      }
+      const vid = String(cand || '').trim();
+      if (YT_VIDEO_ID_RE.test(vid)) result.add(vid);
+    };
+
+    if (Array.isArray((val as any).video_ids)) {
+      for (const vid of (val as any).video_ids) add(vid);
+    }
+    if (Array.isArray((val as any).items)) {
+      for (const item of (val as any).items) add(item);
+    }
+    const bv = (val as any).blocked_videos;
+    if (bv && typeof bv === 'object') {
+      if (Array.isArray(bv)) {
+        for (const item of bv) add(item);
+      } else {
+        for (const [k, v] of Object.entries(bv)) {
+          add(k);
+          if (v && typeof v === 'object') add(v);
+        }
+      }
+    }
+  } catch { /* fail-open on transient DB error */ }
+  return result;
+}
+
 async function verifyYouTubeSongServerSide(rawUrl: string): Promise<any> {
   const videoId = extractYouTubeVideoId(rawUrl);
   if (!videoId) {
     return { ok: false, error: 'Link YouTube không hợp lệ. Vui lòng dán link youtube.com hoặc youtu.be.' };
+  }
+
+  const blockedIds = await fetchBlockedYouTubeVideoIds();
+  if (blockedIds.has(videoId)) {
+    return { ok: false, blocked: true, error: YOUTUBE_SONG_BLOCKED_ERROR };
   }
 
   let meta: any = null;
