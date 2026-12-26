@@ -42,10 +42,11 @@ const QUICK_AMOUNTS = [10000, 20000, 50000, 100000, 200000, 500000];
 const DEFAULT_VOICE_ID = 'tt_nu_vn';
 const CUSTOM_VOICE_MIN_AMOUNT = 10000;
 const VOICE_CATEGORIES = [
-  { id: 'all', label: 'Tất cả (74)' },
+  { id: 'all', label: 'Tất cả (82)' },
   { id: 'vn', label: 'Việt Chuẩn (10)' },
   { id: 'gpt', label: 'ChatGPT AI (7)' },
   { id: 'tiktok', label: 'TikTok Hài & Hát (14)' },
+  { id: 'animal', label: 'Động Vật 🐾 (8)' },
   { id: 'fun', label: 'Hài & Hiệu Ứng (20)' },
   { id: 'intl', label: 'Quốc Tế (23)' }
 ];
@@ -84,7 +85,16 @@ const DONATE_VOICES = [
   { id: 'tt_wizard', label: 'Phù Thủy Già', badge: 'Phù thủy 🧙', category: 'tiktok', desc: 'Pháp sư già bí ẩn pha trò', previewUrl: '/tts-previews/tt_wizard.mp3' },
   { id: 'tt_glorious', label: 'Hát Hùng Tráng', badge: 'Hát 🎵', category: 'tiktok', desc: 'Hát kiểu dàn đồng ca hoành tráng', previewUrl: '/tts-previews/tt_glorious.mp3' },
   { id: 'tt_disney', label: 'Hát Nhạc Kịch Disney', badge: 'Hát 🎵', category: 'tiktok', desc: 'Hát điệu nhạc kịch vui nhộn', previewUrl: '/tts-previews/tt_disney.mp3' },
-  // 4. Hài, Biểu Cảm & Hiệu Ứng (20)
+  // 4. Giọng Động Vật (8)
+  { id: 'animal_lion', label: 'Sư Tử / Hổ Gầm Gừ', badge: 'Gầm 🦁', category: 'animal', desc: 'Gầm gừ uy lực chúa sơn lâm phá live', previewUrl: '/tts-previews/animal_lion.mp3' },
+  { id: 'animal_dog', label: 'Chó Sủa Gâu Gâu', badge: 'Gâu 🐶', category: 'animal', desc: 'Sủa gâu gâu ẳng ẳng theo nhịp lời nhắn', previewUrl: '/tts-previews/animal_dog.mp3' },
+  { id: 'animal_cat', label: 'Mèo Kêu Meo Meo', badge: 'Meo 🐱', category: 'animal', desc: 'Meo meo nũng nịu gừ gừ cực cưng', previewUrl: '/tts-previews/animal_cat.mp3' },
+  { id: 'animal_duck', label: 'Vịt Cạp Cạp', badge: 'Quạc 🦆', category: 'animal', desc: 'Quạc quạc cạp cạp tấu hài cực lầy', previewUrl: '/tts-previews/animal_duck.mp3' },
+  { id: 'animal_goat', label: 'Dê Kêu Be Be', badge: 'Bêê 🐐', category: 'animal', desc: 'Be be bêêê hét toáng phòng live siêu hài', previewUrl: '/tts-previews/animal_goat.mp3' },
+  { id: 'animal_rooster', label: 'Gà Gáy Ò Ó O', badge: 'Gà 🐓', category: 'animal', desc: 'Ò ó o cục ta cục tác đánh thức phòng live', previewUrl: '/tts-previews/animal_rooster.mp3' },
+  { id: 'animal_pig', label: 'Heo Kêu Ụt Ịt', badge: 'Heo 🐷', category: 'animal', desc: 'Ụt ịt éc éc troll chủ live cười xỉu', previewUrl: '/tts-previews/animal_pig.mp3' },
+  { id: 'animal_frog', label: 'Ếch Kêu Ộp Ộp', badge: 'Ếch 🐸', category: 'animal', desc: 'Ộp ộp ọt ẹt cực bựa kiểu đầm lầy', previewUrl: '/tts-previews/animal_frog.mp3' },
+  // 5. Hài, Biểu Cảm & Hiệu Ứng (20)
   { id: 'fx_chipmunk', label: 'Sóc Chuột Chipmunk', badge: 'Sóc 🐿️', category: 'fun', desc: 'Việt chuẩn biến giọng Minion', previewUrl: '/tts-previews/fx_chipmunk.mp3' },
   { id: 'fx_megaphone', label: 'Loa Phường / Bộ Đàm', badge: 'Loa 📢', category: 'fun', desc: 'Rè rè kiểu loa phường Việt', previewUrl: '/tts-previews/fx_megaphone.mp3' },
   { id: 'fx_fan', label: 'Nói Qua Cánh Quạt', badge: 'Quạt 🌀', category: 'fun', desc: 'Rung giọng cánh quạt tuổi thơ', previewUrl: '/tts-previews/fx_fan.mp3' },
@@ -2119,7 +2129,7 @@ const DonateLiveScreen = ({
                   )}
                 </div>
 
-                {/* 4. Kho 74 giọng đọc lời nhắn (2 tầng gọn đẹp trên mobile) */}
+                {/* 4. Kho 82 giọng đọc lời nhắn (2 tầng gọn đẹp trên mobile) */}
                 <div className="rounded-2xl border border-[#E2E6ED] bg-[#EEF1F5]/60 overflow-hidden">
                   <label
                     className={`block px-3.5 sm:px-4 py-3 select-none ${
@@ -2154,7 +2164,7 @@ const DonateLiveScreen = ({
                       </span>
                       {!isCustomVoiceExpanded && (
                         <span className="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border border-[#BFDBFE] bg-[#EFF6FF] text-[#0A58CA]">
-                          74 giọng
+                          82 giọng
                         </span>
                       )}
                       {!isVoiceUnlocked ? (
@@ -2177,9 +2187,9 @@ const DonateLiveScreen = ({
                           <span className="tabular-nums font-semibold text-[#8A4B00]">10.000đ</span> để mở khóa
                         </>
                       ) : isCustomVoiceExpanded ? (
-                        'Đang mở rộng kho 74 giọng — bỏ tích để dùng giọng mặc định'
+                        'Đang mở rộng kho 82 giọng — bỏ tích để dùng giọng mặc định'
                       ) : (
-                        'Mặc định: Chị Review Phim — tích để chọn trong kho 74 giọng'
+                        'Mặc định: Chị Review Phim — tích để chọn trong kho 82 giọng'
                       )}
                     </p>
                   </label>
