@@ -71,6 +71,33 @@ function isUsablePublicAvatar(rawUrl: string): boolean {
   return true;
 }
 
+async function deductWalletWithRetry(
+  userId: string,
+  walletPortion: number
+): Promise<{ ok: true; newBalance: number; userRow: any } | { ok: false; userRow: any | null }> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { data: liveUser } = await supabaseAdmin
+      .from('users')
+      .select('id, name, phone, balance, rentFund')
+      .eq('id', userId)
+      .maybeSingle();
+    if (!liveUser) return { ok: false, userRow: null };
+    const currentBal = Math.floor(Number(liveUser.balance) || 0);
+    if (currentBal < walletPortion) return { ok: false, userRow: liveUser };
+    const nextBal = currentBal - walletPortion;
+    const { data: updated } = await supabaseAdmin
+      .from('users')
+      .update({ balance: nextBal })
+      .eq('id', userId)
+      .eq('balance', liveUser.balance)
+      .select('id, balance');
+    if (updated && updated.length > 0) {
+      return { ok: true, newBalance: nextBal, userRow: liveUser };
+    }
+  }
+  return { ok: false, userRow: null };
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -126,7 +153,7 @@ serve(async (req) => {
         return new Response("Request not found", { status: 404 })
       }
 
-      if (requestRecord.status === 'Thành công') {
+      if (requestRecord.status === 'Thành công' || requestRecord.status === 'Đã hoàn ví') {
         return new Response("Already processed", { status: 200 })
       }
 
@@ -452,6 +479,416 @@ serve(async (req) => {
         }
 
         return new Response(JSON.stringify({ success: true, mode: 'game_topup', reqId }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        });
+      }
+
+      // =========================================================================
+      // NHÁNH RIÊNG: MUA ACC ĐỨT QUA MÃ QR PAYOS (HỖ TRỢ KẾT HỢP VÍ + QR + CHỐNG TRÙNG)
+      // =========================================================================
+      if (requestRecord.type === 'buy_account') {
+        let meta: any = {};
+        try { meta = JSON.parse(requestRecord.details || '{}'); } catch (_e) { meta = {}; }
+
+        const txRef = String(webhookData.transactionReference || orderCode);
+        const walletPortion = Math.max(0, Math.floor(Number(meta.walletPortion) || 0));
+        const expectedQr = Math.max(0, Math.floor(Number(meta.qrPortion || requestRecord.amount) || 0));
+        const totalPrice = Math.max(expectedQr + walletPortion, Math.floor(Number(meta.totalPrice) || 0));
+        const paidQrAmount = amount || expectedQr;
+        const quantity = Math.max(1, Math.floor(Number(meta.quantity) || 1));
+        const targetUserId = String(meta.userId || requestRecord.userId || '');
+        const now = new Date();
+        const dateStr =
+          now.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) +
+          ' ' +
+          now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+        const nowIso = now.toISOString();
+
+        const { data: userRow } = await supabaseAdmin
+          .from('users')
+          .select('id, name, phone, balance, rentFund')
+          .eq('id', targetUserId)
+          .maybeSingle();
+
+        const orderUserName = String(userRow?.name || userRow?.phone || meta.userName || requestRecord.user || 'Khách');
+
+        const refundBuyToWallet = async (reasonText: string, outcomeCode = 'refunded_out_of_stock') => {
+          const { data: claimedDep } = await supabaseAdmin
+            .from('deposit_requests')
+            .update({
+              status: 'Đã hoàn ví',
+              amount: paidQrAmount,
+              details: JSON.stringify({
+                ...meta,
+                outcome: outcomeCode,
+                refundReason: reasonText,
+                paid_amount: paidQrAmount,
+                transactionReference: txRef,
+                paid_at: nowIso,
+              }),
+            })
+            .eq('id', requestRecord.id)
+            .eq('status', 'Chờ duyệt')
+            .select('id');
+
+          if (!claimedDep || claimedDep.length === 0) {
+            return new Response("Already processed", { status: 200 });
+          }
+
+          if (userRow && paidQrAmount > 0) {
+            const { data: freshU } = await supabaseAdmin
+              .from('users')
+              .select('balance, rentFund')
+              .eq('id', userRow.id)
+              .maybeSingle();
+            const baseBal = Number(freshU?.balance ?? userRow.balance) || 0;
+            const newBalance = baseBal + paidQrAmount;
+            await supabaseAdmin
+              .from('users')
+              .update({ balance: newBalance })
+              .eq('id', userRow.id);
+
+            await supabaseAdmin.from('transactions').upsert([{
+              id: `TX_BUY_QR_RF_${orderCode}`,
+              user: orderUserName,
+              action: `${reasonText} — Hoàn ${paidQrAmount.toLocaleString('vi-VN')}đ vào Ví Shop (QR #${orderCode})`,
+              amount: -Math.abs(paidQrAmount),
+              date: dateStr,
+              status: 'Thành công',
+              type: 'deposit_auto',
+              accDetails: {
+                balanceAfter: newBalance,
+                fundAfter: Number(freshU?.rentFund ?? userRow.rentFund) || 0,
+                orderCode,
+                transactionRef: txRef,
+                userId: userRow.id,
+                refundedOutOfStock: outcomeCode === 'refunded_out_of_stock',
+                refundedInsufficientWallet: outcomeCode === 'refunded_insufficient_wallet',
+              },
+              created_at: nowIso,
+            }], { onConflict: 'id' });
+          }
+
+          return new Response(JSON.stringify({ success: true, mode: 'buy_account', outcome: outcomeCode }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 200,
+          });
+        };
+
+        if (paidQrAmount < expectedQr) {
+          return await refundBuyToWallet(`Chuyển thiếu tiền mua acc #${meta.accountCode || ''}`, 'refunded_out_of_stock');
+        }
+        if (walletPortion > 0 && (!userRow || (Number(userRow.balance) || 0) < walletPortion)) {
+          return await refundBuyToWallet(
+            `Số dư ví không còn đủ để kết hợp thanh toán acc #${meta.accountCode || ''}`,
+            'refunded_insufficient_wallet'
+          );
+        }
+
+        const { data: acc } = await supabaseAdmin
+          .from('accounts')
+          .select('id, code, title, price, stock, is_sold, accUsername, accPassword, accEmail, accPhone')
+          .eq('id', meta.accountId)
+          .maybeSingle();
+
+        const currentStock = acc ? (acc.stock !== null && acc.stock !== undefined ? Number(acc.stock) : 1) : 0;
+        if (!acc || acc.is_sold || currentStock < quantity) {
+          return await refundBuyToWallet(`Nick #${meta.accountCode || ''} đã hết hàng`, 'refunded_out_of_stock');
+        }
+
+        const nextStock = Math.max(0, currentStock - quantity);
+        let lockQuery = supabaseAdmin
+          .from('accounts')
+          .update({ stock: nextStock, is_sold: nextStock <= 0 })
+          .eq('id', acc.id)
+          .eq('is_sold', false);
+
+        if (acc.stock === null || acc.stock === undefined) {
+          lockQuery = lockQuery.is('stock', null);
+        } else {
+          lockQuery = lockQuery.eq('stock', acc.stock);
+        }
+
+        const { data: updatedRows, error: lockErr } = await lockQuery.select('id');
+        if (lockErr || !updatedRows || updatedRows.length === 0) {
+          return await refundBuyToWallet(`Nick #${acc.code || meta.accountCode || ''} vừa có người mua trước`, 'refunded_out_of_stock');
+        }
+
+        let finalBalance = Number(userRow?.balance) || 0;
+        if (walletPortion > 0) {
+          const deductRes = await deductWalletWithRetry(targetUserId, walletPortion);
+          if (!deductRes.ok) {
+            // Hoàn lại tồn kho vì ví không trừ được
+            await supabaseAdmin
+              .from('accounts')
+              .update({ stock: currentStock, is_sold: false })
+              .eq('id', acc.id);
+            return await refundBuyToWallet(
+              `Số dư ví đã thay đổi trước khi hoàn tất đơn mua acc #${acc.code || meta.accountCode || ''}`,
+              'refunded_insufficient_wallet'
+            );
+          }
+          finalBalance = deductRes.newBalance;
+        }
+
+        const isHybrid = walletPortion > 0;
+        const paymentLabel = isHybrid
+          ? `(Ví ${walletPortion.toLocaleString('vi-VN')}đ + QR ${paidQrAmount.toLocaleString('vi-VN')}đ)`
+          : '(Quét mã QR)';
+
+        const txId = `TX_BUY_QR_${orderCode}`;
+        const { error: txErr } = await supabaseAdmin.from('transactions').upsert([{
+          id: txId,
+          user: orderUserName,
+          action: `Mua đứt nick #${acc.code}${quantity > 1 ? ` (x${quantity})` : ''} ${paymentLabel}`,
+          amount: totalPrice,
+          date: dateStr,
+          status: 'Thành công',
+          type: 'buy_acc',
+          accDetails: {
+            code: acc.code,
+            username: acc.accUsername || '',
+            password: acc.accPassword || '',
+            email: acc.accEmail || '',
+            phone: acc.accPhone || '',
+            paymentMethod: isHybrid ? 'hybrid' : 'qr',
+            walletAmount: walletPortion,
+            qrAmount: paidQrAmount,
+            orderCode,
+            transactionRef: txRef,
+            userId: targetUserId,
+            quantity,
+            balanceAfter: finalBalance,
+            fundAfter: Number(userRow?.rentFund) || 0,
+          },
+          created_at: nowIso,
+        }], { onConflict: 'id' });
+        if (txErr) {
+          console.error('Lỗi upsert transactions buy_account:', txErr);
+        }
+
+        await supabaseAdmin
+          .from('deposit_requests')
+          .update({
+            status: 'Thành công',
+            amount: paidQrAmount,
+            details: JSON.stringify({
+              ...meta,
+              outcome: 'fulfilled',
+              txId,
+              paid_amount: paidQrAmount,
+              newBalance: finalBalance,
+              transactionReference: txRef,
+              paid_at: nowIso,
+            }),
+          })
+          .eq('id', requestRecord.id);
+
+        return new Response(JSON.stringify({ success: true, mode: 'buy_account', outcome: 'fulfilled', txId }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        });
+      }
+
+      // =========================================================================
+      // NHÁNH RIÊNG: ĐẶT CÀY CUP & CÀY THUÊ QUA MÃ QR / KẾT HỢP VÍ + QR PAYOS
+      // =========================================================================
+      if (requestRecord.type === 'cup_boost' || requestRecord.type === 'boost_service') {
+        let meta: any = {};
+        try { meta = JSON.parse(requestRecord.details || '{}'); } catch (_e) { meta = {}; }
+
+        const txRef = String(webhookData.transactionReference || orderCode);
+        const walletPortion = Math.max(0, Math.floor(Number(meta.walletPortion) || 0));
+        const expectedQr = Math.max(0, Math.floor(Number(meta.qrPortion || requestRecord.amount) || 0));
+        const totalOrderAmount = Math.max(expectedQr + walletPortion, Math.floor(Number(meta.totalAmount || meta.amount) || 0));
+        const paidQrAmount = amount || expectedQr;
+        const isGuest = Boolean(meta.isGuest || !meta.userId || requestRecord.userId === 'BOOST_QR_GUEST');
+        const reqId = String(meta.reqId || `BST_QR_${orderCode}`);
+        const orderUserName = String(meta.userName || requestRecord.user || 'Khách');
+        const packageTitle = String(meta.packageTitle || (requestRecord.type === 'cup_boost' ? 'Cày Cup theo map' : 'Dịch vụ cày thuê'));
+        const now = new Date();
+        const dateStr =
+          now.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) +
+          ' ' +
+          now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+        const nowIso = now.toISOString();
+
+        let finalBalance: number | undefined;
+        let rentFundAfter = 0;
+
+        if (walletPortion > 0 && !isGuest) {
+          const refundBoostQrToWallet = async (reasonText: string) => {
+            const { data: claimedDep } = await supabaseAdmin
+              .from('deposit_requests')
+              .update({
+                status: 'Đã hoàn ví',
+                amount: paidQrAmount,
+                details: JSON.stringify({
+                  ...meta,
+                  outcome: 'refunded_insufficient_wallet',
+                  refundReason: reasonText,
+                  paid_amount: paidQrAmount,
+                  transactionReference: txRef,
+                  paid_at: nowIso,
+                }),
+              })
+              .eq('id', requestRecord.id)
+              .eq('status', 'Chờ duyệt')
+              .select('id');
+            if (!claimedDep || claimedDep.length === 0) {
+              return new Response("Already processed", { status: 200 });
+            }
+
+            const { data: freshU } = await supabaseAdmin
+              .from('users')
+              .select('id, name, phone, balance, rentFund')
+              .eq('id', meta.userId)
+              .maybeSingle();
+            if (freshU && paidQrAmount > 0) {
+              const newBal = (Number(freshU.balance) || 0) + paidQrAmount;
+              await supabaseAdmin.from('users').update({ balance: newBal }).eq('id', freshU.id);
+              await supabaseAdmin.from('transactions').upsert([{
+                id: `TX_BST_QR_RF_${orderCode}`,
+                user: String(freshU.name || freshU.phone || orderUserName),
+                action: `${reasonText} — Hoàn ${paidQrAmount.toLocaleString('vi-VN')}đ vào Ví Shop (QR #${orderCode})`,
+                amount: -Math.abs(paidQrAmount),
+                date: dateStr,
+                status: 'Thành công',
+                type: 'deposit_auto',
+                accDetails: {
+                  balanceAfter: newBal,
+                  fundAfter: Number(freshU.rentFund) || 0,
+                  orderCode,
+                  transactionRef: txRef,
+                  userId: freshU.id,
+                  refundedInsufficientWallet: true,
+                },
+                created_at: nowIso,
+              }], { onConflict: 'id' });
+            }
+            return new Response(JSON.stringify({ success: true, mode: requestRecord.type, outcome: 'refunded_insufficient_wallet' }), {
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+              status: 200,
+            });
+          };
+
+          if (paidQrAmount < expectedQr) {
+            return await refundBoostQrToWallet('Chuyển thiếu tiền QR cho đơn cày thuê');
+          }
+          const deductRes = await deductWalletWithRetry(String(meta.userId), walletPortion);
+          if (!deductRes.ok) {
+            return await refundBoostQrToWallet('Số dư ví đã thay đổi trước khi hoàn tất chuyển khoản QR');
+          }
+          finalBalance = deductRes.newBalance;
+          rentFundAfter = Number(deductRes.userRow?.rentFund) || 0;
+        }
+
+        const isHybrid = walletPortion > 0 && !isGuest;
+        const paymentLabel = isHybrid
+          ? `(Ví ${walletPortion.toLocaleString('vi-VN')}đ + QR ${paidQrAmount.toLocaleString('vi-VN')}đ)`
+          : '(Quét mã QR)';
+
+        await supabaseAdmin
+          .from('deposit_requests')
+          .update({
+            status: 'Thành công',
+            amount: paidQrAmount,
+            details: JSON.stringify({
+              ...meta,
+              outcome: 'fulfilled',
+              paid_amount: paidQrAmount,
+              total_amount: totalOrderAmount,
+              wallet_amount: walletPortion,
+              ...(finalBalance !== undefined ? { newBalance: finalBalance } : {}),
+              transactionReference: txRef,
+              paid_at: nowIso,
+            }),
+          })
+          .eq('id', requestRecord.id);
+
+        const infoObj: Record<string, any> = {
+          loginMethod: meta.loginMethod || 'Không Cần',
+          username: meta.username || '',
+          password: meta.password || '',
+          note: meta.note || '',
+          amount: totalOrderAmount,
+          quantity: Number(meta.quantity) || 1,
+          serviceType: meta.serviceType || (requestRecord.type === 'cup_boost' ? 'cup' : 'rank'),
+          isGuest,
+          userId: isGuest ? null : (meta.userId || requestRecord.userId || null),
+          paymentMethod: isHybrid ? 'hybrid' : 'qr',
+          walletAmount: isHybrid ? walletPortion : 0,
+          qrAmount: paidQrAmount,
+          orderCode,
+          transactionRef: txRef,
+          ...(meta.urgency ? { urgency: meta.urgency, urgencyLabel: meta.urgencyLabel || '' } : {}),
+          ...(meta.cupMaps ? { cupMaps: meta.cupMaps, totalMaps: meta.totalMaps || 0, cupSummary: meta.cupSummary || '', unitPrices: meta.unitPrices || {} } : {}),
+          ...(meta.surcharge ? {
+            surcharge: meta.surcharge,
+            surchargePercent: meta.surchargePercent || 0,
+            surchargeAmount: meta.surchargeAmount || 0,
+            surchargeSummary: meta.surchargeSummary || '',
+          } : {}),
+        };
+
+        const { error: boostUpsertErr } = await supabaseAdmin
+          .from('boosting_requests')
+          .upsert([{
+            id: reqId,
+            user: orderUserName,
+            boostingId: Number(meta.boostingId) || (requestRecord.type === 'cup_boost' ? 900001 : 0),
+            boostingTitle: packageTitle,
+            date: dateStr,
+            status: 'Chờ xử lý',
+            info: JSON.stringify(infoObj),
+            created_at: nowIso,
+          }], { onConflict: 'id' });
+        if (boostUpsertErr) {
+          console.error(`Lỗi upsert boosting_requests ${requestRecord.type}:`, boostUpsertErr);
+        }
+
+        const txPayload: Record<string, any> = {
+          id: `TX_BST_QR_${orderCode}`,
+          user: orderUserName,
+          action: `Đặt cày thuê: ${packageTitle} ${paymentLabel}`,
+          amount: totalOrderAmount,
+          date: dateStr,
+          status: 'Thành công',
+          type: 'boost',
+          reqId,
+          accDetails: {
+            reqId,
+            isGuest,
+            paymentMethod: isHybrid ? 'hybrid' : 'qr',
+            walletAmount: isHybrid ? walletPortion : 0,
+            qrAmount: paidQrAmount,
+            orderCode,
+            transactionRef: txRef,
+            userId: isGuest ? null : (meta.userId || requestRecord.userId || null),
+            ...(finalBalance !== undefined ? { balanceAfter: finalBalance, fundAfter: rentFundAfter } : {}),
+          },
+          created_at: nowIso,
+        };
+
+        const { error: txUpsertErr } = await supabaseAdmin
+          .from('transactions')
+          .upsert([txPayload], { onConflict: 'id' });
+        if (txUpsertErr) {
+          if (String(txUpsertErr.message || '').includes('reqId')) {
+            const { reqId: _omitReqId, ...txWithoutReqId } = txPayload;
+            const { error: retryErr } = await supabaseAdmin
+              .from('transactions')
+              .upsert([txWithoutReqId], { onConflict: 'id' });
+            if (retryErr) {
+              console.error(`Lỗi upsert transactions ${requestRecord.type} (retry):`, retryErr);
+            }
+          } else {
+            console.error(`Lỗi upsert transactions ${requestRecord.type}:`, txUpsertErr);
+          }
+        }
+
+        return new Response(JSON.stringify({ success: true, mode: requestRecord.type, reqId }), {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
           status: 200,
         });

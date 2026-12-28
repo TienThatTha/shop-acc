@@ -36,6 +36,7 @@ import {
   isGameTopupRequest,
   parseTransactionAccDetails,
 } from '../utils/gameTopupHelpers';
+import { isWalletDepositRecord } from '../utils/directQrPaymentHelpers';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
 
@@ -1351,8 +1352,8 @@ export const NaptienScreen = ({
   copyToClipboard, sendAdminAlert, isGlobalProcessing, setIsGlobalProcessing
 }) => {
   const isBankingMode = depositMethod === 'banking' || depositMethod === 'payos';
-  const hasPendingRequest = depositRequests.some(d => d.userId === currentUser?.id && d.status === 'Chờ duyệt' && d.type !== 'live_donate');
-  const activePendingBankingReq = depositRequests.find(d => d.userId === currentUser?.id && d.status === 'Chờ duyệt' && d.type !== 'card' && d.type !== 'live_donate');
+  const hasPendingRequest = depositRequests.some(d => d.userId === currentUser?.id && d.status === 'Chờ duyệt' && isWalletDepositRecord(d));
+  const activePendingBankingReq = depositRequests.find(d => d.userId === currentUser?.id && d.status === 'Chờ duyệt' && d.type !== 'card' && isWalletDepositRecord(d));
   const displayAmount = activePendingBankingReq ? activePendingBankingReq.amount : null;
 
   const trimmedVoucher = (voucherInput || '').trim().toUpperCase();
@@ -1498,7 +1499,7 @@ export const NaptienScreen = ({
     '970423': 'TPBank'
   };
 
-  const myDeposits = depositRequests.filter(d => d.userId === currentUser?.id && d.type !== 'live_donate' && d.type !== 'game_topup');
+  const myDeposits = depositRequests.filter(d => d.userId === currentUser?.id && isWalletDepositRecord(d));
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-24 md:pb-12">
@@ -2251,7 +2252,7 @@ export const LichsuScreen = ({
     transactions: transactionsDb,
     currentUser,
   });
-  const historyDeposit = depositRequests.filter(d => d.userId === currentUser?.id && d.type !== 'live_donate' && d.type !== 'game_topup');
+  const historyDeposit = depositRequests.filter(d => d.userId === currentUser?.id && isWalletDepositRecord(d));
   const historyTransfer = myTransactions.filter(t => t.type === 'transfer_out' || t.type === 'transfer_in');
 
   const tabs = [
@@ -2400,8 +2401,17 @@ export const LichsuScreen = ({
                       className={`w-full text-left px-4 sm:px-5 py-3.5 min-h-[56px] flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[#F6F7F9] transition-colors duration-150 ${hasDetails ? 'cursor-pointer' : 'cursor-default'}`}
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-medium text-[#0D1117]">{tx.action}</span>
+                          {(() => {
+                            const pm = parseTransactionAccDetails(tx.accDetails)?.paymentMethod;
+                            if (pm !== 'qr' && pm !== 'hybrid') return null;
+                            return (
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${pm === 'hybrid' ? 'bg-[#EAF8F2] border-[#A7F3D0] text-[#065F46]' : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]'}`}>
+                                {pm === 'hybrid' ? 'Ví + QR' : 'Mã QR'}
+                              </span>
+                            );
+                          })()}
                           {hasDetails && (
                             isExpanded ? (
                               <ChevronUp size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
@@ -2845,7 +2855,14 @@ export const LichsuScreen = ({
                 return (
                   <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[#F6F7F9] transition-colors duration-150">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</p>
+                        {(reqInfo.paymentMethod === 'qr' || reqInfo.paymentMethod === 'hybrid') && (
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${reqInfo.paymentMethod === 'hybrid' ? 'bg-[#EAF8F2] border-[#A7F3D0] text-[#065F46]' : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]'}`}>
+                            {reqInfo.paymentMethod === 'hybrid' ? 'Ví + QR' : 'Mã QR'}
+                          </span>
+                        )}
+                      </div>
                       {reqInfo.username && (
                         <p className="text-xs text-[#4B5563] mt-0.5">
                           {reqInfo.loginMethod === 'Không Cần' ? (
@@ -3006,7 +3023,7 @@ export const CayThueScreen = ({
   renderNavbar, renderFooter, boostingDb, boostingRequests, currentUser,
   activeBoostingTab, setActiveBoostingTab, activeBoostingGameClient,
   setActiveBoostingGameClient, renderBoostingCard,
-  onSubmitCupOrder, isGlobalProcessing, requireAuth, onGoDeposit
+  onSubmitCupOrder, onSubmitCupQrOrder, guestBoostOrders = [], isGlobalProcessing, requireAuth, onGoDeposit
 }) => {
   const boostingTabs = [
     { id: 'rank', label: 'Cày Rank' },
@@ -3038,7 +3055,9 @@ export const CayThueScreen = ({
     return (bFeatured === true) - (aFeatured === true);
   });
 
-  const myBoostingOrders = boostingRequests.filter(r => r.user === currentUser?.name && !isGameTopupRequest(r));
+  const myBoostingOrders = boostingRequests.filter(
+    r => !isGameTopupRequest(r) && (r.user === currentUser?.name || (currentUser?.id && parseBoostRequestInfo(r.info)?.userId === currentUser.id))
+  );
 
   return (
     <div className="min-h-screen bg-[#F6F7F9] text-[#0D1117] font-sans pb-24 md:pb-12">
@@ -3156,6 +3175,7 @@ export const CayThueScreen = ({
             currentUser={currentUser}
             isSubmitting={isGlobalProcessing}
             onSubmitOrder={onSubmitCupOrder}
+            onSubmitQrOrder={onSubmitCupQrOrder}
             onRequireLogin={() => (typeof requireAuth === 'function' ? requireAuth('login') : null)}
             onGoDeposit={onGoDeposit}
           />
@@ -3178,69 +3198,140 @@ export const CayThueScreen = ({
               <span>Đơn cày thuê của bạn</span>
             </h2>
             <span className="px-3 py-0.5 rounded-full bg-[#EFF6FF] text-[#0A58CA] tabular-nums text-xs font-semibold">
-              {myBoostingOrders.length} đơn
+              {currentUser ? myBoostingOrders.length : guestBoostOrders.length} đơn
             </span>
           </div>
 
           <div className="bg-[#FFFFFF] border border-[#E2E6ED] rounded-2xl shadow-[0_2px_10px_rgba(13,17,23,0.04)] divide-y divide-[#EEF1F5] overflow-hidden">
-            {myBoostingOrders.length === 0 ? (
+            {currentUser ? (
+              myBoostingOrders.length === 0 ? (
+                <div className="px-4 py-10 text-center">
+                  <p className="text-sm font-semibold text-[#0D1117]">Bạn chưa đặt đơn cày thuê nào.</p>
+                  <p className="text-xs text-[#6B7280] mt-1">Chọn một gói dịch vụ phía trên để bắt đầu.</p>
+                </div>
+              ) : (
+                myBoostingOrders.map(req => {
+                  const isDone = req.status === 'Hoàn thành';
+                  const isActive = req.status === 'Đang cày';
+                  const isCancelled = req.status === 'Đã hủy';
+                  const reqInfo = parseBoostRequestInfo(req.info);
+                  const urgencyMeta = resolveBoostUrgency(reqInfo);
+                  const surchargeMeta = resolveBoostSurcharge(reqInfo);
+                  return (
+                    <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</span>
+                          {(reqInfo.paymentMethod === 'qr' || reqInfo.paymentMethod === 'hybrid') && (
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${reqInfo.paymentMethod === 'hybrid' ? 'bg-[#EAF8F2] border-[#A7F3D0] text-[#065F46]' : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]'}`}>
+                              {reqInfo.paymentMethod === 'hybrid' ? 'Ví + QR' : 'Mã QR'}
+                            </span>
+                          )}
+                          <span className="tabular-nums text-xs text-[#6B7280]">{req.date}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-[#4B5563]">
+                          <span>
+                            Tài khoản: <span className="text-[#0D1117] font-medium">{reqInfo.username || '—'}</span>
+                          </span>
+                          <span>
+                            Hình thức: <span className="text-[#0D1117] font-medium">{reqInfo.loginMethod || '—'}</span>
+                          </span>
+                          {urgencyMeta && (
+                            <span>
+                              Tiến độ:{' '}
+                              <span className={`font-semibold ${urgencyMeta.id === 'urgent' ? 'text-[#C83717]' : 'text-[#0A58CA]'}`}>
+                                {urgencyMeta.fullLabel}
+                              </span>
+                            </span>
+                          )}
+                          {surchargeMeta && (
+                            <span>
+                              Phụ thu:{' '}
+                              <span className={`font-semibold ${surchargeMeta.percent > 0 ? 'text-[#C83717]' : 'text-[#065F46]'}`}>
+                                {surchargeMeta.percent > 0 ? `+${surchargeMeta.percent}%` : '0%'}
+                                {surchargeMeta.amount > 0 ? ` (+${formatCurrency(surchargeMeta.amount)})` : ''}
+                              </span>
+                            </span>
+                          )}
+                          {reqInfo.amount > 0 && (
+                            <span className="tabular-nums">
+                              Giá trị: <span className="text-[#0D1117] font-semibold">{formatCurrency(reqInfo.amount)}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex items-center justify-between sm:justify-end gap-2">
+                        {isCancelled && reqInfo.amount > 0 && (
+                          <span className="text-xs text-[#0D8A5E] tabular-nums font-medium">
+                            Đã hoàn +{formatCurrency(reqInfo.amount)}
+                          </span>
+                        )}
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
+                            isDone
+                              ? 'bg-[#EAF8F2] text-[#065F46]'
+                              : isActive
+                                ? 'bg-[#EFF6FF] text-[#0A58CA]'
+                                : isCancelled
+                                  ? 'bg-[#FEF2F2] text-[#C81B3A]'
+                                  : 'bg-[#FEF6E6] text-[#8A4B00]'
+                          }`}
+                        >
+                          {isDone ? <CheckCircle2 size={14} aria-hidden="true" /> : isActive ? <Swords size={14} aria-hidden="true" /> : isCancelled ? <RotateCcw size={14} aria-hidden="true" /> : <Clock size={14} aria-hidden="true" />}
+                          <span>{req.status || 'Chờ xử lý'}</span>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )
+            ) : guestBoostOrders.length === 0 ? (
               <div className="px-4 py-10 text-center">
-                <p className="text-sm font-semibold text-[#0D1117]">Bạn chưa đặt đơn cày thuê nào.</p>
-                <p className="text-xs text-[#6B7280] mt-1">Chọn một gói dịch vụ phía trên để bắt đầu.</p>
+                <p className="text-sm font-semibold text-[#0D1117]">Bạn chưa có đơn cày thuê QR nào trên thiết bị này.</p>
+                <p className="text-xs text-[#6B7280] mt-1">
+                  Bạn có thể đặt cày thuê / cày cup và thanh toán trực tiếp bằng mã QR không cần đăng nhập; đơn đã thanh toán sẽ lưu tạm ngay tại đây.
+                </p>
               </div>
             ) : (
-              myBoostingOrders.map(req => {
-                const isDone = req.status === 'Hoàn thành';
-                const isActive = req.status === 'Đang cày';
-                const isCancelled = req.status === 'Đã hủy';
-                const reqInfo = parseBoostRequestInfo(req.info);
-                const urgencyMeta = resolveBoostUrgency(reqInfo);
-                const surchargeMeta = resolveBoostSurcharge(reqInfo);
+              guestBoostOrders.map(o => {
+                const isDone = o.status === 'Hoàn thành';
+                const isActive = o.status === 'Đang cày';
+                const isCancelled = o.status === 'Đã hủy';
                 return (
-                  <div key={req.id} className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150">
+                  <div key={o.orderCode} className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#F6F7F9] transition-colors duration-150">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-[#0D1117]">{req.boostingTitle}</span>
-                        <span className="tabular-nums text-xs text-[#6B7280]">{req.date}</span>
+                        <span className="text-sm font-medium text-[#0D1117]">{o.packageTitle}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-[#EFF6FF] border-[#BFDBFE] text-[#0A58CA]">
+                          Mã QR
+                        </span>
+                        <span className="tabular-nums text-xs text-[#6B7280]">{o.date}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-[#4B5563]">
-                        <span>
-                          Tài khoản: <span className="text-[#0D1117] font-medium">{reqInfo.username || '—'}</span>
-                        </span>
-                        <span>
-                          Hình thức: <span className="text-[#0D1117] font-medium">{reqInfo.loginMethod || '—'}</span>
-                        </span>
-                        {urgencyMeta && (
+                        {o.username && (
                           <span>
-                            Tiến độ:{' '}
-                            <span className={`font-semibold ${urgencyMeta.id === 'urgent' ? 'text-[#C83717]' : 'text-[#0A58CA]'}`}>
-                              {urgencyMeta.fullLabel}
-                            </span>
+                            Tài khoản: <span className="text-[#0D1117] font-medium">{o.username}</span>
                           </span>
                         )}
-                        {surchargeMeta && (
+                        {o.loginMethod && (
                           <span>
-                            Phụ thu:{' '}
-                            <span className={`font-semibold ${surchargeMeta.percent > 0 ? 'text-[#C83717]' : 'text-[#065F46]'}`}>
-                              {surchargeMeta.percent > 0 ? `+${surchargeMeta.percent}%` : '0%'}
-                              {surchargeMeta.amount > 0 ? ` (+${formatCurrency(surchargeMeta.amount)})` : ''}
-                            </span>
+                            Hình thức: <span className="text-[#0D1117] font-medium">{o.loginMethod}</span>
                           </span>
                         )}
-                        {reqInfo.amount > 0 && (
+                        {o.urgencyLabel && (
+                          <span>
+                            Tiến độ: <span className="text-[#0A58CA] font-semibold">{o.urgencyLabel}</span>
+                          </span>
+                        )}
+                        {o.amount > 0 && (
                           <span className="tabular-nums">
-                            Giá trị: <span className="text-[#0D1117] font-semibold">{formatCurrency(reqInfo.amount)}</span>
+                            Giá trị: <span className="text-[#0D1117] font-semibold">{formatCurrency(o.amount)}</span>
                           </span>
                         )}
                       </div>
                     </div>
-
                     <div className="shrink-0 flex items-center justify-between sm:justify-end gap-2">
-                      {isCancelled && reqInfo.amount > 0 && (
-                        <span className="text-xs text-[#0D8A5E] tabular-nums font-medium">
-                          Đã hoàn +{formatCurrency(reqInfo.amount)}
-                        </span>
-                      )}
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
                           isDone
@@ -3253,7 +3344,7 @@ export const CayThueScreen = ({
                         }`}
                       >
                         {isDone ? <CheckCircle2 size={14} aria-hidden="true" /> : isActive ? <Swords size={14} aria-hidden="true" /> : isCancelled ? <RotateCcw size={14} aria-hidden="true" /> : <Clock size={14} aria-hidden="true" />}
-                        <span>{req.status || 'Chờ xử lý'}</span>
+                        <span>{o.status || 'Chờ xử lý'}</span>
                       </span>
                     </div>
                   </div>

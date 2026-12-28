@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Minus, Plus, RefreshCw, AlertCircle, RotateCcw } from 'lucide-react';
+import { Eye, EyeOff, Minus, Plus, RefreshCw, AlertCircle, RotateCcw, QrCode, Wallet } from 'lucide-react';
 import cayCupPromoImg from '../assets/cay_cup_promo.webp';
 import {
   CUP_LOGIN_PLATFORMS,
@@ -11,6 +11,8 @@ import {
 } from '../utils/cupBoostHelpers';
 import BoostUrgencySelector from './BoostUrgencySelector';
 import { validateBoostUrgency } from '../utils/boostUrgencyHelpers';
+import { DirectPaymentMethodSelector } from './DirectQrPaymentUI';
+import { PAYOS_MIN_AMOUNT, resolveDirectQrPaymentState } from '../utils/directQrPaymentHelpers';
 
 const formatVnd = (amount) => `${new Intl.NumberFormat('vi-VN').format(Number(amount) || 0)}đ`;
 
@@ -41,6 +43,7 @@ export default function CupBoostingSection({
   currentUser = null,
   isSubmitting = false,
   onSubmitOrder,
+  onSubmitQrOrder,
   onRequireLogin,
   onGoDeposit,
 }) {
@@ -53,6 +56,7 @@ export default function CupBoostingSection({
   const [urgencyError, setUrgencyError] = useState('');
   const [note, setNote] = useState('');
   const [formError, setFormError] = useState('');
+  const [preferredMethod, setPreferredMethod] = useState('auto');
 
   const tiers = resolveCupTiers(cupService);
   const calc = calculateCupBoostOrder(counts, tiers);
@@ -65,8 +69,20 @@ export default function CupBoostingSection({
     || 'Tính tiền theo số lượng map đang thiếu cup trên nick, không tính theo số cup lẻ trong từng map.';
 
   const activePlatform = CUP_LOGIN_PLATFORMS.find((p) => p.id === loginMethod) || CUP_LOGIN_PLATFORMS[0];
-  const userBalance = Number(currentUser?.balance) || 0;
-  const isInsufficientBalance = Boolean(currentUser) && calc.totalPrice > 0 && userBalance < calc.totalPrice;
+  const paymentState = resolveDirectQrPaymentState({
+    currentUser,
+    payableAmount: calc.totalPrice,
+    preferredMethod,
+  });
+
+  const resetCupForm = () => {
+    setCounts(EMPTY_COUNTS);
+    setUsername('');
+    setPassword('');
+    setUrgency('');
+    setUrgencyError('');
+    setNote('');
+  };
 
   const updateTierCount = (key, nextValue) => {
     setFormError('');
@@ -93,11 +109,6 @@ export default function CupBoostingSection({
     e.preventDefault();
     setFormError('');
 
-    if (!currentUser) {
-      if (typeof onRequireLogin === 'function') onRequireLogin();
-      return;
-    }
-
     const validation = validateCupOrderInput({
       counts,
       loginMethod,
@@ -115,6 +126,28 @@ export default function CupBoostingSection({
       return;
     }
 
+    if (paymentState.effectiveMethod === 'qr' || paymentState.effectiveMethod === 'hybrid') {
+      const useWalletBalance = paymentState.effectiveMethod === 'hybrid';
+      const requiredQrAmount = useWalletBalance ? paymentState.qrAmountToPay : calc.totalPrice;
+      if (requiredQrAmount < PAYOS_MIN_AMOUNT) {
+        setFormError(`Thanh toán QR yêu cầu tối thiểu ${formatVnd(PAYOS_MIN_AMOUNT)}.`);
+        return;
+      }
+      if (typeof onSubmitQrOrder !== 'function') return;
+      await onSubmitQrOrder({
+        counts,
+        loginMethod,
+        username: username.trim(),
+        password,
+        urgency,
+        note: note.trim(),
+        cupService,
+        useWalletBalance,
+        onSuccessReset: resetCupForm,
+      });
+      return;
+    }
+
     if (typeof onSubmitOrder !== 'function') return;
     const ok = await onSubmitOrder({
       counts,
@@ -127,12 +160,7 @@ export default function CupBoostingSection({
     });
 
     if (ok) {
-      setCounts(EMPTY_COUNTS);
-      setUsername('');
-      setPassword('');
-      setUrgency('');
-      setUrgencyError('');
-      setNote('');
+      resetCupForm();
     }
   };
 
@@ -437,60 +465,69 @@ export default function CupBoostingSection({
         )}
 
         {/* Thanh hành động */}
-        <div className="pt-3 border-t border-[#EEF1F5] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          {currentUser ? (
-            <div className="text-xs text-[#4B5563] space-y-0.5">
-              <p>
-                Số dư ví:{' '}
-                <strong className="tabular-nums text-[#0D8A5E]">{formatVnd(userBalance)}</strong>
-              </p>
-              {isInsufficientBalance && (
-                <p className="text-[#C81B3A] font-medium">
-                  Chưa đủ tiền để thanh toán đơn này.{' '}
-                  {typeof onGoDeposit === 'function' && (
-                    <button
-                      type="button"
-                      onClick={onGoDeposit}
-                      className="underline font-semibold hover:opacity-80"
-                    >
-                      Nạp thêm ngay
-                    </button>
-                  )}
-                </p>
-              )}
-            </div>
-          ) : (
-            <p className="text-xs text-[#6B7280]">
-              Đăng nhập tài khoản shop để gửi đơn và theo dõi tiến độ cày.
-            </p>
-          )}
-
-          {currentUser ? (
-            <button
-              type="submit"
+        <div className="pt-3 border-t border-[#EEF1F5] space-y-3.5">
+          {currentUser && (
+            <DirectPaymentMethodSelector
+              paymentState={paymentState}
+              preferredMethod={preferredMethod}
+              onSelectMethod={setPreferredMethod}
+              onGoDeposit={onGoDeposit}
+              payableAmount={calc.totalPrice}
               disabled={isSubmitting}
-              className="btn-royal-primary rounded-full px-6 py-2.5 text-sm shrink-0"
-            >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw size={15} className="animate-spin" aria-hidden="true" />
-                  <span>Đang tạo đơn...</span>
-                </>
-              ) : (
-                <span>
-                  Đặt đơn cày cup
-                  {calc.totalPrice > 0 ? ` · ${formatVnd(calc.totalPrice)}` : ''}
+            />
+          )}
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className={
+              paymentState.effectiveMethod === 'wallet'
+                ? 'btn-mint-success rounded-full w-full min-h-[46px] px-6 py-2.5 text-sm'
+                : 'btn-ember-commerce rounded-full w-full min-h-[46px] px-6 py-2.5 text-sm'
+            }
+          >
+            {isSubmitting ? (
+              <>
+                <RefreshCw size={15} className="animate-spin" aria-hidden="true" />
+                <span>{paymentState.effectiveMethod === 'wallet' ? 'Đang tạo đơn…' : 'Đang tạo mã QR…'}</span>
+              </>
+            ) : paymentState.effectiveMethod === 'wallet' ? (
+              <span className="inline-flex flex-wrap items-center justify-center gap-x-1.5">
+                <Wallet size={16} aria-hidden="true" />
+                <span>Thanh toán bằng Ví Shop</span>
+                {calc.totalPrice > 0 && (
+                  <span className="tabular-nums whitespace-nowrap">· {formatVnd(calc.totalPrice)}</span>
+                )}
+              </span>
+            ) : paymentState.effectiveMethod === 'hybrid' ? (
+              <span className="inline-flex flex-wrap items-center justify-center gap-x-1.5">
+                <QrCode size={16} aria-hidden="true" />
+                <span className="tabular-nums">
+                  Ví {formatVnd(paymentState.walletAmountToUse)} + QR {formatVnd(paymentState.qrAmountToPay)}
                 </span>
+              </span>
+            ) : (
+              <span className="inline-flex flex-wrap items-center justify-center gap-x-1.5">
+                <QrCode size={16} aria-hidden="true" />
+                <span>Thanh toán bằng mã QR</span>
+                {calc.totalPrice > 0 && (
+                  <span className="tabular-nums whitespace-nowrap">· {formatVnd(calc.totalPrice)}</span>
+                )}
+              </span>
+            )}
+          </button>
+          {!currentUser && (
+            <p className="text-[11px] text-[#6B7280] text-center">
+              Không cần đăng nhập — quét mã QR thanh toán trực tiếp, đơn lưu ngay trên thiết bị này.{' '}
+              {typeof onRequireLogin === 'function' && (
+                <button
+                  type="button"
+                  onClick={onRequireLogin}
+                  className="text-[#0A58CA] font-semibold hover:underline"
+                >
+                  Đăng nhập
+                </button>
               )}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => typeof onRequireLogin === 'function' && onRequireLogin()}
-              className="btn-royal-primary rounded-full px-6 py-2.5 text-sm shrink-0"
-            >
-              Đăng nhập để đặt đơn{calc.totalPrice > 0 ? ` · ${formatVnd(calc.totalPrice)}` : ''}
-            </button>
+            </p>
           )}
         </div>
       </form>

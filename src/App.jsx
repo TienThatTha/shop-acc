@@ -62,6 +62,18 @@ import {
   parseTransactionAccDetails,
   validateGameTopupInput
 } from './utils/gameTopupHelpers';
+import {
+  NON_WALLET_DEPOSIT_FILTER,
+  PAYOS_MIN_AMOUNT,
+  isWalletDepositRecord,
+  loadGuestBoostOrders,
+  resolveDirectQrPaymentState,
+  saveGuestBoostOrders
+} from './utils/directQrPaymentHelpers';
+import {
+  DirectPaymentMethodSelector,
+  DirectQrCheckoutModal
+} from './components/DirectQrPaymentUI';
 import { findGamePreset } from './utils/gamePresets';
 import {
   extractOnlineUserIdsFromPresence,
@@ -947,6 +959,11 @@ const App = () => {
   // --- STATE MODALS ---
   const [buyModalData, setBuyModalData] = useState(null);
   const [buyQuantity, setBuyQuantity] = useState(1);
+  const [buyPreferredMethod, setBuyPreferredMethod] = useState('auto');
+  const [boostPreferredMethod, setBoostPreferredMethod] = useState('auto');
+  const [directQrSession, setDirectQrSession] = useState(null);
+  const [guestBoostOrders, setGuestBoostOrders] = useState(() => loadGuestBoostOrders());
+  const directQrResetCallbackRef = useRef(null);
   const [rentModalData, setRentModalData] = useState(null);
   const [rentFacePhoto, setRentFacePhoto] = useState(null);
   const [rentCccdPhoto, setRentCccdPhoto] = useState(null);
@@ -2068,7 +2085,7 @@ const App = () => {
                 const [usersRes, txRes, depRes, rentRes, msgRes, boostReqRes] = await Promise.all([
                   supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at, linked_game_id, shoes_pity').order('id', { ascending: false }),
                   supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300),
-                  supabase.from('deposit_requests').select('*').neq('type', 'live_donate').neq('type', 'game_topup').order('created_at', { ascending: false }).limit(300),
+                  supabase.from('deposit_requests').select('*').not('type', 'in', NON_WALLET_DEPOSIT_FILTER).order('created_at', { ascending: false }).limit(300),
                   supabase.from('rent_requests').select('*').order('created_at', { ascending: false }).limit(200),
                   supabase.from('messages').select('*').order('timestamp', { ascending: false }).limit(1000),
                   supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
@@ -2103,7 +2120,7 @@ const App = () => {
                 // QUYỀN KHÁCH: CHỈ TẢI CỦA KHÁCH
                 const [myTx, myDep, myRent, myMsg, myBoostReq, adminRes] = await Promise.all([
                   supabase.from('transactions').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100),
-                  supabase.from('deposit_requests').select('*').eq('userId', session.user.id).neq('type', 'live_donate').neq('type', 'game_topup').order('created_at', { ascending: false }).limit(100),
+                  supabase.from('deposit_requests').select('*').eq('userId', session.user.id).not('type', 'in', NON_WALLET_DEPOSIT_FILTER).order('created_at', { ascending: false }).limit(100),
                   supabase.from('rent_requests').select('*').eq('userId', session.user.id).order('created_at', { ascending: false }).limit(100),
                   supabase.from('messages').select('*').or(`senderId.eq.${session.user.id},receiverId.eq.${session.user.id}`).order('timestamp', { ascending: false }).limit(500),
                   supabase.from('boosting_requests').select('*').eq('user', user.name).order('created_at', { ascending: false }).limit(100), // <--- Đã thêm lệnh lấy Cày Thuê
@@ -2470,7 +2487,7 @@ const App = () => {
         setMessagesDb(prev => prev.map(m => m.id === payload.new.id ? { ...m, ...payload.new } : m));
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'deposit_requests' }, (payload) => {
-        if (payload.new?.type === 'live_donate' || payload.new?.type === 'game_topup') return;
+        if (!isWalletDepositRecord(payload.new)) return;
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
         const payloadUserId = payload.new.userId || payload.new.userid;
@@ -2481,7 +2498,7 @@ const App = () => {
         });
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'deposit_requests' }, (payload) => {
-        if (payload.new?.type === 'live_donate' || payload.new?.type === 'game_topup') return;
+        if (!isWalletDepositRecord(payload.new)) return;
         const me = currentUserRef.current;
         const isAdmin = me?.role?.toLowerCase() === 'admin';
         setDepositRequests(prev => {
@@ -2697,7 +2714,7 @@ const App = () => {
   }, [wheelItemsMoneyDb.length, wheelItemsSpinDb.length, playMode]);
 
   // Lấy đơn nạp tự động hiện tại để đếm ngược
-  const activePendingBankingReq = depositRequests.find(d => d.userId === currentUser?.id && (d.status === 'Chờ duyệt' || d.status === 'Chờ thanh toán') && d.type !== 'card' && d.type !== 'live_donate');
+  const activePendingBankingReq = depositRequests.find(d => d.userId === currentUser?.id && (d.status === 'Chờ duyệt' || d.status === 'Chờ thanh toán') && d.type !== 'card' && isWalletDepositRecord(d));
 
   // Đếm ngược 10 phút tự hủy lệnh nạp
   useEffect(() => {
@@ -3027,7 +3044,7 @@ const App = () => {
           const [usersRes, txRes, depRes, rentRes, msgRes, boostReqRes] = await Promise.all([
             supabase.from('users').select('id, name, phone, email, balance, spins, rentFund, role, is_trusted, is_cccd_verified, is_email_verified, avatar_url, last_active, is_locked, cccd_number, created_at').order('id', { ascending: false }),
             supabase.from('transactions').select('*').order('created_at', { ascending: false }).limit(300),
-            supabase.from('deposit_requests').select('*').neq('type', 'live_donate').neq('type', 'game_topup').order('created_at', { ascending: false }).limit(300),
+            supabase.from('deposit_requests').select('*').not('type', 'in', NON_WALLET_DEPOSIT_FILTER).order('created_at', { ascending: false }).limit(300),
             supabase.from('rent_requests').select('*').order('created_at', { ascending: false }).limit(200),
             supabase.from('messages').select('*').order('timestamp', { ascending: false }).limit(1000),
             supabase.from('boosting_requests').select('*').order('created_at', { ascending: false }).limit(200)
@@ -3055,7 +3072,7 @@ const App = () => {
         } else {
           const [myTx, myDep, myRent, myMsg, myBoostReq, adminRes] = await Promise.all([
             supabase.from('transactions').select('*').eq('user', userData.name).order('created_at', { ascending: false }).limit(100),
-            supabase.from('deposit_requests').select('*').eq('userId', userData.id).neq('type', 'live_donate').neq('type', 'game_topup').order('created_at', { ascending: false }).limit(100),
+            supabase.from('deposit_requests').select('*').eq('userId', userData.id).not('type', 'in', NON_WALLET_DEPOSIT_FILTER).order('created_at', { ascending: false }).limit(100),
             supabase.from('rent_requests').select('*').eq('userId', userData.id).order('created_at', { ascending: false }).limit(100),
             supabase.from('messages').select('*').or(`senderId.eq.${userData.id},receiverId.eq.${userData.id}`).order('timestamp', { ascending: false }).limit(500),
             supabase.from('boosting_requests').select('*').eq('user', userData.name).order('created_at', { ascending: false }).limit(100),
@@ -3267,7 +3284,7 @@ const App = () => {
   const calculateTotalRecharged = (userId) => {
     if (!userId) return 0; // Nếu không có ID thì trả về 0 luôn, không chạy tiếp
     return depositRequests
-      .filter(d => d.userId === userId && d.status === 'Thành công' && d.type !== 'live_donate' && d.type !== 'game_topup')
+      .filter(d => d.userId === userId && d.status === 'Thành công' && isWalletDepositRecord(d))
       .reduce((sum, d) => sum + d.amount, 0);
   };
 
@@ -3309,7 +3326,413 @@ const App = () => {
     if (!currentUser) return requireAuth('login');
 
     setBuyQuantity(1);
+    setBuyPreferredMethod('auto');
     setBuyModalData(acc);
+  };
+
+  const invokeDirectQrEdge = async (bodyPayload, { requireAuthToken = true } = {}) => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData?.session?.access_token;
+    if (requireAuthToken && !accessToken) {
+      throw new Error('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!');
+    }
+    const { data, error } = await supabase.functions.invoke('payos-create-payment', {
+      body: bodyPayload,
+      ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
+    });
+    if (error) {
+      let errMsg = error.message;
+      try {
+        const errBody = await error.context?.json?.();
+        if (errBody?.error) errMsg = errBody.error;
+      } catch { /* ignore */ }
+      if (typeof errMsg === 'string' && errMsg.includes('Missing required fields')) {
+        errMsg = 'Chức năng thanh toán QR trực tiếp chưa được kích hoạt trên máy chủ. Vui lòng thử lại sau ít phút.';
+      }
+      throw new Error(errMsg);
+    }
+    if (data?.error) {
+      throw new Error(
+        String(data.error).includes('Missing required fields')
+          ? 'Chức năng thanh toán QR trực tiếp chưa được kích hoạt trên máy chủ. Vui lòng thử lại sau ít phút.'
+          : data.error
+      );
+    }
+    if (!data?.orderCode || !data?.accountNumber || !data?.bin) {
+      throw new Error('Không thể khởi tạo mã QR thanh toán. Vui lòng thử lại!');
+    }
+    return data;
+  };
+
+  useEffect(() => {
+    if (currentUser?.id || currentView !== 'caythue' || guestBoostOrders.length === 0) return undefined;
+    const codes = guestBoostOrders.map((o) => o.orderCode).slice(0, 15);
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await supabase.functions.invoke('payos-create-payment', {
+          body: { purpose: 'direct_order_status', orderCodes: codes },
+        });
+        if (cancelled || !data?.ok || !Array.isArray(data.items)) return;
+        const mapByCode = new Map(data.items.map((it) => [Number(it.orderCode), it]));
+        setGuestBoostOrders((prev) => {
+          const next = prev.map((o) => {
+            const match = mapByCode.get(Number(o.orderCode));
+            if (!match) return o;
+            return {
+              ...o,
+              status: match.orderStatus || (match.paid ? 'Chờ xử lý' : o.status),
+              packageTitle: match.packageTitle || o.packageTitle,
+              date: match.date || o.date,
+            };
+          });
+          saveGuestBoostOrders(next);
+          return next;
+        });
+      } catch { /* ignore */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, currentView]);
+
+  const handleCreateBuyAccountQr = async (acc, quantity, { useWalletBalance = false } = {}) => {
+    if (!currentUser) return requireAuth('login');
+    if (!currentUser.is_email_verified) {
+      return showToast('Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!', 'error');
+    }
+    const totalPrice = (Number(acc?.price) || 0) * quantity;
+    if (totalPrice < PAYOS_MIN_AMOUNT) {
+      return showToast(`Thanh toán QR yêu cầu tối thiểu ${new Intl.NumberFormat('vi-VN').format(PAYOS_MIN_AMOUNT)}đ.`, 'error');
+    }
+    if (isGlobalProcessing) return;
+    setIsGlobalProcessing(true);
+    try {
+      const data = await invokeDirectQrEdge({
+        purpose: 'buy_account',
+        accountId: acc.id,
+        quantity,
+        useWalletBalance: Boolean(useWalletBalance),
+        returnUrl: `${window.location.origin}/`,
+        cancelUrl: `${window.location.origin}/`,
+      }, { requireAuthToken: true });
+      directQrResetCallbackRef.current = null;
+      setBuyModalData(null);
+      const qrAmt = Number(data.amount || totalPrice);
+      const walletAmt = Number(data.walletAmount) || 0;
+      const fullAmt = Number(data.totalAmount || totalPrice);
+      setDirectQrSession({
+        purpose: 'buy_account',
+        isLoggedIn: true,
+        orderCode: data.orderCode,
+        amount: qrAmt,
+        totalAmount: fullAmt,
+        walletAmount: walletAmt,
+        bin: data.bin,
+        accountNumber: data.accountNumber,
+        accountName: data.accountName,
+        description: data.description,
+        qrCode: data.qrCode,
+        title: walletAmt > 0
+          ? `Kết hợp Ví + QR mua nick #${data.accountCode || acc.code}`
+          : `Thanh toán mua nick #${data.accountCode || acc.code}`,
+        subtitle: quantity > 1 ? `Số lượng: x${quantity}` : (acc.title || 'Mua đứt tài khoản game'),
+        accountId: acc.id,
+        quantity,
+        metaRows: [
+          { label: 'Mã nick', value: `#${data.accountCode || acc.code}`, mono: true },
+          ...(quantity > 1 ? [{ label: 'Số lượng', value: `x${quantity}` }] : []),
+        ],
+      });
+      showToast(
+        walletAmt > 0
+          ? `Đã tạo mã QR ${new Intl.NumberFormat('vi-VN').format(qrAmt)}đ (kết hợp Ví ${new Intl.NumberFormat('vi-VN').format(walletAmt)}đ).`
+          : 'Đã tạo mã QR! Quét bằng App Ngân hàng hoặc MoMo để nhận acc ngay.',
+        'success'
+      );
+    } catch (err) {
+      showToast(err?.message || 'Lỗi tạo mã QR thanh toán!', 'error');
+    } finally {
+      setIsGlobalProcessing(false);
+    }
+  };
+
+  const handleCreateCupBoostingQr = async ({ counts, loginMethod, username, password, urgency, note, cupService, useWalletBalance = false, onSuccessReset }) => {
+    if (currentUser && !currentUser.is_email_verified) {
+      showToast('Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!', 'error');
+      return false;
+    }
+    if (isGlobalProcessing) return false;
+
+    const tiers = resolveCupTiers(cupService);
+    const validation = validateCupOrderInput({ counts, loginMethod, username, password, urgency, tiers });
+    if (!validation.valid) {
+      showToast(validation.error, 'error');
+      return false;
+    }
+    if (validation.calc.totalPrice < PAYOS_MIN_AMOUNT) {
+      showToast(`Thanh toán QR yêu cầu tối thiểu ${new Intl.NumberFormat('vi-VN').format(PAYOS_MIN_AMOUNT)}đ.`, 'error');
+      return false;
+    }
+
+    setIsGlobalProcessing(true);
+    try {
+      const data = await invokeDirectQrEdge({
+        purpose: 'cup_boost',
+        cupServiceId: cupService?.__isDefaultCupFallback ? null : cupService?.id,
+        counts,
+        loginMethod,
+        username,
+        password,
+        urgency,
+        note: note || '',
+        useWalletBalance: Boolean(currentUser && useWalletBalance),
+        returnUrl: `${window.location.origin}/cay-thue`,
+        cancelUrl: `${window.location.origin}/cay-thue`,
+      }, { requireAuthToken: false });
+      directQrResetCallbackRef.current = typeof onSuccessReset === 'function' ? onSuccessReset : null;
+      const qrAmt = Number(data.amount || validation.calc.totalPrice);
+      const walletAmt = Number(data.walletAmount) || 0;
+      const fullAmt = Number(data.totalAmount || validation.calc.totalPrice);
+      setDirectQrSession({
+        purpose: 'cup_boost',
+        isLoggedIn: Boolean(currentUser?.id),
+        orderCode: data.orderCode,
+        reqId: data.reqId,
+        amount: qrAmt,
+        totalAmount: fullAmt,
+        walletAmount: walletAmt,
+        bin: data.bin,
+        accountNumber: data.accountNumber,
+        accountName: data.accountName,
+        description: data.description,
+        qrCode: data.qrCode,
+        title: walletAmt > 0 ? 'Kết hợp Ví + QR Cày Cup' : 'Thanh toán đơn Cày Cup',
+        subtitle: data.packageTitle || buildCupOrderTitle(counts, tiers, cupService?.title || 'Cày Cup theo map'),
+        username,
+        loginMethod,
+        urgencyLabel: validation.urgencyOption.fullLabel,
+        metaRows: [
+          { label: 'Gói cày', value: data.packageTitle || validation.calc.summaryText },
+          { label: 'Nền tảng', value: loginMethod },
+          { label: 'Tài khoản', value: username, mono: true },
+          { label: 'Tiến độ', value: validation.urgencyOption.fullLabel },
+        ],
+      });
+      showToast(
+        walletAmt > 0
+          ? `Đã tạo mã QR ${new Intl.NumberFormat('vi-VN').format(qrAmt)}đ (kết hợp Ví ${new Intl.NumberFormat('vi-VN').format(walletAmt)}đ).`
+          : 'Đã tạo mã QR! Quét mã để hoàn tất đặt đơn Cày Cup.',
+        'success'
+      );
+      return true;
+    } catch (err) {
+      showToast(err?.message || 'Lỗi tạo mã QR thanh toán cày cup!', 'error');
+      return false;
+    } finally {
+      setIsGlobalProcessing(false);
+    }
+  };
+
+  const handleCreateBoostServiceQr = async ({ targetModal, payload, packageTitle, activePrice, urgencyOption, surchargeAlertText, useWalletBalance = false }) => {
+    if (currentUser && !currentUser.is_email_verified) {
+      showToast('Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!', 'error');
+      return false;
+    }
+    if (activePrice < PAYOS_MIN_AMOUNT) {
+      showToast(`Thanh toán QR yêu cầu tối thiểu ${new Intl.NumberFormat('vi-VN').format(PAYOS_MIN_AMOUNT)}đ.`, 'error');
+      return false;
+    }
+    if (isGlobalProcessing) return false;
+    setIsGlobalProcessing(true);
+    try {
+      const data = await invokeDirectQrEdge({
+        purpose: 'boost_service',
+        boostingId: targetModal.id,
+        ...payload,
+        useWalletBalance: Boolean(currentUser && useWalletBalance),
+        returnUrl: `${window.location.origin}/cay-thue`,
+        cancelUrl: `${window.location.origin}/cay-thue`,
+      }, { requireAuthToken: false });
+      directQrResetCallbackRef.current = null;
+      setBoostingModalData(null);
+      setBoostUrgency('');
+      setBoostUrgencyError('');
+      setBoostSurcharge(createInitialBoostSurchargeState());
+      setBoostSurchargeError('');
+      setBoostUsername('');
+      setBoostPassword('');
+      setBoostEventCode('');
+      const qrAmt = Number(data.amount || activePrice);
+      const walletAmt = Number(data.walletAmount) || 0;
+      const fullAmt = Number(data.totalAmount || activePrice);
+      setDirectQrSession({
+        purpose: 'boost_service',
+        isLoggedIn: Boolean(currentUser?.id),
+        orderCode: data.orderCode,
+        reqId: data.reqId,
+        amount: qrAmt,
+        totalAmount: fullAmt,
+        walletAmount: walletAmt,
+        bin: data.bin,
+        accountNumber: data.accountNumber,
+        accountName: data.accountName,
+        description: data.description,
+        qrCode: data.qrCode,
+        title: walletAmt > 0 ? 'Kết hợp Ví + QR Cày Thuê' : 'Thanh toán đơn Cày Thuê',
+        subtitle: data.packageTitle || packageTitle,
+        username: payload.username || payload.eventCode || '',
+        loginMethod: payload.loginMethod || 'Không Cần',
+        urgencyLabel: urgencyOption.fullLabel,
+        surchargeSummary: surchargeAlertText ? surchargeAlertText.replace(/^\s*·\s*Phụ thu:\s*/, '') : '',
+        metaRows: [
+          { label: 'Dịch vụ', value: data.packageTitle || packageTitle },
+          { label: 'Tiến độ', value: urgencyOption.fullLabel },
+          ...(surchargeAlertText ? [{ label: 'Phụ thu', value: surchargeAlertText.replace(/^\s*·\s*Phụ thu:\s*/, '') }] : []),
+        ],
+      });
+      showToast(
+        walletAmt > 0
+          ? `Đã tạo mã QR ${new Intl.NumberFormat('vi-VN').format(qrAmt)}đ (kết hợp Ví ${new Intl.NumberFormat('vi-VN').format(walletAmt)}đ).`
+          : 'Đã tạo mã QR! Quét mã để hoàn tất đặt đơn cày thuê.',
+        'success'
+      );
+      return true;
+    } catch (err) {
+      showToast(err?.message || 'Lỗi tạo mã QR thanh toán cày thuê!', 'error');
+      return false;
+    } finally {
+      setIsGlobalProcessing(false);
+    }
+  };
+
+  const handleDirectQrPaid = async (statusData) => {
+    const prevSession = directQrSession;
+    setDirectQrSession(null);
+    const resetCb = directQrResetCallbackRef.current;
+    directQrResetCallbackRef.current = null;
+
+    if (
+      statusData?.outcome === 'refunded_out_of_stock' ||
+      statusData?.outcome === 'refunded_insufficient_wallet'
+    ) {
+      const nextBalance = Number(statusData.newBalance);
+      if (Number.isFinite(nextBalance)) {
+        setCurrentUser((prev) => {
+          if (!prev) return prev;
+          const updated = { ...prev, balance: nextBalance };
+          try { localStorage.setItem('shop_cached_user', JSON.stringify(updated)); } catch { /* ignore */ }
+          return updated;
+        });
+      }
+      setBuyModalData(null);
+      refreshTopupAndTransactions(true);
+      showToast(
+        `${statusData.refundReason || 'Không thể hoàn tất đơn hàng'}! Đã hoàn ${new Intl.NumberFormat('vi-VN').format(statusData.qrAmount || statusData.amount || 0)}đ vào Ví Shop của bạn.`,
+        'error'
+      );
+      return;
+    }
+
+    if (Number(statusData?.walletAmount) > 0 && Number.isFinite(Number(statusData?.newBalance))) {
+      const nextBal = Number(statusData.newBalance);
+      setCurrentUser((prev) => {
+        if (!prev) return prev;
+        const updated = { ...prev, balance: nextBal };
+        try { localStorage.setItem('shop_cached_user', JSON.stringify(updated)); } catch { /* ignore */ }
+        return updated;
+      });
+    }
+
+    if (statusData?.type === 'buy_account') {
+      const boughtAcc = statusData.accountData || {};
+      const qty = Math.max(1, Number(statusData.quantity || prevSession?.quantity) || 1);
+      setAccountsDb((prev) =>
+        prev.map((a) => {
+          if (a.id === boughtAcc.id || a.id === prevSession?.accountId) {
+            const currentStock = a.stock !== undefined ? a.stock : 1;
+            const newStock = Math.max(0, currentStock - qty);
+            return newStock <= 0 ? { ...a, stock: 0, is_sold: true } : { ...a, stock: newStock };
+          }
+          return a;
+        })
+      );
+      setViewingAcc(null);
+      setBuyModalData(null);
+      setSuccessTxData({ type: 'buy', title: 'Mua Thành Công!', acc: boughtAcc, quantity: qty });
+      refreshTopupAndTransactions(true);
+      const isHybrid = Number(statusData.walletAmount) > 0;
+      showToast(
+        isHybrid
+          ? `Thanh toán Ví + QR thành công! Đã nhận ${qty} tài khoản #${boughtAcc.code || ''}.`
+          : `Thanh toán QR thành công! Đã nhận ${qty} tài khoản #${boughtAcc.code || ''}.`,
+        'success'
+      );
+      sendAdminAlert(
+        isHybrid ? 'MUA ACC (VÍ + QR)' : 'MUA ACC (MÃ QR)',
+        `Khách ${currentUserRef.current?.name || 'Khách'} đã mua nick #${boughtAcc.code || ''} (x${qty}) · ${new Intl.NumberFormat('vi-VN').format(statusData.totalAmount || statusData.amount || 0)}đ.`
+      );
+      return;
+    }
+
+    if (typeof resetCb === 'function') {
+      resetCb();
+    }
+    const isCup = statusData?.type === 'cup_boost';
+    const isHybrid = Number(statusData?.walletAmount) > 0;
+    const isLoggedInNow = Boolean(currentUserRef.current?.id);
+
+    if (!isLoggedInNow) {
+      const dateStr =
+        String(statusData?.date || '') ||
+        new Date().toLocaleDateString('vi-VN') + ' ' + new Date().toLocaleTimeString('vi-VN');
+      const orderEntry = {
+        orderCode: Number(statusData?.orderCode || prevSession?.orderCode),
+        reqId: String(statusData?.reqId || prevSession?.reqId || ''),
+        type: String(statusData?.type || prevSession?.purpose || 'boost_service'),
+        packageTitle: String(statusData?.packageTitle || prevSession?.subtitle || ''),
+        amount: Number(statusData?.totalAmount || statusData?.amount || prevSession?.totalAmount || prevSession?.amount || 0),
+        username: String(statusData?.username || prevSession?.username || ''),
+        loginMethod: String(statusData?.loginMethod || prevSession?.loginMethod || ''),
+        urgencyLabel: String(statusData?.urgencyLabel || prevSession?.urgencyLabel || ''),
+        surchargeSummary: String(statusData?.surchargeSummary || prevSession?.surchargeSummary || ''),
+        date: dateStr,
+        status: statusData?.orderStatus || 'Chờ xử lý',
+      };
+      setGuestBoostOrders((prev) => {
+        const filtered = prev.filter((o) => Number(o.orderCode) !== Number(orderEntry.orderCode));
+        const next = [orderEntry, ...filtered].slice(0, 15);
+        saveGuestBoostOrders(next);
+        return next;
+      });
+      showToast(
+        isCup
+          ? 'Thanh toán QR thành công! Đơn cày cup đã được lưu tại mục Đơn cày thuê của bạn.'
+          : 'Thanh toán QR thành công! Đơn cày thuê đã được lưu tại mục Đơn cày thuê của bạn.',
+        'success'
+      );
+      sendAdminAlert(
+        isCup ? 'ĐẶT CÀY CUP (KHÁCH QR)' : 'ĐẶT CÀY THUÊ (KHÁCH QR)',
+        `Khách vãng lai (QR) vừa đặt đơn: ${orderEntry.packageTitle} · ${new Intl.NumberFormat('vi-VN').format(orderEntry.amount)}đ.`
+      );
+      setCurrentView('caythue');
+      return;
+    }
+
+    refreshTopupAndTransactions(true);
+    showToast(
+      isHybrid
+        ? (isCup ? 'Thanh toán Ví + QR thành công! Đơn cày cup đã gửi Admin.' : 'Thanh toán Ví + QR thành công! Đơn cày thuê đã gửi Admin.')
+        : (isCup ? 'Thanh toán QR thành công! Đơn cày cup đã được gửi cho Admin xử lý.' : 'Thanh toán QR thành công! Đơn cày thuê đã được gửi cho Admin xử lý.'),
+      'success'
+    );
+    sendAdminAlert(
+      isCup
+        ? (isHybrid ? 'ĐẶT CÀY CUP (VÍ + QR)' : 'ĐẶT CÀY CUP (MÃ QR)')
+        : (isHybrid ? 'ĐẶT CÀY THUÊ (VÍ + QR)' : 'ĐẶT CÀY THUÊ (MÃ QR)'),
+      `Khách ${currentUserRef.current?.name || 'Khách'} vừa thanh toán đơn: ${statusData?.packageTitle || ''} · ${new Intl.NumberFormat('vi-VN').format(statusData?.totalAmount || statusData?.amount || 0)}đ.`
+    );
+    setHistoryTab('boost');
+    setCurrentView('lichsu');
   };
 
   const executeBuyAccount = async (acc, quantity) => {
@@ -4732,7 +5155,6 @@ const App = () => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      if (!currentUser) return requireAuth('login');
       setSelectedBoostRank(0);
       const firstOpt = b.rankOptions?.[0];
       setBoostSubTier(firstOpt?.inputType === 'bac' && (firstOpt?.tierCount || 1) > 1 ? toRoman(firstOpt?.tierCount || 1) : '');
@@ -4747,6 +5169,7 @@ const App = () => {
       setBoostUsername('');
       setBoostPassword('');
       setBoostEventCode('');
+      setBoostPreferredMethod('auto');
       setBoostingModalData(b);
     };
 
@@ -6465,6 +6888,8 @@ const App = () => {
               setActiveBoostingGameClient={setActiveBoostingGameClient}
               renderBoostingCard={renderBoostingCard}
               onSubmitCupOrder={handleSubmitCupBoostingOrder}
+              onSubmitCupQrOrder={handleCreateCupBoostingQr}
+              guestBoostOrders={guestBoostOrders}
               isGlobalProcessing={isGlobalProcessing}
               requireAuth={requireAuth}
               onGoDeposit={() => requireAuth('naptien')}
@@ -6863,17 +7288,24 @@ const App = () => {
         )}
 
         {/* Modal Mua Tài Khoản */}
-        {buyModalData && (
+        {buyModalData && (() => {
+          const buyTotalPrice = (Number(buyModalData.price) || 0) * buyQuantity;
+          const buyPaymentState = resolveDirectQrPaymentState({
+            currentUser,
+            payableAmount: buyTotalPrice,
+            preferredMethod: buyPreferredMethod,
+          });
+          return (
           <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">
             <div className="w-full max-w-sm bg-white border border-[#E2E6ED] rounded-2xl modal-enter overflow-hidden shadow-2xl text-[#0D1117]">
               <div className="px-5 py-3.5 border-b border-[#E2E6ED] flex justify-between items-center bg-[#F6F7F9]">
                 <h3 className="text-base font-bold text-[#0D1117]">Xác nhận mua đứt</h3>
                 <button type="button" onClick={() => setBuyModalData(null)} disabled={isGlobalProcessing} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center rounded-lg bg-[#EEF1F5] hover:bg-[#E2E6ED] text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150"><X size={16} aria-hidden="true" /></button>
               </div>
-              <div className="p-5">
-                <p className="text-sm text-[#4B5563] mb-4">Bạn đang mua tài khoản <strong className="tabular-nums text-[#0D1117]">#{buyModalData.code}</strong></p>
+              <div className="p-5 space-y-4">
+                <p className="text-sm text-[#4B5563]">Bạn đang mua tài khoản <strong className="tabular-nums text-[#0D1117]">#{buyModalData.code}</strong></p>
 
-                <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl mb-4">
+                <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-3.5 rounded-xl">
                   <div className="flex justify-between items-center mb-2">
                     <span className="text-sm text-[#4B5563]">Đơn giá:</span>
                     <span className="tabular-nums text-sm font-bold text-[#0D1117]">{new Intl.NumberFormat('vi-VN').format(buyModalData.price)}đ</span>
@@ -6913,16 +7345,50 @@ const App = () => {
 
                 <div className="flex justify-between items-center bg-[#EAF8F2] p-3.5 rounded-xl border border-[#A7F3D0]">
                   <span className="text-sm font-semibold text-[#0D1117]">Tổng thanh toán:</span>
-                  <span className="tabular-nums text-lg font-bold text-[#C83717]">{new Intl.NumberFormat('vi-VN').format(buyModalData.price * buyQuantity)}đ</span>
+                  <span className="tabular-nums text-lg font-bold text-[#C83717]">{new Intl.NumberFormat('vi-VN').format(buyTotalPrice)}đ</span>
                 </div>
+
+                <DirectPaymentMethodSelector
+                  paymentState={buyPaymentState}
+                  preferredMethod={buyPreferredMethod}
+                  onSelectMethod={setBuyPreferredMethod}
+                  onGoDeposit={() => { setBuyModalData(null); setCurrentView('naptien'); }}
+                  payableAmount={buyTotalPrice}
+                  disabled={isGlobalProcessing}
+                  compact
+                />
               </div>
               <div className="flex gap-2.5 px-5 py-3.5 border-t border-[#E2E6ED] bg-[#F6F7F9]">
-                <button type="button" onClick={() => setBuyModalData(null)} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
-                <button type="button" disabled={isGlobalProcessing} onClick={() => executeBuyAccount(buyModalData, buyQuantity)} className="flex-1 btn-ember-commerce rounded-full text-sm">{isGlobalProcessing ? 'Đang xử lý…' : 'Thanh toán'}</button>
+                <button type="button" onClick={() => setBuyModalData(null)} disabled={isGlobalProcessing} className="btn-surface-secondary rounded-full min-h-[44px] px-4 text-sm">Hủy</button>
+                <button
+                  type="button"
+                  disabled={isGlobalProcessing}
+                  onClick={() => (
+                    buyPaymentState.effectiveMethod === 'wallet'
+                      ? executeBuyAccount(buyModalData, buyQuantity)
+                      : handleCreateBuyAccountQr(buyModalData, buyQuantity, {
+                          useWalletBalance: buyPaymentState.effectiveMethod === 'hybrid',
+                        })
+                  )}
+                  className={`flex-1 rounded-full min-h-[44px] text-sm ${
+                    buyPaymentState.effectiveMethod === 'wallet' ? 'btn-mint-success' : 'btn-ember-commerce'
+                  }`}
+                >
+                  {isGlobalProcessing ? (
+                    <><RefreshCw className="animate-spin" size={15} aria-hidden="true" /> Đang xử lý…</>
+                  ) : buyPaymentState.effectiveMethod === 'wallet' ? (
+                    <><Wallet size={15} aria-hidden="true" /> Thanh toán Ví</>
+                  ) : buyPaymentState.effectiveMethod === 'hybrid' ? (
+                    <><QrCode size={15} aria-hidden="true" /> <span className="tabular-nums">Ví {new Intl.NumberFormat('vi-VN').format(buyPaymentState.walletAmountToUse)}đ + QR {new Intl.NumberFormat('vi-VN').format(buyPaymentState.qrAmountToPay)}đ</span></>
+                  ) : (
+                    <><QrCode size={15} aria-hidden="true" /> Thanh toán bằng mã QR</>
+                  )}
+                </button>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Global Confirm Dialog */}
         {confirmDialog && (
@@ -8445,13 +8911,18 @@ const App = () => {
                   urgency: boostUrgency,
                 });
                 const isPayDisabled = isGlobalProcessing || !isBoostFormReady;
+                const boostPaymentState = resolveDirectQrPaymentState({
+                  currentUser,
+                  payableAmount: activePrice,
+                  preferredMethod: boostPreferredMethod,
+                });
 
                 return (
                   <form
                     className="flex flex-col flex-1 min-h-0"
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      if (!currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
+                      if (currentUser && !currentUser.is_email_verified) return showToast("Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!", "error");
                       if (isGlobalProcessing) return;
                       if (activePrice <= 0) { showToast('Phí thanh toán không hợp lệ (0đ). Vui lòng kiểm tra lại thông tin điểm hoặc bậc.', 'error'); return; }
                       if (needsSurcharge && !surchargeEval.valid) {
@@ -8469,19 +8940,72 @@ const App = () => {
                         showToast('Vui lòng điền đầy đủ thông tin tài khoản bàn giao!', 'error');
                         return;
                       }
+
+                      const loginMethod = e.target.loginMethod ? e.target.loginMethod.value : 'Không Cần';
+                      const username = isEventNoLogin ? boostEventCode.trim() : boostUsername.trim();
+                      const password = isEventNoLogin ? 'Bảo Mật Bằng Mã' : boostPassword;
+                      const note = e.target.note ? e.target.note.value : '';
+                      const surchargeAlertText = needsSurcharge
+                        ? ` · Phụ thu: ${surchargeEval.percent > 0 ? `+${surchargeEval.percent}% (${surchargeEval.summary})` : `0% (${surchargeEval.summary})`}`
+                        : '';
+
+                      let packageTitle = boostingModalData.title;
+                      const targetPts = titleTargetPoints || maxPoints || 0;
+                      if (isRankCumulative) {
+                        const cPts = parseInt(boostCurrentPoints);
+                        const tPts = parseInt(boostTargetPoints);
+                        if (!isNaN(cPts) && !isNaN(tPts)) {
+                          const fromRank = getRankByPoints(cPts, boostingModalData.rankOptions);
+                          const toRank = getRankByPoints(tPts, boostingModalData.rankOptions);
+                          packageTitle = `${boostingModalData.title} [${fromRank} -> ${toRank}]`;
+                        }
+                      } else if (isPointBased) {
+                        const cPts = parseInt(boostCurrentPoints) || 0;
+                        const tPts = parseInt(boostTargetPoints) || 0;
+                        packageTitle = `${boostingModalData.title} [${cPts} điểm -> ${tPts} điểm]`;
+                      } else if (hasOptions && currentOption) {
+                        const rankDetail = optionInputType === 'bac'
+                          ? `Bậc ${boostSubTier}${boostSubTier === 'V' ? ' (Combo)' : ''}`
+                          : (boostCurrentPoints && parseInt(boostCurrentPoints) > 0
+                            ? `${boostCurrentPoints} điểm → ${new Intl.NumberFormat('vi-VN').format(targetPts)} điểm`
+                            : 'Combo');
+                        packageTitle = `${boostingModalData.title} [${rankDetail}]`;
+                      }
+                      if (boostingModalData.allow_quantity && boostQuantity > 1) {
+                        packageTitle += ` (x${boostQuantity})`;
+                      }
+
+                      if (boostPaymentState.effectiveMethod === 'qr' || boostPaymentState.effectiveMethod === 'hybrid') {
+                        await handleCreateBoostServiceQr({
+                          targetModal: boostingModalData,
+                          packageTitle,
+                          activePrice,
+                          urgencyOption: urgencyCheck.option,
+                          surchargeAlertText,
+                          useWalletBalance: boostPaymentState.effectiveMethod === 'hybrid',
+                          payload: {
+                            selectedBoostRank,
+                            boostSubTier,
+                            boostCurrentPoints,
+                            boostTargetPoints,
+                            boostQuantity,
+                            surchargeState: needsSurcharge ? boostSurcharge : null,
+                            urgency: urgencyCheck.option.id,
+                            loginMethod,
+                            username: isEventNoLogin ? '' : username,
+                            password: isEventNoLogin ? '' : password,
+                            eventCode: isEventNoLogin ? boostEventCode.trim() : '',
+                            note,
+                          },
+                        });
+                        return;
+                      }
+
                       setIsGlobalProcessing(true);
                       try {
-                        const loginMethod = e.target.loginMethod ? e.target.loginMethod.value : 'Không Cần';
-                        const username = isEventNoLogin ? boostEventCode.trim() : boostUsername.trim();
-                        const password = isEventNoLogin ? 'Bảo Mật Bằng Mã' : boostPassword;
-                        const note = e.target.note ? e.target.note.value : '';
-
                         const surchargePayload = needsSurcharge
                           ? buildBoostSurchargePayload(boostSurcharge, basePrice)
                           : {};
-                        const surchargeAlertText = needsSurcharge
-                          ? ` · Phụ thu: ${surchargeEval.percent > 0 ? `+${surchargeEval.percent}% (${surchargeEval.summary})` : `0% (${surchargeEval.summary})`}`
-                          : '';
 
                         const targetModal = boostingModalData;
                         setBoostingModalData(null);
@@ -8501,33 +9025,6 @@ const App = () => {
 
                         const reqId = `BST${Date.now()}`;
                         const newBalance = currentUser.balance - activePrice;
-
-                        let packageTitle = targetModal.title;
-                        const targetPts = titleTargetPoints || maxPoints || 0;
-                        if (isRankCumulative) {
-                          const cPts = parseInt(boostCurrentPoints);
-                          const tPts = parseInt(boostTargetPoints);
-                          if (!isNaN(cPts) && !isNaN(tPts)) {
-                            const fromRank = getRankByPoints(cPts, boostingModalData.rankOptions);
-                            const toRank = getRankByPoints(tPts, boostingModalData.rankOptions);
-                            packageTitle = `${targetModal.title} [${fromRank} -> ${toRank}]`;
-                          }
-                        } else if (isPointBased) {
-                          const cPts = parseInt(boostCurrentPoints) || 0;
-                          const tPts = parseInt(boostTargetPoints) || 0;
-                          packageTitle = `${targetModal.title} [${cPts} điểm -> ${tPts} điểm]`;
-                        } else if (hasOptions && currentOption) {
-                          const rankDetail = optionInputType === 'bac'
-                            ? `Bậc ${boostSubTier}${boostSubTier === 'V' ? ' (Combo)' : ''}`
-                            : (boostCurrentPoints && parseInt(boostCurrentPoints) > 0
-                              ? `${boostCurrentPoints} điểm → ${new Intl.NumberFormat('vi-VN').format(targetPts)} điểm`
-                              : 'Combo');
-                          packageTitle = `${targetModal.title} [${rankDetail}]`;
-                        }
-
-                        if (targetModal.allow_quantity && boostQuantity > 1) {
-                          packageTitle += ` (x${boostQuantity})`;
-                        }
 
                         const newTx = {
                           id: `TX${Date.now()}`,
@@ -8555,6 +9052,7 @@ const App = () => {
                         }
 
                         const infoObj = {
+                          userId: currentUser.id,
                           loginMethod,
                           username,
                           password,
@@ -8602,11 +9100,6 @@ const App = () => {
                     }}
                   >
                     <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar flex-1 space-y-4">
-                      <p className="text-sm text-[#065F46] flex items-center justify-between bg-[#EAF8F2] border border-[#A7F3D0] px-3.5 py-2.5 rounded-xl">
-                        <span className="font-semibold">Số dư của bạn:</span>
-                        <span className="tabular-nums font-bold text-sm sm:text-base">{new Intl.NumberFormat('vi-VN').format(currentUser?.balance || 0)}đ</span>
-                      </p>
-
                       {/* BƯỚC 1: TÍNH PHÍ THEO BẬC / ĐIỂM */}
                       <div className="bg-[#F6F7F9] border border-[#E2E6ED] p-4 rounded-xl">
                         <div className="flex items-center gap-2 mb-2.5">
@@ -8933,20 +9426,36 @@ const App = () => {
                           <input id="boost-note" name="note" type="text" placeholder="Ghi chú thêm cho Admin…" className="input-light w-full p-2.5 text-sm" />
                         </div>
                       </div>
+
+                      <DirectPaymentMethodSelector
+                        paymentState={boostPaymentState}
+                        preferredMethod={boostPreferredMethod}
+                        onSelectMethod={setBoostPreferredMethod}
+                        onGoDeposit={() => { setBoostingModalData(null); setCurrentView('naptien'); }}
+                        payableAmount={activePrice}
+                        disabled={isGlobalProcessing}
+                        compact
+                      />
                     </div>
 
                     <div className="shrink-0 border-t border-[#E2E6ED] bg-[#F6F7F9] px-5 py-3.5 flex gap-2.5">
-                      <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); setBoostUsername(''); setBoostPassword(''); setBoostEventCode(''); }} disabled={isGlobalProcessing} className="flex-1 btn-surface-secondary rounded-full text-sm">Hủy</button>
+                      <button type="button" onClick={() => { setBoostingModalData(null); setBoostUrgency(''); setBoostUrgencyError(''); setBoostSurcharge(createInitialBoostSurchargeState()); setBoostSurchargeError(''); setBoostUsername(''); setBoostPassword(''); setBoostEventCode(''); }} disabled={isGlobalProcessing} className="btn-surface-secondary rounded-full min-h-[44px] px-4 text-sm">Hủy</button>
                       <button
                         type="submit"
                         disabled={isPayDisabled}
                         title={!isGlobalProcessing && !isBoostFormReady ? 'Vui lòng điền và chọn đầy đủ thông tin bắt buộc' : undefined}
-                        className="flex-[2] btn-royal-primary rounded-full text-sm disabled:opacity-40 disabled:grayscale-[30%] disabled:cursor-not-allowed"
+                        className={`flex-1 rounded-full min-h-[44px] text-sm disabled:opacity-40 disabled:grayscale-[30%] disabled:cursor-not-allowed ${
+                          boostPaymentState.effectiveMethod === 'wallet' ? 'btn-mint-success' : 'btn-ember-commerce'
+                        }`}
                       >
                         {isGlobalProcessing ? (
                           <><RefreshCw className="animate-spin" size={16} aria-hidden="true" /> Đang xử lý…</>
+                        ) : boostPaymentState.effectiveMethod === 'wallet' ? (
+                          <><Wallet size={15} aria-hidden="true" /> Thanh toán Ví <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(activePrice)}đ</span></>
+                        ) : boostPaymentState.effectiveMethod === 'hybrid' ? (
+                          <><QrCode size={15} aria-hidden="true" /> <span className="tabular-nums">Ví {new Intl.NumberFormat('vi-VN').format(boostPaymentState.walletAmountToUse)}đ + QR {new Intl.NumberFormat('vi-VN').format(boostPaymentState.qrAmountToPay)}đ</span></>
                         ) : (
-                          <>Thanh toán <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(activePrice)}đ</span></>
+                          <><QrCode size={15} aria-hidden="true" /> Thanh toán QR <span className="tabular-nums">{new Intl.NumberFormat('vi-VN').format(activePrice)}đ</span></>
                         )}
                       </button>
                     </div>
@@ -8956,6 +9465,17 @@ const App = () => {
             </div>
           </div>
         )}
+        <DirectQrCheckoutModal
+          qrSession={directQrSession}
+          onClose={() => {
+            directQrResetCallbackRef.current = null;
+            setDirectQrSession(null);
+          }}
+          onPaid={handleDirectQrPaid}
+          showToast={showToast}
+          copyToClipboard={copyToClipboard}
+        />
+
         {/* Modal Hoá Đơn Mua Thành Công */}
         {successTxData && successTxData.type === 'buy' && (
           <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-[#0B0D11]/70">

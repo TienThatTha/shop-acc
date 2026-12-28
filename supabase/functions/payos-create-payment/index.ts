@@ -245,6 +245,352 @@ function validateAndPriceGameTopup(body: Record<string, any>) {
     packageTitle,
   };
 }
+
+// =========================================================================
+// SHARED HELPERS: MUA ACC / CÀY CUP / CÀY THUÊ QUA MÃ QR PAYOS
+// =========================================================================
+const PAYOS_DIRECT_MIN_AMOUNT = 2000;
+const DIRECT_ORDER_TYPES = ['buy_account', 'cup_boost', 'boost_service'];
+
+const CUP_DEFAULT_TIERS = [
+  { key: 'easy', label: 'Map Dễ', shortLabel: 'Dễ', price: 2000 },
+  { key: 'normal', label: 'Map Thường', shortLabel: 'Thường', price: 4000 },
+  { key: 'hard', label: 'Map Khó', shortLabel: 'Khó', price: 6000 },
+];
+const CUP_ALLOWED_PLATFORMS = new Set(['Zing', 'Facebook']);
+const CUP_MAX_MAPS = 999;
+
+const ZSM_ALIASES = new Set(['zingspeed', 'zingspeed mobile', 'zing speed', 'zsm']);
+const VEHICLE_S_MODELS = ['S12', 'S13', 'S14', 'S15', 'S16', 'S17'];
+const RIDE_PET_OPTIONS = ['Gấu Trúc', 'Rắn', 'Xích Diệm', 'Ngự Thiên', 'Thụy Trạch', 'Khác'];
+const SECRET_PET_OPTIONS = ['Ngọc Tì', 'Huyền Hỏa', 'Sương Mù'];
+const ROMAN_TO_NUM: Record<string, number> = {
+  I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10,
+};
+
+function toRomanServer(n: number): string {
+  return ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n - 1] || String(n);
+}
+
+function parseGameInfoServer(rawGame: unknown): {
+  name: string;
+  allowQuantity: boolean;
+  maxQuantityPerOrder: number;
+} {
+  if (!rawGame) return { name: '', allowQuantity: false, maxQuantityPerOrder: 0 };
+  if (typeof rawGame === 'object' && rawGame !== null) {
+    const obj = rawGame as Record<string, any>;
+    return {
+      name: String(obj.name || '').trim(),
+      allowQuantity: Boolean(obj.allowQuantity),
+      maxQuantityPerOrder: Math.max(0, Math.floor(Number(obj.maxQuantityPerOrder) || 0)),
+    };
+  }
+  if (typeof rawGame === 'string') {
+    const trimmed = rawGame.trim();
+    if (!trimmed) return { name: '', allowQuantity: false, maxQuantityPerOrder: 0 };
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            name: String(parsed.name || trimmed).trim(),
+            allowQuantity: Boolean(parsed.allowQuantity),
+            maxQuantityPerOrder: Math.max(0, Math.floor(Number(parsed.maxQuantityPerOrder) || 0)),
+          };
+        }
+      } catch {
+        // Fallback to raw string
+      }
+    }
+    return { name: trimmed, allowQuantity: false, maxQuantityPerOrder: 0 };
+  }
+  return { name: '', allowQuantity: false, maxQuantityPerOrder: 0 };
+}
+
+function validateUrgencyServer(raw: unknown): {
+  valid: boolean;
+  error?: string;
+  option?: { id: 'urgent' | 'chill'; fullLabel: string };
+} {
+  if (raw === 'urgent') {
+    return { valid: true, option: { id: 'urgent', fullLabel: 'Gấp (chạy ngầm + lives)' } };
+  }
+  if (raw === 'chill') {
+    return { valid: true, option: { id: 'chill', fullLabel: 'Chill đi (chỉ Lives)' } };
+  }
+  return {
+    valid: false,
+    error: 'Vui lòng chọn bạn có cần gấp không: Gấp (chạy ngầm + lives) hoặc Chill đi (chỉ Lives).',
+  };
+}
+
+function sanitizeMapCountServer(value: unknown): number {
+  if (typeof value === 'boolean' || value === null || value === undefined) return 0;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed || !/^\d+$/.test(trimmed)) return 0;
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed)) return 0;
+    return Math.min(CUP_MAX_MAPS, Math.max(0, parsed));
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || !Number.isInteger(value) || value <= 0) return 0;
+    return Math.min(CUP_MAX_MAPS, value);
+  }
+  return 0;
+}
+
+function resolveCupTiersServer(cupService: any) {
+  const options = Array.isArray(cupService?.rankOptions) ? cupService.rankOptions : [];
+  if (options.length === 0) return CUP_DEFAULT_TIERS;
+  return CUP_DEFAULT_TIERS.map((tier) => {
+    const matched = options.find((opt: any) => opt && opt.key === tier.key);
+    const customPrice = Number(matched?.price);
+    if (Number.isFinite(customPrice) && customPrice > 0) {
+      return {
+        ...tier,
+        label: typeof matched?.label === 'string' && matched.label.trim() ? matched.label.trim() : tier.label,
+        price: Math.round(customPrice),
+      };
+    }
+    return tier;
+  });
+}
+
+function requiresBoostSurchargeServer(service: any): boolean {
+  if (!service || typeof service !== 'object') return false;
+  const serviceType = String(service.type || 'rank').trim().toLowerCase();
+  if (serviceType !== 'rank') return false;
+  const gameName = parseGameInfoServer(service.game).name.toLowerCase();
+  return ZSM_ALIASES.has(gameName);
+}
+
+function evaluateBoostSurchargeServer(rawState: any) {
+  const v = rawState?.vehicles && typeof rawState.vehicles === 'object' ? rawState.vehicles : {};
+  const p = rawState?.pets && typeof rawState.pets === 'object' ? rawState.pets : {};
+  const vehicles = {
+    hasT: Boolean(v.hasT),
+    hasSMinus: Boolean(v.hasSMinus),
+    noVehicle: Boolean(v.noVehicle),
+    sModels: Array.isArray(v.sModels) ? v.sModels.filter((m: any) => VEHICLE_S_MODELS.includes(m)) : [],
+  };
+  const pets = {
+    hasRidePet: Boolean(p.hasRidePet),
+    ridePets: Array.isArray(p.ridePets) ? p.ridePets.filter((o: any) => RIDE_PET_OPTIONS.includes(o)) : [],
+    ridePetOther: typeof p.ridePetOther === 'string' ? p.ridePetOther : '',
+    hasSecretPet: Boolean(p.hasSecretPet),
+    secretPets: Array.isArray(p.secretPets) ? p.secretPets.filter((o: any) => SECRET_PET_OPTIONS.includes(o)) : [],
+    noPet: Boolean(p.noPet),
+  };
+
+  if (vehicles.hasT) {
+    const vParts = ['Có xe T'];
+    if (vehicles.hasSMinus) {
+      vParts.push(vehicles.sModels.length > 0 ? `Xe S- (${vehicles.sModels.join(', ')})` : 'Xe S-');
+    }
+    const vehicleSummary = vParts.join(', ');
+    const petSummary = 'Bỏ qua (có xe T)';
+    return {
+      valid: true,
+      skippedStep2: true,
+      percent: 0,
+      error: '',
+      reason: 'Có xe T — miễn phụ thu (0%), bỏ qua bước chọn Pet.',
+      vehicleSummary,
+      petSummary,
+      summary: `${vehicleSummary} · ${petSummary} (0%)`,
+      vehicles,
+      pets: null,
+    };
+  }
+
+  if (!vehicles.hasSMinus && !vehicles.noVehicle) {
+    return { valid: false, error: 'Vui lòng trả lời Câu hỏi 1 về xe của tài khoản.' };
+  }
+  if (vehicles.hasSMinus && vehicles.sModels.length === 0) {
+    return { valid: false, error: 'Vui lòng trả lời Câu hỏi 1.1: chọn ít nhất 1 dòng xe S- (S12 – S17).' };
+  }
+  const vehicleSummary = vehicles.hasSMinus
+    ? `Xe S- (${vehicles.sModels.join(', ')})`
+    : 'Không có xe';
+
+  if (rawState?.step !== 2) {
+    return { valid: false, error: 'Vui lòng hoàn thành bước chọn Pet ở Câu hỏi 2.' };
+  }
+  if (!pets.hasRidePet && !pets.hasSecretPet && !pets.noPet) {
+    return { valid: false, error: 'Vui lòng trả lời Câu hỏi 2 về pet của tài khoản.' };
+  }
+  if (pets.hasRidePet && pets.ridePets.length === 0) {
+    return { valid: false, error: 'Vui lòng trả lời Câu hỏi 2.1: chọn ít nhất 1 pet cưỡi.' };
+  }
+  if (pets.hasRidePet && pets.ridePets.includes('Khác') && !pets.ridePetOther.trim()) {
+    return { valid: false, error: 'Vui lòng ghi rõ tên pet cưỡi khác.' };
+  }
+  if (pets.hasSecretPet && pets.secretPets.length === 0) {
+    return { valid: false, error: 'Vui lòng trả lời Câu hỏi 2.2: chọn ít nhất 1 pet bí cảnh.' };
+  }
+
+  const pParts: string[] = [];
+  if (pets.hasRidePet) {
+    const rideLabels = pets.ridePets.map((item: string) => {
+      if (item === 'Khác') {
+        const cleanOther = pets.ridePetOther.trim();
+        return cleanOther ? `Khác: ${cleanOther}` : 'Khác';
+      }
+      return item;
+    });
+    pParts.push(rideLabels.length > 0 ? `Pet cưỡi (${rideLabels.join(', ')})` : 'Pet cưỡi');
+  }
+  if (pets.hasSecretPet) {
+    pParts.push(pets.secretPets.length > 0 ? `Pet bí cảnh (${pets.secretPets.join(', ')})` : 'Pet bí cảnh');
+  }
+  const petSummary = pParts.length === 0 && pets.noPet ? 'Không có pet' : pParts.join(' + ');
+
+  if (pets.hasRidePet) {
+    return {
+      valid: true, skippedStep2: false, percent: 0, error: '',
+      reason: 'Có pet cưỡi — miễn phụ thu (0%).',
+      vehicleSummary, petSummary, summary: `${vehicleSummary} · ${petSummary} (0%)`, vehicles, pets,
+    };
+  }
+  if (pets.noPet) {
+    return {
+      valid: true, skippedStep2: false, percent: 30, error: '',
+      reason: 'Không có pet nào — phụ thu +30%.',
+      vehicleSummary, petSummary, summary: `${vehicleSummary} · ${petSummary} (+30%)`, vehicles, pets,
+    };
+  }
+
+  const secretCount = pets.secretPets.length;
+  const hasSMinusWithModel = vehicles.hasSMinus && vehicles.sModels.length > 0;
+  let percent = 30;
+  let reason = '';
+  if (hasSMinusWithModel) {
+    percent = secretCount >= 2 ? 15 : 20;
+    reason = `Có xe S- ${secretCount >= 2 ? 'và' : 'nhưng chỉ có'} ${secretCount} pet bí cảnh — phụ thu +${percent}%.`;
+  } else {
+    percent = secretCount >= 2 ? 20 : 30;
+    reason = `Không có xe ${secretCount >= 2 ? 'nhưng có' : 'và chỉ có'} ${secretCount} pet bí cảnh — phụ thu +${percent}%.`;
+  }
+  return {
+    valid: true, skippedStep2: false, percent, error: '', reason,
+    vehicleSummary, petSummary, summary: `${vehicleSummary} · ${petSummary} (+${percent}%)`, vehicles, pets,
+  };
+}
+
+function getRankByPointsServer(points: number, rankTiers: any[] = []): string {
+  if (!Array.isArray(rankTiers) || rankTiers.length === 0) return 'Chưa xếp hạng';
+  if (points == null || points < rankTiers[0].points) return 'Chưa xếp hạng';
+  let currentRank = rankTiers[0].name;
+  for (let i = 0; i < rankTiers.length; i++) {
+    if (points >= rankTiers[i].points) currentRank = rankTiers[i].name;
+    else break;
+  }
+  return currentRank;
+}
+
+function calculateBoostPriceServer(currentPoints: number, targetPoints: number, rankTiers: any[] = []): number {
+  if (!Array.isArray(rankTiers) || rankTiers.length === 0) return 0;
+  if (currentPoints == null || targetPoints == null || currentPoints >= targetPoints) return 0;
+  let totalCost = 0;
+  let remainingPoints = currentPoints;
+  for (let i = 0; i < rankTiers.length; i++) {
+    const tier = rankTiers[i];
+    const nextTier = rankTiers[i + 1];
+    if (remainingPoints >= tier.points && (!nextTier || remainingPoints < nextTier.points)) {
+      const priceForTier = Number(tier.price) || 0;
+      if (!nextTier || targetPoints <= nextTier.points) {
+        totalCost += (targetPoints - remainingPoints) * priceForTier;
+        break;
+      } else {
+        totalCost += (nextTier.points - remainingPoints) * priceForTier;
+        remainingPoints = nextTier.points;
+      }
+    }
+  }
+  return totalCost;
+}
+
+async function requireAuthenticatedUser(req: Request): Promise<{ ok: true; user: any } | { ok: false; status: number; error: string }> {
+  const authHeader = req.headers.get('Authorization') ?? '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    return { ok: false, status: 401, error: 'Vui lòng đăng nhập để thanh toán!' };
+  }
+  const { data: authData, error: authErr } = await supabaseAdmin.auth.getUser(token);
+  const authUser = authData?.user;
+  if (authErr || !authUser?.id) {
+    return { ok: false, status: 401, error: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!' };
+  }
+  const { data: userRow, error: userErr } = await supabaseAdmin
+    .from('users')
+    .select('id, name, phone, balance, rentFund, is_email_verified, is_locked')
+    .eq('id', authUser.id)
+    .maybeSingle();
+  if (userErr || !userRow) {
+    return { ok: false, status: 404, error: 'Không tìm thấy tài khoản người dùng!' };
+  }
+  if (userRow.is_locked) {
+    return { ok: false, status: 403, error: 'Tài khoản của bạn đang bị khóa!' };
+  }
+  if (!userRow.is_email_verified) {
+    return { ok: false, status: 403, error: 'Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!' };
+  }
+  return { ok: true, user: userRow };
+}
+
+async function resolveOptionalAuthenticatedUser(req: Request): Promise<{ ok: true; user: any | null } | { ok: false; status: number; error: string }> {
+  const authHeader = req.headers.get('Authorization') ?? '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    return { ok: true, user: null };
+  }
+  const { data: authData, error: authErr } = await supabaseAdmin.auth.getUser(token);
+  const authUser = authData?.user;
+  if (authErr || !authUser?.id) {
+    return { ok: false, status: 401, error: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!' };
+  }
+  const { data: userRow, error: userErr } = await supabaseAdmin
+    .from('users')
+    .select('id, name, phone, balance, rentFund, is_email_verified, is_locked')
+    .eq('id', authUser.id)
+    .maybeSingle();
+  if (userErr || !userRow) {
+    return { ok: false, status: 404, error: 'Không tìm thấy tài khoản người dùng!' };
+  }
+  if (userRow.is_locked) {
+    return { ok: false, status: 403, error: 'Tài khoản của bạn đang bị khóa!' };
+  }
+  if (!userRow.is_email_verified) {
+    return { ok: false, status: 403, error: 'Vui lòng vào mục Cá nhân để xác thực Email trước khi thanh toán!' };
+  }
+  return { ok: true, user: userRow };
+}
+
+function computeHybridSplit(
+  totalPrice: number,
+  user: any | null,
+  useWalletBalance: boolean
+): { ok: true; walletPortion: number; qrPortion: number; paymentMethod: 'qr' | 'hybrid' } | { ok: false; error: string } {
+  if (!user || !useWalletBalance) {
+    return { ok: true, walletPortion: 0, qrPortion: totalPrice, paymentMethod: 'qr' };
+  }
+  const dbBalance = Math.max(0, Math.floor(Number(user.balance) || 0));
+  if (dbBalance <= 0) {
+    return { ok: true, walletPortion: 0, qrPortion: totalPrice, paymentMethod: 'qr' };
+  }
+  if (dbBalance >= totalPrice) {
+    return { ok: false, error: 'Số dư ví đã đủ thanh toán toàn bộ đơn, vui lòng chọn thanh toán bằng Ví Shop!' };
+  }
+  const maxWalletUsable = totalPrice > PAYOS_DIRECT_MIN_AMOUNT ? totalPrice - PAYOS_DIRECT_MIN_AMOUNT : 0;
+  const walletPortion = Math.min(dbBalance, maxWalletUsable);
+  const qrPortion = totalPrice - walletPortion;
+  if (walletPortion <= 0 || qrPortion < PAYOS_DIRECT_MIN_AMOUNT) {
+    return { ok: true, walletPortion: 0, qrPortion: totalPrice, paymentMethod: 'qr' };
+  }
+  return { ok: true, walletPortion, qrPortion, paymentMethod: 'hybrid' };
+}
 const YT_URL_IN_TITLE_RE =
   /(?:https?:\/\/|www\.|t\.me\/|zalo\.me\/|fb\.com\/|bit\.ly\/|tinyurl\.com\/|\b[a-z0-9-]{2,}\.(?:com|net|org|vn|io|xyz|club|bet|vip|win|info|top|co|me)\b)/i;
 const YT_PHONE_IN_TITLE_RE = /(?:\+?84|0)(?:[\s.\-_]*\d){8,10}\b/;
@@ -725,6 +1071,275 @@ serve(async (req) => {
       });
     }
 
+    if (purpose === 'direct_order_status') {
+      const auth = await resolveOptionalAuthenticatedUser(req);
+      const authUser = auth.ok ? auth.user : null;
+
+      // Batch lookup for guest boosting order history sync (NEVER returns buy_account or passwords)
+      if (Array.isArray(body.orderCodes)) {
+        const codes = body.orderCodes
+          .map((c: unknown) => Number(c))
+          .filter((n: number) => Number.isFinite(n) && Number.isInteger(n) && n > 0)
+          .slice(0, 15);
+        if (codes.length === 0) {
+          return new Response(JSON.stringify({ ok: true, items: [] }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 200,
+          });
+        }
+        const depIds = codes.map((c: number) => `PAYOS_${c}`);
+        const reqIds = codes.map((c: number) => `BST_QR_${c}`);
+        const [{ data: depRows }, { data: boostRows }] = await Promise.all([
+          supabaseAdmin
+            .from('deposit_requests')
+            .select('id, type, status, amount, details, created_at')
+            .in('id', depIds)
+            .in('type', ['cup_boost', 'boost_service']),
+          supabaseAdmin
+            .from('boosting_requests')
+            .select('id, status, date, boostingTitle, created_at')
+            .in('id', reqIds),
+        ]);
+        const depMap = new Map((depRows || []).map((r: any) => [r.id, r]));
+        const boostMap = new Map((boostRows || []).map((r: any) => [r.id, r]));
+        const items = codes.map((code: number) => {
+          const dep = depMap.get(`PAYOS_${code}`);
+          const reqId = `BST_QR_${code}`;
+          const boost = boostMap.get(reqId);
+          let meta: Record<string, any> = {};
+          if (dep?.details && typeof dep.details === 'string') {
+            try { meta = JSON.parse(dep.details) || {}; } catch { meta = {}; }
+          }
+          return {
+            orderCode: code,
+            reqId: String(meta.reqId || reqId),
+            type: dep?.type || 'boost_service',
+            paid: dep?.status === 'Thành công',
+            orderStatus: boost?.status || null,
+            amount: Number(meta.totalAmount || meta.amount || dep?.amount || 0),
+            packageTitle: String(boost?.boostingTitle || meta.packageTitle || ''),
+            username: String(meta.username || ''),
+            loginMethod: String(meta.loginMethod || ''),
+            urgencyLabel: String(meta.urgencyLabel || ''),
+            surchargeSummary: String(meta.surchargeSummary || ''),
+            date: String(boost?.date || ''),
+          };
+        });
+        return new Response(JSON.stringify({ ok: true, items }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        });
+      }
+
+      const orderCode = Number(body.orderCode);
+      if (!Number.isFinite(orderCode) || !Number.isInteger(orderCode) || orderCode <= 0) {
+        return new Response(JSON.stringify({ ok: false, error: 'Thiếu mã đơn orderCode hợp lệ.' }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 400,
+        });
+      }
+
+      const { data: dep } = await supabaseAdmin
+        .from('deposit_requests')
+        .select('id, userId, type, status, amount, details, created_at')
+        .eq('id', `PAYOS_${orderCode}`)
+        .in('type', DIRECT_ORDER_TYPES)
+        .maybeSingle();
+
+      if (!dep) {
+        return new Response(JSON.stringify({ ok: false, error: 'Không tìm thấy đơn thanh toán.' }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 404,
+        });
+      }
+
+      let meta: Record<string, any> = {};
+      if (dep.details && typeof dep.details === 'string') {
+        try { meta = JSON.parse(dep.details) || {}; } catch { meta = {}; }
+      }
+
+      if (dep.type === 'buy_account') {
+        if (!authUser || dep.userId !== authUser.id) {
+          return new Response(JSON.stringify({ ok: false, error: 'Không có quyền truy cập đơn hàng này.' }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: authUser ? 403 : 401,
+          });
+        }
+
+        if (
+          dep.status === 'Đã hoàn ví' ||
+          meta.outcome === 'refunded_out_of_stock' ||
+          meta.outcome === 'refunded_insufficient_wallet'
+        ) {
+          const { data: freshUser } = await supabaseAdmin
+            .from('users')
+            .select('balance')
+            .eq('id', authUser.id)
+            .maybeSingle();
+          return new Response(JSON.stringify({
+            ok: true,
+            paid: true,
+            type: dep.type,
+            orderCode,
+            outcome: meta.outcome || 'refunded_out_of_stock',
+            refundedToWallet: true,
+            amount: Number(dep.amount || meta.qrPortion || meta.totalPrice || 0),
+            totalAmount: Number(meta.totalPrice || dep.amount || 0),
+            walletAmount: Number(meta.walletPortion) || 0,
+            qrAmount: Number(meta.qrPortion || dep.amount || 0),
+            accountCode: meta.accountCode || '',
+            newBalance: freshUser ? Number(freshUser.balance) || 0 : Number(authUser.balance) || 0,
+            refundReason: String(meta.refundReason || 'Tài khoản đã được mua bởi khách khác ngay trước đó'),
+          }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 200,
+          });
+        }
+
+        if (dep.status === 'Thành công' && meta.outcome === 'fulfilled') {
+          const txId = String(meta.txId || `TX_BUY_QR_${orderCode}`);
+          let accountData: Record<string, any> = {
+            id: meta.accountId,
+            code: meta.accountCode || '',
+            title: meta.accountTitle || '',
+            price: Number(meta.unitPrice) || 0,
+            accUsername: '',
+            accPassword: '',
+            accEmail: '',
+            accPhone: '',
+          };
+          const [{ data: txRow }, { data: accRow }, { data: freshUser }] = await Promise.all([
+            supabaseAdmin.from('transactions').select('accDetails').eq('id', txId).maybeSingle(),
+            supabaseAdmin.from('accounts').select('id, code, title, price, accUsername, accPassword, accEmail, accPhone').eq('id', meta.accountId).maybeSingle(),
+            supabaseAdmin.from('users').select('balance').eq('id', authUser.id).maybeSingle(),
+          ]);
+          const txAcc = txRow?.accDetails && typeof txRow.accDetails === 'object' ? txRow.accDetails : {};
+          if (accRow) {
+            accountData = {
+              id: accRow.id,
+              code: accRow.code || meta.accountCode || '',
+              title: accRow.title || meta.accountTitle || '',
+              price: Number(accRow.price ?? meta.unitPrice) || 0,
+              accUsername: accRow.accUsername || txAcc.username || '',
+              accPassword: accRow.accPassword || txAcc.password || '',
+              accEmail: accRow.accEmail || txAcc.email || '',
+              accPhone: accRow.accPhone || txAcc.phone || '',
+            };
+          } else if (txAcc && typeof txAcc === 'object') {
+            accountData = {
+              ...accountData,
+              accUsername: txAcc.username || '',
+              accPassword: txAcc.password || '',
+              accEmail: txAcc.email || '',
+              accPhone: txAcc.phone || '',
+            };
+          }
+          return new Response(JSON.stringify({
+            ok: true,
+            paid: true,
+            type: dep.type,
+            orderCode,
+            outcome: 'fulfilled',
+            amount: Number(meta.totalPrice || dep.amount || 0),
+            totalAmount: Number(meta.totalPrice || dep.amount || 0),
+            walletAmount: Number(meta.walletPortion) || 0,
+            qrAmount: Number(meta.qrPortion || dep.amount || 0),
+            paymentMethod: String(meta.paymentMethod || 'qr'),
+            newBalance: freshUser ? Number(freshUser.balance) || 0 : Number(authUser.balance) || 0,
+            quantity: Math.max(1, Number(meta.quantity) || 1),
+            accountData,
+          }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+            status: 200,
+          });
+        }
+
+        return new Response(JSON.stringify({
+          ok: true,
+          paid: false,
+          type: dep.type,
+          orderCode,
+          outcome: 'pending',
+          amount: Number(dep.amount || meta.qrPortion || meta.totalPrice || 0),
+        }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        });
+      }
+
+      // cup_boost / boost_service (hỗ trợ cả khách vãng lai & khách đăng nhập, không bao giờ trả password)
+      const isOwner = Boolean(authUser && dep.userId === authUser.id);
+      if (dep.status === 'Đã hoàn ví' || meta.outcome === 'refunded_insufficient_wallet') {
+        let newBalance: number | undefined;
+        if (isOwner && authUser) {
+          const { data: freshUser } = await supabaseAdmin
+            .from('users')
+            .select('balance')
+            .eq('id', authUser.id)
+            .maybeSingle();
+          newBalance = freshUser ? Number(freshUser.balance) || 0 : Number(authUser.balance) || 0;
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          paid: true,
+          type: dep.type,
+          orderCode,
+          outcome: 'refunded_insufficient_wallet',
+          refundedToWallet: true,
+          amount: Number(dep.amount || meta.qrPortion || 0),
+          qrAmount: Number(dep.amount || meta.qrPortion || 0),
+          walletAmount: Number(meta.walletPortion) || 0,
+          ...(newBalance !== undefined ? { newBalance } : {}),
+          refundReason: String(meta.refundReason || 'Số dư ví đã thay đổi trước khi hoàn tất chuyển khoản QR'),
+        }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          status: 200,
+        });
+      }
+
+      const reqId = String(meta.reqId || `BST_QR_${orderCode}`);
+      const { data: boostRow } = await supabaseAdmin
+        .from('boosting_requests')
+        .select('status, date')
+        .eq('id', reqId)
+        .maybeSingle();
+
+      let newBalance: number | undefined;
+      if (dep.status === 'Thành công' && isOwner && authUser && Number(meta.walletPortion) > 0) {
+        const { data: freshUser } = await supabaseAdmin
+          .from('users')
+          .select('balance')
+          .eq('id', authUser.id)
+          .maybeSingle();
+        newBalance = freshUser ? Number(freshUser.balance) || 0 : Number(authUser.balance) || 0;
+      }
+
+      return new Response(JSON.stringify({
+        ok: true,
+        paid: dep.status === 'Thành công',
+        type: dep.type,
+        orderCode,
+        outcome: dep.status === 'Thành công' ? 'fulfilled' : 'pending',
+        reqId,
+        orderStatus: boostRow?.status || null,
+        date: String(boostRow?.date || ''),
+        amount: Number(meta.totalAmount || meta.amount || dep.amount || 0),
+        totalAmount: Number(meta.totalAmount || meta.amount || dep.amount || 0),
+        qrAmount: Number(meta.qrPortion || dep.amount || 0),
+        walletAmount: Number(meta.walletPortion) || 0,
+        paymentMethod: String(meta.paymentMethod || 'qr'),
+        ...(newBalance !== undefined ? { newBalance } : {}),
+        packageTitle: String(meta.packageTitle || ''),
+        username: String(meta.username || ''),
+        urgencyLabel: String(meta.urgencyLabel || ''),
+        surchargeSummary: String(meta.surchargeSummary || ''),
+        loginMethod: String(meta.loginMethod || ''),
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200,
+      });
+    }
+
     if (purpose === 'game_topup_status') {
       const rawCodes: unknown[] = Array.isArray(body.orderCodes)
         ? body.orderCodes
@@ -1149,6 +1764,624 @@ serve(async (req) => {
       Deno.env.get('PAYOS_CHECKSUM_KEY') ?? ''
     );
     const orderCode = Number(String(Date.now()).slice(-9));
+
+    if (purpose === 'buy_account') {
+      const auth = await requireAuthenticatedUser(req);
+      if (!auth.ok) {
+        return new Response(JSON.stringify({ error: auth.error }), {
+          status: auth.status,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const accountId = String(body.accountId || '').trim();
+      if (!accountId) {
+        return new Response(JSON.stringify({ error: 'Thiếu mã tài khoản cần mua.' }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const { data: acc, error: accErr } = await supabaseAdmin
+        .from('accounts')
+        .select('id, code, title, price, stock, is_sold, game')
+        .eq('id', accountId)
+        .maybeSingle();
+      if (accErr || !acc) {
+        return new Response(JSON.stringify({ error: 'Tài khoản không tồn tại!' }), {
+          status: 404,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (acc.is_sold) {
+        return new Response(JSON.stringify({ error: 'Tài khoản này đã được mua!' }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const gameInfo = parseGameInfoServer(acc.game);
+      let qty = Math.floor(Number(body.quantity) || 1);
+      if (!Number.isFinite(qty) || qty < 1) qty = 1;
+      if (!gameInfo.allowQuantity) qty = 1;
+      if (gameInfo.maxQuantityPerOrder > 0 && qty > gameInfo.maxQuantityPerOrder) {
+        return new Response(JSON.stringify({ error: `Chỉ được mua tối đa ${gameInfo.maxQuantityPerOrder} tài khoản mỗi lần!` }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const currentStock = acc.stock !== null && acc.stock !== undefined ? Number(acc.stock) : 1;
+      if (currentStock < qty) {
+        return new Response(JSON.stringify({ error: 'Không đủ số lượng tồn kho!' }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const unitPrice = Math.round(Number(acc.price) || 0);
+      const totalPrice = unitPrice * qty;
+      const split = computeHybridSplit(totalPrice, auth.user, Boolean(body.useWalletBalance));
+      if (!split.ok) {
+        return new Response(JSON.stringify({ error: split.error }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (split.qrPortion < PAYOS_DIRECT_MIN_AMOUNT) {
+        return new Response(JSON.stringify({ error: `Thanh toán QR yêu cầu tối thiểu ${PAYOS_DIRECT_MIN_AMOUNT.toLocaleString('vi-VN')}đ.` }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const userName = String(auth.user.name || auth.user.phone || 'Khách');
+      const paymentLinkRes = await payos.createPaymentLink({
+        orderCode,
+        amount: split.qrPortion,
+        description: `MUAACC ${orderCode}`,
+        returnUrl: returnUrl || 'https://shoptiengaming.com',
+        cancelUrl: cancelUrl || 'https://shoptiengaming.com',
+      });
+
+      const { error: insertDepErr } = await supabaseAdmin.from('deposit_requests').insert([{
+        id: `PAYOS_${orderCode}`,
+        userId: auth.user.id,
+        user: userName,
+        amount: split.qrPortion,
+        bonusAmount: 0,
+        voucherSpins: 0,
+        voucherCode: null,
+        details: JSON.stringify({
+          purpose: 'buy_account',
+          orderCode,
+          userId: auth.user.id,
+          userName,
+          accountId: acc.id,
+          accountCode: acc.code,
+          accountTitle: acc.title || '',
+          quantity: qty,
+          unitPrice,
+          totalPrice,
+          walletPortion: split.walletPortion,
+          qrPortion: split.qrPortion,
+          paymentMethod: split.paymentMethod,
+          created_ts: Date.now(),
+        }),
+        status: 'Chờ duyệt',
+        type: 'buy_account',
+        created_at: new Date().toISOString(),
+      }]);
+      if (insertDepErr) {
+        return new Response(JSON.stringify({ error: 'Không thể lưu yêu cầu thanh toán QR: ' + insertDepErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        ...paymentLinkRes,
+        orderCode,
+        amount: split.qrPortion,
+        totalAmount: totalPrice,
+        walletAmount: split.walletPortion,
+        qrAmount: split.qrPortion,
+        paymentMethod: split.paymentMethod,
+        accountCode: acc.code,
+        accountTitle: acc.title || '',
+        quantity: qty,
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200,
+      });
+    }
+
+    if (purpose === 'cup_boost') {
+      const auth = await resolveOptionalAuthenticatedUser(req);
+      if (!auth.ok) {
+        return new Response(JSON.stringify({ error: auth.error }), {
+          status: auth.status,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      let cupService: any = null;
+      if (body.cupServiceId !== undefined && body.cupServiceId !== null && String(body.cupServiceId).trim() !== '') {
+        const { data: byId } = await supabaseAdmin
+          .from('boosting')
+          .select('*')
+          .eq('id', body.cupServiceId)
+          .maybeSingle();
+        if (byId) cupService = byId;
+      }
+      if (!cupService) {
+        const { data: byType } = await supabaseAdmin
+          .from('boosting')
+          .select('*')
+          .eq('type', 'cup')
+          .limit(1)
+          .maybeSingle();
+        if (byType) cupService = byType;
+      }
+
+      const tiers = resolveCupTiersServer(cupService);
+      const rawCounts = body.counts && typeof body.counts === 'object' ? body.counts : {};
+      const items = tiers.map((tier) => {
+        const count = sanitizeMapCountServer(rawCounts[tier.key]);
+        const unitPrice = Math.max(0, Math.round(Number(tier.price) || 0));
+        return {
+          key: tier.key,
+          label: tier.label,
+          shortLabel: tier.shortLabel || tier.label,
+          unitPrice,
+          count,
+          subtotal: count * unitPrice,
+        };
+      });
+      const totalMaps = items.reduce((s, it) => s + it.count, 0);
+      const totalPrice = items.reduce((s, it) => s + it.subtotal, 0);
+      const summaryText = items.filter((it) => it.count > 0).map((it) => `${it.count} ${it.shortLabel}`).join(', ');
+
+      if (totalMaps <= 0 || totalPrice <= 0) {
+        return new Response(JSON.stringify({ error: 'Vui lòng nhập ít nhất 1 map bị thiếu cup cần cày.' }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const loginMethod = String(body.loginMethod || '').trim();
+      if (!CUP_ALLOWED_PLATFORMS.has(loginMethod)) {
+        return new Response(JSON.stringify({ error: 'Vui lòng chọn nền tảng đăng nhập Zing hoặc Facebook.' }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const username = typeof body.username === 'string' ? body.username.trim() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!username || !password.trim()) {
+        return new Response(JSON.stringify({ error: 'Vui lòng nhập đầy đủ tài khoản và mật khẩu.' }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const urgencyCheck = validateUrgencyServer(body.urgency);
+      if (!urgencyCheck.valid || !urgencyCheck.option) {
+        return new Response(JSON.stringify({ error: urgencyCheck.error }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const split = computeHybridSplit(totalPrice, auth.user, Boolean(body.useWalletBalance));
+      if (!split.ok) {
+        return new Response(JSON.stringify({ error: split.error }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (split.qrPortion < PAYOS_DIRECT_MIN_AMOUNT) {
+        return new Response(JSON.stringify({ error: `Thanh toán QR yêu cầu tối thiểu ${PAYOS_DIRECT_MIN_AMOUNT.toLocaleString('vi-VN')}đ.` }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const isGuest = !auth.user;
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+      const baseTitle = typeof cupService?.title === 'string' && cupService.title.trim() ? cupService.title.trim() : 'Cày Cup theo map';
+      const packageTitle = `${baseTitle} [${summaryText} — ${totalMaps} map]`;
+      const cupMaps = Object.fromEntries(items.map((it) => [it.key, it.count]));
+      const unitPrices = Object.fromEntries(items.map((it) => [it.key, it.unitPrice]));
+      const resolvedUserId = isGuest ? null : auth.user.id;
+      const depositUserId = isGuest ? 'BOOST_QR_GUEST' : auth.user.id;
+      const userName = isGuest
+        ? `Khách QR (${username.slice(0, 24)})`
+        : String(auth.user.name || auth.user.phone || 'Khách');
+      const reqId = `BST_QR_${orderCode}`;
+
+      const paymentLinkRes = await payos.createPaymentLink({
+        orderCode,
+        amount: split.qrPortion,
+        description: `CAYCUP ${orderCode}`,
+        returnUrl: returnUrl || 'https://shoptiengaming.com/cay-thue',
+        cancelUrl: cancelUrl || 'https://shoptiengaming.com/cay-thue',
+      });
+
+      const { error: insertDepErr } = await supabaseAdmin.from('deposit_requests').insert([{
+        id: `PAYOS_${orderCode}`,
+        userId: depositUserId,
+        user: userName,
+        amount: split.qrPortion,
+        bonusAmount: 0,
+        voucherSpins: 0,
+        voucherCode: null,
+        details: JSON.stringify({
+          purpose: 'cup_boost',
+          orderCode,
+          reqId,
+          isGuest,
+          userId: resolvedUserId,
+          userName,
+          boostingId: Number(cupService?.id) || 900001,
+          packageTitle,
+          serviceType: 'cup',
+          loginMethod,
+          username,
+          password,
+          note,
+          amount: totalPrice,
+          totalAmount: totalPrice,
+          walletPortion: split.walletPortion,
+          qrPortion: split.qrPortion,
+          paymentMethod: split.paymentMethod,
+          quantity: totalMaps,
+          cupMaps,
+          totalMaps,
+          cupSummary: summaryText,
+          unitPrices,
+          urgency: urgencyCheck.option.id,
+          urgencyLabel: urgencyCheck.option.fullLabel,
+          created_ts: Date.now(),
+        }),
+        status: 'Chờ duyệt',
+        type: 'cup_boost',
+        created_at: new Date().toISOString(),
+      }]);
+      if (insertDepErr) {
+        return new Response(JSON.stringify({ error: 'Không thể lưu yêu cầu thanh toán QR: ' + insertDepErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        ...paymentLinkRes,
+        orderCode,
+        reqId,
+        isGuest,
+        amount: split.qrPortion,
+        totalAmount: totalPrice,
+        walletAmount: split.walletPortion,
+        qrAmount: split.qrPortion,
+        paymentMethod: split.paymentMethod,
+        packageTitle,
+        urgencyLabel: urgencyCheck.option.fullLabel,
+        loginMethod,
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200,
+      });
+    }
+
+    if (purpose === 'boost_service') {
+      const auth = await resolveOptionalAuthenticatedUser(req);
+      if (!auth.ok) {
+        return new Response(JSON.stringify({ error: auth.error }), {
+          status: auth.status,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const boostingId = body.boostingId;
+      if (boostingId === undefined || boostingId === null || String(boostingId).trim() === '') {
+        return new Response(JSON.stringify({ error: 'Thiếu mã dịch vụ cày thuê.' }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const { data: service, error: svcErr } = await supabaseAdmin
+        .from('boosting')
+        .select('*')
+        .eq('id', boostingId)
+        .maybeSingle();
+      if (svcErr || !service) {
+        return new Response(JSON.stringify({ error: 'Dịch vụ cày thuê không tồn tại!' }), {
+          status: 404,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const rankOptions = Array.isArray(service.rankOptions) ? service.rankOptions : [];
+      const hasOptions = rankOptions.length > 0;
+      const selectedBoostRank = Math.max(
+        0,
+        Math.min(Math.max(0, rankOptions.length - 1), Math.floor(Number(body.selectedBoostRank) || 0))
+      );
+      const currentOption = hasOptions ? rankOptions[selectedBoostRank] : null;
+      const optionInputType = currentOption?.inputType || 'bac';
+      const currentOptionName = currentOption?.rank || '';
+      const perUnitPrice = Number(currentOption?.price || service.price) || 0;
+      const comboPrice = Number(currentOption?.comboPrice) || 0;
+      const maxPoints = Number(currentOption?.maxPoints) || 0;
+      const basePoints = Number(currentOption?.basePoints) || 0;
+      const absoluteMaxPoints = basePoints > 0 ? basePoints + maxPoints : maxPoints;
+      const optTierCount = Number(currentOption?.tierCount) || 1;
+      const tierList = Array.from({ length: optTierCount }, (_, i) => toRomanServer(optTierCount - i));
+      const boostSubTier = String(body.boostSubTier || '');
+      const boostCurrentPointsRaw = body.boostCurrentPoints === undefined || body.boostCurrentPoints === null ? '' : String(body.boostCurrentPoints);
+      const boostTargetPointsRaw = body.boostTargetPoints === undefined || body.boostTargetPoints === null ? '' : String(body.boostTargetPoints);
+
+      const titlePointsMatch = String(service.title || '').match(/(\d+)\s*(?:Points?|pt)/i);
+      const titleTargetPoints = titlePointsMatch ? parseInt(titlePointsMatch[1], 10) : 0;
+      const optionPointsMatch = String(currentOptionName).match(/(\d+)\s*(?:Points?|pt)/i);
+      const optionMinPoints = optionPointsMatch ? parseInt(optionPointsMatch[1], 10) : 0;
+
+      const isPointBased = hasOptions && rankOptions[0].points !== undefined;
+      const isRankCumulative = isPointBased && (
+        rankOptions.some((opt: any) => /(?<![\p{L}\p{N}_])(I|II|III|IV|V|VI|VII|VIII|IX|X)(?![\p{L}\p{N}_])/u.test(opt.name || '')) ||
+        rankOptions.every((opt: any, i: number) => opt.points === i)
+      );
+
+      let activePrice = Number(service.price) || 0;
+      if (isPointBased) {
+        const currentPts = parseInt(boostCurrentPointsRaw, 10);
+        const targetPts = parseInt(boostTargetPointsRaw, 10);
+        if (isNaN(currentPts) || isNaN(targetPts) || boostCurrentPointsRaw === '' || boostTargetPointsRaw === '') {
+          return new Response(JSON.stringify({ error: 'Vui lòng chọn đầy đủ mốc hiện tại và mục tiêu.' }), {
+            status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        if (currentPts >= targetPts) {
+          return new Response(JSON.stringify({ error: isRankCumulative ? 'Rank mục tiêu phải cao hơn rank hiện tại!' : 'Điểm mục tiêu phải lớn hơn điểm hiện tại!' }), {
+            status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        activePrice = calculateBoostPriceServer(currentPts, targetPts, rankOptions);
+      } else if (hasOptions && currentOption) {
+        if (optionInputType === 'bac') {
+          if (optTierCount <= 1) {
+            activePrice = perUnitPrice;
+          } else {
+            const maxTierLabel = toRomanServer(optTierCount);
+            const selectedTierIdx = tierList.indexOf(boostSubTier);
+            if (boostSubTier === maxTierLabel || selectedTierIdx === 0 || selectedTierIdx === -1) {
+              activePrice = comboPrice || perUnitPrice;
+            } else {
+              const stepsRemaining = ROMAN_TO_NUM[boostSubTier] || 1;
+              activePrice = perUnitPrice * stepsRemaining;
+            }
+          }
+        } else {
+          const currentPts = parseInt(boostCurrentPointsRaw, 10) || 0;
+          const targetPts = titleTargetPoints || absoluteMaxPoints || 0;
+          const lowerBound = basePoints > 0 ? basePoints : (optionMinPoints > 0 ? optionMinPoints : 0);
+          if (currentPts <= 0 || targetPts <= 0) {
+            return new Response(JSON.stringify({ error: 'Vui lòng nhập điểm hiện tại hợp lệ.' }), {
+              status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
+          if (lowerBound > 0 && currentPts < lowerBound) {
+            return new Response(JSON.stringify({ error: `Điểm phải từ ${lowerBound.toLocaleString('vi-VN')} trở lên.` }), {
+              status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
+          if (currentPts >= targetPts) {
+            return new Response(JSON.stringify({ error: `Bạn đã vượt mốc ${targetPts.toLocaleString('vi-VN')} điểm, hãy chọn gói cao hơn!` }), {
+              status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
+          activePrice = perUnitPrice * Math.max(0, targetPts - currentPts);
+        }
+      }
+
+      if (Number(service.discountPercent) > 0 && activePrice > 0) {
+        const discountAmt = Math.floor(activePrice * (Number(service.discountPercent) / 100));
+        activePrice = activePrice - discountAmt;
+      }
+
+      const gameInfo = parseGameInfoServer(service.game);
+      let boostQuantity = 1;
+      if (service.allow_quantity) {
+        boostQuantity = Math.max(1, Math.floor(Number(body.boostQuantity) || 1));
+        if (gameInfo.maxQuantityPerOrder > 0 && boostQuantity > gameInfo.maxQuantityPerOrder) {
+          boostQuantity = gameInfo.maxQuantityPerOrder;
+        }
+        if (boostQuantity > 1) activePrice = activePrice * boostQuantity;
+      }
+
+      const needsSurcharge = requiresBoostSurchargeServer(service);
+      const basePrice = activePrice;
+      let surchargePayload: Record<string, any> = {};
+      let surchargeSummaryText = '';
+      if (needsSurcharge) {
+        const scEval = evaluateBoostSurchargeServer(body.surchargeState);
+        if (!scEval.valid) {
+          return new Response(JSON.stringify({ error: scEval.error || 'Vui lòng hoàn thành thông tin phụ thu!' }), {
+            status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        const scPct = Math.max(0, Number(scEval.percent) || 0);
+        const scAmount = basePrice > 0 && scPct > 0 ? Math.round(basePrice * (scPct / 100)) : 0;
+        activePrice = basePrice + scAmount;
+        surchargeSummaryText = scEval.summary || '';
+        surchargePayload = {
+          surcharge: {
+            percent: scPct,
+            amount: scAmount,
+            basePrice,
+            vehicleSummary: scEval.vehicleSummary,
+            petSummary: scEval.petSummary,
+            summary: scEval.summary,
+            reason: scEval.reason,
+            vehicles: scEval.vehicles,
+            pets: scEval.pets,
+          },
+          surchargePercent: scPct,
+          surchargeAmount: scAmount,
+          surchargeSummary: scEval.summary,
+        };
+      }
+
+      activePrice = Math.round(activePrice);
+      if (activePrice <= 0) {
+        return new Response(JSON.stringify({ error: 'Phí thanh toán không hợp lệ (0đ). Vui lòng kiểm tra lại thông tin điểm hoặc bậc.' }), {
+          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (activePrice < PAYOS_DIRECT_MIN_AMOUNT) {
+        return new Response(JSON.stringify({ error: `Thanh toán QR yêu cầu tối thiểu ${PAYOS_DIRECT_MIN_AMOUNT.toLocaleString('vi-VN')}đ.` }), {
+          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const urgencyCheck = validateUrgencyServer(body.urgency);
+      if (!urgencyCheck.valid || !urgencyCheck.option) {
+        return new Response(JSON.stringify({ error: urgencyCheck.error }), {
+          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const isEventNoLogin = service.type === 'event' && service.require_login === false;
+      const loginMethod = isEventNoLogin ? 'Không Cần' : String(body.loginMethod || 'Garena').trim();
+      const username = isEventNoLogin
+        ? String(body.eventCode || '').trim()
+        : String(body.username || '').trim();
+      const password = isEventNoLogin ? 'Bảo Mật Bằng Mã' : String(body.password || '');
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+
+      if (isEventNoLogin ? !username : (!username || !password.trim())) {
+        return new Response(JSON.stringify({ error: 'Vui lòng điền đầy đủ thông tin tài khoản bàn giao!' }), {
+          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      let packageTitle = String(service.title || 'Dịch vụ cày thuê');
+      const targetPtsForTitle = titleTargetPoints || maxPoints || 0;
+      if (isRankCumulative) {
+        const cPts = parseInt(boostCurrentPointsRaw, 10);
+        const tPts = parseInt(boostTargetPointsRaw, 10);
+        if (!isNaN(cPts) && !isNaN(tPts)) {
+          packageTitle = `${service.title} [${getRankByPointsServer(cPts, rankOptions)} -> ${getRankByPointsServer(tPts, rankOptions)}]`;
+        }
+      } else if (isPointBased) {
+        const cPts = parseInt(boostCurrentPointsRaw, 10) || 0;
+        const tPts = parseInt(boostTargetPointsRaw, 10) || 0;
+        packageTitle = `${service.title} [${cPts} điểm -> ${tPts} điểm]`;
+      } else if (hasOptions && currentOption) {
+        const rankDetail = optionInputType === 'bac'
+          ? `Bậc ${boostSubTier}${boostSubTier === 'V' ? ' (Combo)' : ''}`
+          : (boostCurrentPointsRaw && parseInt(boostCurrentPointsRaw, 10) > 0
+            ? `${boostCurrentPointsRaw} điểm → ${targetPtsForTitle.toLocaleString('vi-VN')} điểm`
+            : 'Combo');
+        packageTitle = `${service.title} [${rankDetail}]`;
+      }
+      if (service.allow_quantity && boostQuantity > 1) {
+        packageTitle += ` (x${boostQuantity})`;
+      }
+
+      const split = computeHybridSplit(activePrice, auth.user, Boolean(body.useWalletBalance));
+      if (!split.ok) {
+        return new Response(JSON.stringify({ error: split.error }), {
+          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (split.qrPortion < PAYOS_DIRECT_MIN_AMOUNT) {
+        return new Response(JSON.stringify({ error: `Thanh toán QR yêu cầu tối thiểu ${PAYOS_DIRECT_MIN_AMOUNT.toLocaleString('vi-VN')}đ.` }), {
+          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const isGuest = !auth.user;
+      const resolvedUserId = isGuest ? null : auth.user.id;
+      const depositUserId = isGuest ? 'BOOST_QR_GUEST' : auth.user.id;
+      const userName = isGuest
+        ? `Khách QR (${username.slice(0, 24)})`
+        : String(auth.user.name || auth.user.phone || 'Khách');
+      const reqId = `BST_QR_${orderCode}`;
+
+      const paymentLinkRes = await payos.createPaymentLink({
+        orderCode,
+        amount: split.qrPortion,
+        description: `CAYTHUE ${orderCode}`,
+        returnUrl: returnUrl || 'https://shoptiengaming.com/cay-thue',
+        cancelUrl: cancelUrl || 'https://shoptiengaming.com/cay-thue',
+      });
+
+      const { error: insertDepErr } = await supabaseAdmin.from('deposit_requests').insert([{
+        id: `PAYOS_${orderCode}`,
+        userId: depositUserId,
+        user: userName,
+        amount: split.qrPortion,
+        bonusAmount: 0,
+        voucherSpins: 0,
+        voucherCode: null,
+        details: JSON.stringify({
+          purpose: 'boost_service',
+          orderCode,
+          reqId,
+          isGuest,
+          userId: resolvedUserId,
+          userName,
+          boostingId: service.id,
+          packageTitle,
+          serviceType: service.type || 'rank',
+          loginMethod,
+          username,
+          password,
+          note,
+          amount: activePrice,
+          totalAmount: activePrice,
+          walletPortion: split.walletPortion,
+          qrPortion: split.qrPortion,
+          paymentMethod: split.paymentMethod,
+          quantity: service.allow_quantity ? boostQuantity : 1,
+          urgency: urgencyCheck.option.id,
+          urgencyLabel: urgencyCheck.option.fullLabel,
+          surchargeSummary: surchargeSummaryText,
+          ...surchargePayload,
+          created_ts: Date.now(),
+        }),
+        status: 'Chờ duyệt',
+        type: 'boost_service',
+        created_at: new Date().toISOString(),
+      }]);
+      if (insertDepErr) {
+        return new Response(JSON.stringify({ error: 'Không thể lưu yêu cầu thanh toán QR: ' + insertDepErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        ...paymentLinkRes,
+        orderCode,
+        reqId,
+        isGuest,
+        amount: split.qrPortion,
+        totalAmount: activePrice,
+        walletAmount: split.walletPortion,
+        qrAmount: split.qrPortion,
+        paymentMethod: split.paymentMethod,
+        packageTitle,
+        urgencyLabel: urgencyCheck.option.fullLabel,
+        surchargeSummary: surchargeSummaryText,
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        status: 200,
+      });
+    }
 
     if (purpose === 'game_topup') {
       const validated = validateAndPriceGameTopup(body);
