@@ -39,11 +39,12 @@ import {
   buildGameTopupHistoryEntries,
   buildGameTopupOrderTitle,
   calculateGameTopupPricing,
-  getGameTopupPackage,
+  calculateMultiPackageTopupPricing,
+  getGameTopupOrderItems,
   parseTransactionAccDetails,
   resolveGameTopupPaymentState,
+  sanitizePackageQuantity,
   sanitizeStockpilePoints,
-  sanitizeTopupQuantity,
   validateGameTopupInput,
 } from '../utils/gameTopupHelpers';
 
@@ -130,8 +131,7 @@ export default function GameTopupScreen({
   onOpenHistory,
 }) {
   const [topupMode, setTopupMode] = useState('package'); // 'package' | 'point'
-  const [packageId, setPackageId] = useState('pack_100');
-  const [quantity, setQuantity] = useState(1);
+  const [packageQuantities, setPackageQuantities] = useState({});
   const [stockpilePoints, setStockpilePoints] = useState('500');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -146,8 +146,12 @@ export default function GameTopupScreen({
   const [qrSuccessData, setQrSuccessData] = useState(null);
   const [guestOrders, setGuestOrders] = useState(() => loadGuestOrders());
 
-  const selectedPackage = getGameTopupPackage(packageId);
   const safePointsValue = sanitizeStockpilePoints(stockpilePoints);
+
+  const multiPricing = useMemo(
+    () => calculateMultiPackageTopupPricing(packageQuantities, DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT),
+    [packageQuantities]
+  );
 
   const pricing =
     topupMode === 'point'
@@ -156,19 +160,19 @@ export default function GameTopupScreen({
           1,
           DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT
         )
-      : calculateGameTopupPricing(
-          selectedPackage.faceValue,
-          quantity,
-          DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT
-        );
+      : multiPricing;
 
   const totalPoints =
-    topupMode === 'point' ? safePointsValue : selectedPackage.points * pricing.quantity;
+    topupMode === 'point' ? safePointsValue : multiPricing.totalPoints;
+
+  const selectedItems = topupMode === 'package' ? multiPricing.items : [];
 
   const selectedSummaryLabel =
     topupMode === 'point'
       ? `Nạp ${formatNumber(totalPoints)} Point`
-      : `${selectedPackage.name}${pricing.quantity > 1 ? ` x${pricing.quantity}` : ''} · ${formatNumber(totalPoints)} Point`;
+      : multiPricing.totalQuantity > 0
+        ? `${multiPricing.summaryText} · ${formatNumber(totalPoints)} Point`
+        : 'Chưa chọn gói nạp nào';
 
   const paymentState = resolveGameTopupPaymentState({
     currentUser,
@@ -202,7 +206,7 @@ export default function GameTopupScreen({
     setPassword('');
     setCharacterId('');
     setNote('');
-    setQuantity(1);
+    setPackageQuantities({});
   };
 
   // Kiểm tra trạng thái đơn khách vãng lai (chỉ 1 lượt khi mở trang)
@@ -353,10 +357,37 @@ export default function GameTopupScreen({
     };
   }, [payosData?.orderCode]);
 
-  const stepQuantity = (delta) => {
-    setQuantity((prev) =>
-      Math.max(1, Math.min(GAME_TOPUP_MAX_QUANTITY, sanitizeTopupQuantity(prev) + delta))
-    );
+  const setPackageQty = (packId, rawValue) => {
+    setPackageQuantities((prev) => {
+      const next = { ...prev };
+      const qty = sanitizePackageQuantity(rawValue);
+      if (qty <= 0) {
+        delete next[packId];
+      } else {
+        next[packId] = qty;
+      }
+      return next;
+    });
+    setFormError('');
+  };
+
+  const stepPackageQty = (packId, delta) => {
+    setPackageQuantities((prev) => {
+      const next = { ...prev };
+      const current = sanitizePackageQuantity(prev[packId]);
+      const updated = Math.max(0, Math.min(GAME_TOPUP_MAX_QUANTITY, current + delta));
+      if (updated <= 0) {
+        delete next[packId];
+      } else {
+        next[packId] = updated;
+      }
+      return next;
+    });
+    setFormError('');
+  };
+
+  const resetPackageSelections = () => {
+    setPackageQuantities({});
     setFormError('');
   };
 
@@ -379,9 +410,7 @@ export default function GameTopupScreen({
     const validation = validateGameTopupInput({
       gameId: ACTIVE_GAME.id,
       mode: topupMode,
-      packageId: selectedPackage.id,
-      faceValue: topupMode === 'point' ? undefined : selectedPackage.faceValue,
-      quantity: topupMode === 'point' ? 1 : quantity,
+      packageQuantities: topupMode === 'package' ? packageQuantities : undefined,
       stockpilePoints: topupMode === 'point' ? stockpilePoints : 0,
       loginMethod: FIXED_LOGIN_METHOD,
       username,
@@ -395,14 +424,20 @@ export default function GameTopupScreen({
       return;
     }
 
+    const activeQuantitiesMap =
+      validation.mode === 'package'
+        ? Object.fromEntries(validation.selectedItems.map((it) => [it.packageId, it.quantity]))
+        : undefined;
+
     if (paymentState.effectiveMethod === 'wallet') {
       if (typeof onSubmitOrder !== 'function') return;
       const ok = await onSubmitOrder({
         gameId: ACTIVE_GAME.id,
         mode: validation.mode,
+        packageQuantities: activeQuantitiesMap,
         packageId: validation.selectedPackage.id,
         faceValue: validation.selectedPackage.faceValue,
-        quantity: validation.pricing.quantity,
+        quantity: validation.totalQuantity,
         stockpilePoints: validation.mode === 'point' ? validation.totalPoints : 0,
         loginMethod: FIXED_LOGIN_METHOD,
         username: username.trim(),
@@ -434,21 +469,30 @@ export default function GameTopupScreen({
       const packageTitle = buildGameTopupOrderTitle({
         mode: validation.mode,
         packageName: validation.selectedPackage.name,
+        items: validation.selectedItems,
         totalPoints: validation.totalPoints,
         totalFaceValue: validation.pricing.totalFaceValue,
         payableAmount: validation.pricing.payableAmount,
         discountPercent: validation.pricing.discountPercent,
-        quantity: validation.pricing.quantity,
+        quantity: validation.totalQuantity,
       });
+
+      const singleLegacyPayload =
+        validation.mode === 'package' && validation.selectedItems.length === 1
+          ? {
+              packageId: validation.selectedItems[0].packageId,
+              faceValue: validation.selectedItems[0].faceValue,
+              quantity: validation.selectedItems[0].quantity,
+            }
+          : {};
 
       const { data, error } = await supabase.functions.invoke('payos-create-payment', {
         body: {
           purpose: 'game_topup',
           gameId: ACTIVE_GAME.id,
           mode: validation.mode,
-          packageId: validation.selectedPackage.id,
-          faceValue: validation.selectedPackage.faceValue,
-          quantity: validation.pricing.quantity,
+          ...(validation.mode === 'package' ? { packageQuantities: activeQuantitiesMap } : {}),
+          ...singleLegacyPayload,
           stockpilePoints: validation.mode === 'point' ? validation.totalPoints : 0,
           loginMethod: FIXED_LOGIN_METHOD,
           username: username.trim(),
@@ -485,9 +529,15 @@ export default function GameTopupScreen({
         throw new Error('Không thể khởi tạo mã QR thanh toán. Vui lòng thử lại!');
       }
 
+      if (Number(data.amount) !== validation.pricing.payableAmount) {
+        throw new Error(
+          'Số tiền QR máy chủ trả về chưa khớp (máy chủ PayOS cần cập nhật phiên bản mới). Vui lòng báo Admin hoặc thanh toán qua Ví Shop.'
+        );
+      }
+
       setPayosData({
         ...data,
-        amount: Number(data.amount || validation.pricing.payableAmount),
+        amount: Number(data.amount),
         packageTitle: String(data.packageTitle || packageTitle),
         summaryLabel: selectedSummaryLabel,
         username: username.trim(),
@@ -792,105 +842,130 @@ export default function GameTopupScreen({
               </div>
 
               {topupMode === 'package' ? (
-                <>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B7280]">
+                    <span>
+                      Bấm vào gói hoặc nhập số lượng ngay trên từng gói (tối đa{' '}
+                      <strong className="text-[#0D1117] tabular-nums">{GAME_TOPUP_MAX_QUANTITY}</strong> / gói · chọn được nhiều gói).
+                    </span>
+                    {multiPricing.totalQuantity > 0 && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={resetPackageSelections}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#4B5563] hover:text-[#0D1117] px-2.5 py-1 rounded-lg border border-[#E2E6ED] bg-[#F6F7F9] transition-colors duration-150 shrink-0 disabled:opacity-50"
+                      >
+                        <RotateCcw size={12} aria-hidden="true" />
+                        <span>Đặt lại</span>
+                      </button>
+                    )}
+                  </div>
+
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {GAME_TOPUP_PACKAGES.map((pack) => {
-                      const isSelected = selectedPackage.id === pack.id;
-                      const calc = calculateGameTopupPricing(
+                      const qty = sanitizePackageQuantity(packageQuantities[pack.id]);
+                      const isSelected = qty > 0;
+                      const unitCalc = calculateGameTopupPricing(
                         pack.faceValue,
                         1,
                         DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT
                       );
+                      const lineFace = pack.faceValue * qty;
+                      const linePayable = Math.max(
+                        0,
+                        lineFace - Math.floor((lineFace * DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT) / 100)
+                      );
                       const imgSrc = PACKAGE_IMAGES[pack.id];
                       return (
-                        <button
+                        <div
                           key={pack.id}
-                          type="button"
-                          disabled={isGlobalProcessing}
-                          onClick={() => {
-                            setPackageId(pack.id);
-                            setFormError('');
-                          }}
-                          className={`flex flex-col rounded-xl border overflow-hidden text-left transition-[background-color,border-color,transform,box-shadow] duration-150 active:scale-[0.98] ${
+                          className={`flex flex-col rounded-xl border overflow-hidden transition-[background-color,border-color,box-shadow] duration-150 ${
                             isSelected
                               ? 'bg-[#FEF2F0] border-[#C83717] ring-2 ring-[#C83717]/25 shadow-sm'
                               : 'bg-[#F6F7F9] border-[#E2E6ED] hover:border-[#CBD5E1] hover:bg-white'
                           }`}
                         >
-                          <div className="relative w-full aspect-[600/377] bg-[#0B0D11] overflow-hidden shrink-0">
-                            <img
-                              src={imgSrc}
-                              alt={`${pack.name} - ${pack.points} Point`}
-                              className="w-full h-full object-cover select-none"
-                            />
-                            <span className="absolute top-1.5 right-1.5 text-[9.5px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#C83717] text-white tabular-nums leading-none shadow-sm">
-                              -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
-                            </span>
-                          </div>
-                          <div className="p-2 flex flex-col gap-1 flex-1">
-                            <span className="text-[11.5px] sm:text-xs font-bold text-[#0D1117] leading-tight">
-                              {pack.name}
-                            </span>
-                            <div className="mt-auto flex flex-col items-start gap-0.5">
-                              <span className="text-xs sm:text-[13px] font-bold text-[#C83717] tabular-nums leading-tight">
-                                {formatVnd(calc.payableAmount)}
-                              </span>
-                              <span className="text-[10px] sm:text-[10.5px] text-[#6B7280] line-through tabular-nums leading-tight">
-                                {formatVnd(pack.faceValue)}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => stepPackageQty(pack.id, 1)}
+                            className="flex flex-col text-left flex-1 w-full active:scale-[0.99] transition-transform duration-150 disabled:cursor-not-allowed"
+                          >
+                            <div className="relative w-full aspect-[600/377] bg-[#0B0D11] overflow-hidden shrink-0">
+                              <img
+                                src={imgSrc}
+                                alt={`${pack.name} - ${pack.points} Point`}
+                                className="w-full h-full object-cover select-none"
+                              />
+                              <span className="absolute top-1.5 right-1.5 text-[9.5px] sm:text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#C83717] text-white tabular-nums leading-none shadow-sm">
+                                -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
                               </span>
                             </div>
+                            <div className="p-2 pb-1.5 flex flex-col gap-1 flex-1">
+                              <span className="text-[11.5px] sm:text-xs font-bold text-[#0D1117] leading-tight">
+                                {pack.name}
+                              </span>
+                              <div className="mt-auto flex flex-col items-start gap-0.5">
+                                <span className="text-xs sm:text-[13px] font-bold text-[#C83717] tabular-nums leading-tight">
+                                  {formatVnd(unitCalc.payableAmount)}
+                                </span>
+                                <span className="text-[10px] sm:text-[10.5px] text-[#6B7280] line-through tabular-nums leading-tight">
+                                  {formatVnd(pack.faceValue)}
+                                </span>
+                                {qty > 1 && (
+                                  <span className="text-[10.5px] font-semibold text-[#0D8A5E] tabular-nums leading-tight">
+                                    = {formatVnd(linePayable)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+
+                          <div className="px-2 pb-2 pt-1.5 mt-auto border-t border-[#E2E6ED]/80">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Giảm số lượng ${pack.name}`}
+                                disabled={qty <= 0 || isBusy}
+                                onClick={() => stepPackageQty(pack.id, -1)}
+                                className="w-7 h-8 sm:w-8 sm:h-8 shrink-0 rounded-lg border border-[#E2E6ED] bg-white text-[#0D1117] flex items-center justify-center hover:bg-[#EEF1F5] disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 active:scale-[0.96]"
+                              >
+                                <Minus size={13} aria-hidden="true" />
+                              </button>
+                              <input
+                                id={`topup-qty-${pack.id}`}
+                                name={`qty_${pack.id}`}
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9]*"
+                                maxLength={3}
+                                aria-label={`Số lượng ${pack.name}`}
+                                placeholder="0"
+                                value={qty === 0 ? '' : String(qty)}
+                                disabled={isBusy}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/\D/g, '');
+                                  setPackageQty(pack.id, digits);
+                                }}
+                                className="input-light flex-1 min-w-0 h-8 text-center tabular-nums font-bold text-xs sm:text-sm px-1"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Tăng số lượng ${pack.name}`}
+                                disabled={qty >= GAME_TOPUP_MAX_QUANTITY || isBusy}
+                                onClick={() => stepPackageQty(pack.id, 1)}
+                                className="w-7 h-8 sm:w-8 sm:h-8 shrink-0 rounded-lg border border-[#E2E6ED] bg-white text-[#0D1117] flex items-center justify-center hover:bg-[#EEF1F5] disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 active:scale-[0.96]"
+                              >
+                                <Plus size={13} aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl px-3.5 py-3">
-                    <div>
-                      <label htmlFor="topup-qty" className="text-xs sm:text-sm font-semibold text-[#0D1117] block">
-                        Số lượng gói nạp
-                      </label>
-                      <span className="text-[11px] text-[#6B7280] tabular-nums">
-                        Tối đa {GAME_TOPUP_MAX_QUANTITY} / đơn
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label="Giảm số lượng"
-                        disabled={quantity <= 1 || isGlobalProcessing}
-                        onClick={() => stepQuantity(-1)}
-                        className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg border border-[#E2E6ED] bg-white text-[#0D1117] flex items-center justify-center hover:bg-[#EEF1F5] disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 active:scale-[0.96]"
-                      >
-                        <Minus size={14} aria-hidden="true" />
-                      </button>
-                      <input
-                        id="topup-qty"
-                        name="quantity"
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        value={String(quantity)}
-                        disabled={isGlobalProcessing}
-                        onChange={(e) => {
-                          const digits = e.target.value.replace(/\D/g, '');
-                          setQuantity(digits ? sanitizeTopupQuantity(digits) : 1);
-                          setFormError('');
-                        }}
-                        className="input-light w-14 h-10 sm:h-9 text-center tabular-nums font-bold text-sm px-2"
-                      />
-                      <button
-                        type="button"
-                        aria-label="Tăng số lượng"
-                        disabled={quantity >= GAME_TOPUP_MAX_QUANTITY || isGlobalProcessing}
-                        onClick={() => stepQuantity(1)}
-                        className="w-10 h-10 sm:w-9 sm:h-9 rounded-lg border border-[#E2E6ED] bg-white text-[#0D1117] flex items-center justify-center hover:bg-[#EEF1F5] disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 active:scale-[0.96]"
-                      >
-                        <Plus size={14} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                </>
+                </div>
               ) : (
                 <div className="bg-[#F6F7F9] border border-[#E2E6ED] rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -910,7 +985,7 @@ export default function GameTopupScreen({
                       inputMode="numeric"
                       pattern="[0-9]*"
                       value={stockpilePoints}
-                      disabled={isGlobalProcessing}
+                      disabled={isBusy}
                       onChange={(e) => {
                         const digits = e.target.value.replace(/\D/g, '');
                         if (!digits) {
@@ -934,7 +1009,7 @@ export default function GameTopupScreen({
                         <button
                           key={preset}
                           type="button"
-                          disabled={isGlobalProcessing}
+                          disabled={isBusy}
                           onClick={() => {
                             setStockpilePoints(String(preset));
                             setFormError('');
@@ -958,13 +1033,59 @@ export default function GameTopupScreen({
                 </div>
               )}
 
-              <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-4 py-3 space-y-1.5 text-xs sm:text-sm">
+              <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-4 py-3 space-y-2 text-xs sm:text-sm">
                 <div className="flex items-center justify-between gap-2 text-[#4B5563]">
                   <span>Gói đã chọn</span>
                   <span className="font-semibold text-[#0D1117] text-right">
                     {selectedSummaryLabel}
                   </span>
                 </div>
+                {topupMode === 'package' && selectedItems.length > 0 && (
+                  <div className="divide-y divide-[#CBD5E1]/60 border border-[#E2E6ED] rounded-lg bg-white overflow-hidden">
+                    {selectedItems.map((it) => (
+                      <div
+                        key={it.packageId}
+                        className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[#0D1117]">{it.name}</span>{' '}
+                          <span className="font-bold text-[#C83717] tabular-nums">× {it.quantity}</span>{' '}
+                          <span className="text-[#6B7280] tabular-nums">({formatNumber(it.totalPoints)} Point)</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={it.quantity >= GAME_TOPUP_MAX_QUANTITY || isBusy}
+                            onClick={() => stepPackageQty(it.packageId, 10)}
+                            className="px-1.5 py-0.5 rounded border border-[#E2E6ED] bg-[#F6F7F9] text-[11px] font-semibold text-[#0D1117] hover:bg-[#EEF1F5] tabular-nums disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            +10
+                          </button>
+                          <button
+                            type="button"
+                            disabled={it.quantity >= GAME_TOPUP_MAX_QUANTITY || isBusy}
+                            onClick={() => stepPackageQty(it.packageId, 50)}
+                            className="px-1.5 py-0.5 rounded border border-[#E2E6ED] bg-[#F6F7F9] text-[11px] font-semibold text-[#0D1117] hover:bg-[#EEF1F5] tabular-nums disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            +50
+                          </button>
+                          <span className="font-semibold text-[#0D1117] tabular-nums min-w-[74px] text-right">
+                            {formatVnd(it.payableAmount)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            aria-label={`Bỏ chọn ${it.name}`}
+                            onClick={() => setPackageQty(it.packageId, 0)}
+                            className="w-6 h-6 rounded flex items-center justify-center text-[#6B7280] hover:text-[#C81B3A] hover:bg-[#FEF2F2] transition-colors duration-150"
+                          >
+                            <X size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-[#4B5563]">
                   <span>Tổng mệnh giá nạp</span>
                   <span className="tabular-nums font-semibold text-[#0D1117]">
@@ -1258,6 +1379,10 @@ export default function GameTopupScreen({
                       {paymentState.effectiveMethod === 'wallet' ? 'Đang thanh toán bằng Ví Shop...' : 'Đang tạo mã QR...'}
                     </span>
                   </>
+                ) : pricing.payableAmount <= 0 ? (
+                  <span className="inline-flex flex-wrap items-center justify-center gap-x-1.5">
+                    <span>Chọn gói nạp để thanh toán</span>
+                  </span>
                 ) : paymentState.effectiveMethod === 'wallet' ? (
                   <span className="inline-flex flex-wrap items-center justify-center gap-x-1.5">
                     <Wallet size={16} aria-hidden="true" />
@@ -1398,6 +1523,7 @@ export default function GameTopupScreen({
 
                   const req = entry.req;
                   const reqInfo = entry.info || {};
+                  const orderItems = getGameTopupOrderItems(reqInfo);
                   const payDetails = parseTransactionAccDetails(entry.paymentTx?.accDetails);
                   const isQr = entry.paymentMethod === 'qr';
                   const isDone = req.status === 'Hoàn thành';
@@ -1419,6 +1545,18 @@ export default function GameTopupScreen({
                           </span>
                           <span className="tabular-nums text-xs text-[#6B7280]">{req.date}</span>
                         </div>
+                        {orderItems.length > 1 && (
+                          <div className="flex flex-wrap gap-1.5 mt-1.5">
+                            {orderItems.map((it) => (
+                              <span
+                                key={it.packageId || it.name}
+                                className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#EEF1F5] border border-[#E2E6ED] text-[11px] font-medium text-[#0D1117] tabular-nums"
+                              >
+                                {it.name} × {it.quantity}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-[#4B5563]">
                           <span>
                             ID nhân vật:{' '}

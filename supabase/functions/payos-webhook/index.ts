@@ -370,10 +370,13 @@ serve(async (req) => {
         }
 
         const txRef = String(webhookData.transactionReference || orderCode);
-        const paidAmount = amount || Number(meta.amount) || Number(requestRecord.amount) || 0;
+        const expectedAmount = Math.max(0, Math.floor(Number(meta.amount || requestRecord.amount) || 0));
+        const isUnderpaid = expectedAmount > 0 && amount > 0 && amount < expectedAmount;
+        const paidAmount = amount || expectedAmount;
         const reqId = String(meta.topupReqId || `TOPUP_QR_${orderCode}`);
         const orderUserName = String(meta.userName || requestRecord.user || 'Khách QR');
         const packageTitle = String(meta.packageTitle || `Nạp Zingspeed Mobile -5% (${paidAmount.toLocaleString('vi-VN')}đ)`);
+        const orderItems = Array.isArray(meta.items) ? meta.items : [];
         const now = new Date();
         const dateStr =
           now.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) +
@@ -381,19 +384,27 @@ serve(async (req) => {
           now.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
         const nowIso = now.toISOString();
 
-        await supabaseAdmin
+        const { data: claimedDep } = await supabaseAdmin
           .from('deposit_requests')
           .update({
             status: 'Thành công',
             amount: paidAmount,
             details: JSON.stringify({
               ...meta,
+              expectedAmount,
+              underpaid: isUnderpaid,
               paid_amount: paidAmount,
               transactionReference: txRef,
               paid_at: nowIso,
             }),
           })
-          .eq('id', requestRecord.id);
+          .eq('id', requestRecord.id)
+          .eq('status', 'Chờ duyệt')
+          .select('id');
+
+        if (!claimedDep || claimedDep.length === 0) {
+          return new Response("Already processed", { status: 200 });
+        }
 
         const isGuest = Boolean(meta.isGuest || !meta.userId);
         const infoObj = {
@@ -407,6 +418,7 @@ serve(async (req) => {
           topupMode: meta.topupMode || 'package',
           packageId: meta.packageId || '',
           packageName: meta.packageName || '',
+          items: orderItems,
           points: Number(meta.points) || 0,
           gameId: meta.gameId || 'zingspeed',
           gameName: meta.gameName || 'Zingspeed Mobile',
@@ -419,6 +431,8 @@ serve(async (req) => {
           totalFaceValue: Number(meta.totalFaceValue) || 0,
           discountPercent: Number(meta.discountPercent) || 5,
           discountAmount: Number(meta.discountAmount) || 0,
+          expectedAmount,
+          underpaid: isUnderpaid,
           amount: paidAmount,
           note: meta.note || '',
         };
@@ -457,6 +471,11 @@ serve(async (req) => {
             isGuest,
             characterId: meta.characterId || '',
             username: meta.username || '',
+            items: orderItems.map((it: any) => ({
+              packageId: it.packageId,
+              name: it.name,
+              quantity: it.quantity,
+            })),
           },
           created_at: nowIso,
         };

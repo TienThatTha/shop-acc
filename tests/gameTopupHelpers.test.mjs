@@ -5,15 +5,20 @@ import {
   DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT,
   GAME_TOPUP_DENOMINATIONS,
   GAME_TOPUP_GAMES,
+  GAME_TOPUP_MAX_PAYABLE_AMOUNT,
   GAME_TOPUP_MAX_QUANTITY,
   GAME_TOPUP_MIN_STOCKPILE_POINTS,
   GAME_TOPUP_MAX_STOCKPILE_POINTS,
   GAME_TOPUP_PACKAGES,
   getGameTopupGame,
+  getGameTopupOrderItems,
   getGameTopupPackage,
+  sanitizePackageQuantity,
   sanitizeStockpilePoints,
   sanitizeTopupQuantity,
+  normalizeGameTopupSelections,
   calculateGameTopupPricing,
+  calculateMultiPackageTopupPricing,
   isValidCharacterId,
   validateGameTopupInput,
   buildGameTopupOrderTitle,
@@ -56,20 +61,67 @@ describe('1. Constants, 8 packages & pricing calculation (5% discount)', () => {
     assert.equal(getGameTopupGame('unknown_id').id, 'zingspeed');
   });
 
-  it('sanitizes quantity [1..20] and stockpile points [0..1490]', () => {
+  it('sanitizes quantity [1..999], package quantity [0..999] and stockpile points [0..1490]', () => {
+    assert.equal(GAME_TOPUP_MAX_QUANTITY, 999);
+    assert.equal(GAME_TOPUP_MAX_PAYABLE_AMOUNT, 10_000_000_000);
     assert.equal(sanitizeTopupQuantity(0), 1);
     assert.equal(sanitizeTopupQuantity(-3), 1);
     assert.equal(sanitizeTopupQuantity('abc'), 1);
     assert.equal(sanitizeTopupQuantity(null), 1);
     assert.equal(sanitizeTopupQuantity(true), 1);
     assert.equal(sanitizeTopupQuantity('3'), 3);
-    assert.equal(sanitizeTopupQuantity(99), GAME_TOPUP_MAX_QUANTITY);
+    assert.equal(sanitizeTopupQuantity(250), 250);
+    assert.equal(sanitizeTopupQuantity(1500), GAME_TOPUP_MAX_QUANTITY);
+
+    assert.equal(sanitizePackageQuantity(''), 0);
+    assert.equal(sanitizePackageQuantity(0), 0);
+    assert.equal(sanitizePackageQuantity(-2), 0);
+    assert.equal(sanitizePackageQuantity(null), 0);
+    assert.equal(sanitizePackageQuantity(true), 0);
+    assert.equal(sanitizePackageQuantity('abc'), 0);
+    assert.equal(sanitizePackageQuantity('1.5'), 0);
+    assert.equal(sanitizePackageQuantity('120'), 120);
+    assert.equal(sanitizePackageQuantity(9999), GAME_TOPUP_MAX_QUANTITY);
 
     assert.equal(sanitizeStockpilePoints(''), 0);
     assert.equal(sanitizeStockpilePoints(-5), 0);
     assert.equal(sanitizeStockpilePoints('500'), 500);
     assert.equal(sanitizeStockpilePoints(1490), 1490);
     assert.equal(sanitizeStockpilePoints(2000), 1490);
+  });
+
+  it('normalizes and prices multi-package selections in canonical order', () => {
+    const normalized = normalizeGameTopupSelections({
+      pack_1500: 10,
+      pack_20: '5',
+      pack_crown_30: 0,
+      unknown_pack: 99,
+    });
+    assert.deepEqual(normalized, [
+      { packageId: 'pack_20', name: '80 Kim Cương', points: 20, faceValue: 20000, quantity: 5 },
+      { packageId: 'pack_1500', name: '6000 Kim Cương', points: 1500, faceValue: 1500000, quantity: 10 },
+    ]);
+
+    const merged = normalizeGameTopupSelections([
+      { packageId: 'pack_100', quantity: 600 },
+      { packageId: 'pack_100', quantity: 500 },
+      { packageId: 'pack_50', quantity: 2 },
+    ]);
+    assert.deepEqual(
+      merged.map((m) => [m.packageId, m.quantity]),
+      [
+        ['pack_50', 2],
+        ['pack_100', GAME_TOPUP_MAX_QUANTITY],
+      ]
+    );
+
+    const multi = calculateMultiPackageTopupPricing({ pack_20: 5, pack_1500: 10 }, 5);
+    assert.equal(multi.totalQuantity, 15);
+    assert.equal(multi.totalPoints, 15100);
+    assert.equal(multi.totalFaceValue, 15100000);
+    assert.equal(multi.discountAmount, 755000);
+    assert.equal(multi.payableAmount, 14345000);
+    assert.equal(multi.summaryText, '80 Kim Cương x5 + 6000 Kim Cương x10');
   });
 
   it('computes 5% discount accurately across packages and stockpile points', () => {
@@ -174,6 +226,80 @@ describe('3. validateGameTopupInput & buildGameTopupOrderTitle', () => {
       }),
       'Nạp Zingspeed Mobile -5% · Nạp 1.490 Point [1.490.000đ -> 1.415.500đ]'
     );
+  });
+
+  it('validates multi-package and large-quantity packageQuantities inputs and titles', () => {
+    const base = {
+      gameId: 'zingspeed',
+      mode: 'package',
+      loginMethod: 'Zing',
+      username: 'user01',
+      password: 'secret',
+      characterId: '11822382828471216-14926768',
+    };
+
+    assert.equal(validateGameTopupInput({ ...base, packageQuantities: {} }).valid, false);
+    assert.equal(validateGameTopupInput({ ...base, packageQuantities: { pack_20: 0 } }).valid, false);
+    assert.equal(validateGameTopupInput({ ...base, packageQuantities: { bad_id: 2 } }).valid, false);
+    assert.equal(validateGameTopupInput({ ...base, packageQuantities: { pack_20: 1000 } }).valid, false);
+    assert.equal(validateGameTopupInput({ ...base, packageQuantities: { pack_20: -1 } }).valid, false);
+    assert.equal(validateGameTopupInput({ ...base, packageQuantities: { pack_20: 1.5 } }).valid, false);
+
+    const largeSingle = validateGameTopupInput({
+      ...base,
+      packageQuantities: { pack_1500: 100 },
+    });
+    assert.equal(largeSingle.valid, true);
+    assert.equal(largeSingle.selectedPackage.id, 'pack_1500');
+    assert.equal(largeSingle.totalQuantity, 100);
+    assert.equal(largeSingle.totalPoints, 150000);
+    assert.equal(largeSingle.pricing.payableAmount, 142500000);
+    assert.equal(largeSingle.selectedItems.length, 1);
+
+    const combo = validateGameTopupInput({
+      ...base,
+      packageQuantities: { pack_crown_30: 1, pack_500: 10, pack_1500: 2 },
+    });
+    assert.equal(combo.valid, true);
+    assert.equal(combo.selectedPackage.id, 'multi_package');
+    assert.equal(combo.totalQuantity, 13);
+    assert.equal(combo.totalPoints, 8030);
+    assert.equal(combo.pricing.totalFaceValue, 8030000);
+    assert.equal(combo.pricing.payableAmount, 7628500);
+    assert.equal(
+      buildGameTopupOrderTitle({
+        mode: combo.mode,
+        packageName: combo.selectedPackage.name,
+        items: combo.selectedItems,
+        totalPoints: combo.totalPoints,
+        totalFaceValue: combo.pricing.totalFaceValue,
+        payableAmount: combo.pricing.payableAmount,
+        discountPercent: combo.pricing.discountPercent,
+        quantity: combo.totalQuantity,
+      }),
+      'Nạp Zingspeed Mobile -5% · Vương Miện Chí Tôn x1 + 2000 Kim Cương x10 + 6000 Kim Cương x2 (8.030 Point) [8.030.000đ -> 7.628.500đ]'
+    );
+
+    const itemsFromMulti = getGameTopupOrderItems({ topupMode: 'package', items: combo.selectedItems });
+    assert.equal(itemsFromMulti.length, 3);
+    assert.equal(itemsFromMulti[1].quantity, 10);
+
+    const itemsFromLegacy = getGameTopupOrderItems({
+      topupMode: 'package',
+      packageId: 'pack_100',
+      packageName: '400 Kim Cương',
+      quantity: 3,
+      points: 300,
+      faceValue: 100000,
+      totalFaceValue: 300000,
+      amount: 285000,
+    });
+    assert.equal(itemsFromLegacy.length, 1);
+    assert.equal(itemsFromLegacy[0].packageId, 'pack_100');
+    assert.equal(itemsFromLegacy[0].quantity, 3);
+    assert.equal(itemsFromLegacy[0].payableAmount, 285000);
+
+    assert.deepEqual(getGameTopupOrderItems({ topupMode: 'point', points: 500 }), []);
   });
 });
 

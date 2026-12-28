@@ -4966,6 +4966,7 @@ const App = () => {
     gameId,
     mode = 'package',
     packageId = 'pack_100',
+    packageQuantities,
     faceValue,
     quantity = 1,
     stockpilePoints = 0,
@@ -4990,6 +4991,7 @@ const App = () => {
       gameId,
       mode,
       packageId,
+      packageQuantities,
       faceValue,
       quantity,
       stockpilePoints,
@@ -5004,7 +5006,7 @@ const App = () => {
       return false;
     }
 
-    const { game, pricing, selectedPackage, totalPoints, characterId: cleanedCharacterId } = validation;
+    const { game, pricing, selectedPackage, selectedItems, totalQuantity, totalPoints, characterId: cleanedCharacterId } = validation;
     const activePrice = pricing.payableAmount;
     if (currentUser.balance < activePrice) {
       showToast('Số dư không đủ! Vui lòng nạp thêm tiền.', 'error');
@@ -5019,11 +5021,12 @@ const App = () => {
       const packageTitle = buildGameTopupOrderTitle({
         mode: validation.mode,
         packageName: selectedPackage.name,
+        items: selectedItems,
         totalPoints,
         totalFaceValue: pricing.totalFaceValue,
         payableAmount: activePrice,
         discountPercent: pricing.discountPercent,
-        quantity: pricing.quantity,
+        quantity: totalQuantity,
       });
       const now = new Date();
       const nowLabel = now.toLocaleDateString('vi-VN') + ' ' + now.toLocaleTimeString('vi-VN');
@@ -5073,6 +5076,7 @@ const App = () => {
         topupMode: validation.mode,
         packageId: selectedPackage.id,
         packageName: selectedPackage.name,
+        items: selectedItems,
         points: totalPoints,
         gameId: game.id,
         gameName: game.name,
@@ -5081,7 +5085,7 @@ const App = () => {
         password,
         characterId: cleanedCharacterId,
         faceValue: pricing.faceValue,
-        quantity: pricing.quantity,
+        quantity: totalQuantity,
         totalFaceValue: pricing.totalFaceValue,
         discountPercent: pricing.discountPercent,
         discountAmount: pricing.discountAmount,

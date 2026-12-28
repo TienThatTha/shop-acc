@@ -33,6 +33,7 @@ import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgenc
 import { resolveBoostSurcharge } from '../utils/boostSurchargeHelpers';
 import {
   buildGameTopupHistoryEntries,
+  getGameTopupOrderItems,
   isGameTopupRequest,
   parseTransactionAccDetails,
 } from '../utils/gameTopupHelpers';
@@ -2752,6 +2753,7 @@ export const LichsuScreen = ({
                 const isActive = req.status === 'Đang nạp' || req.status === 'Đang cày';
                 const isCancelled = req.status === 'Đã hủy';
                 const reqInfo = entry.info || {};
+                const orderItems = getGameTopupOrderItems(reqInfo);
                 const payDetails = parseTransactionAccDetails(entry.paymentTx?.accDetails);
                 const isQr = entry.paymentMethod === 'qr';
                 const refundAmount = entry.refundTx
@@ -2766,6 +2768,18 @@ export const LichsuScreen = ({
                           {isQr ? 'Mã QR' : 'Ví Shop'}
                         </span>
                       </div>
+                      {orderItems.length > 1 && (
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {orderItems.map((it) => (
+                            <span
+                              key={it.packageId || it.name}
+                              className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#EEF1F5] border border-[#E2E6ED] text-[11px] font-medium text-[#0D1117] tabular-nums"
+                            >
+                              {it.name} × {it.quantity}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <p className="text-xs text-[#4B5563] mt-0.5">
                         ID nhân vật:{' '}
                         <span className="font-mono font-semibold text-[#0D1117] break-all">

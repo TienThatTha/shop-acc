@@ -15,6 +15,7 @@ import { parseBoostRequestInfo, resolveBoostUrgency } from '../utils/boostUrgenc
 import { resolveBoostSurcharge } from '../utils/boostSurchargeHelpers';
 import {
   findMatchingTopupPaymentTx,
+  getGameTopupOrderItems,
   isGameTopupRefundTx,
   isGameTopupRequest,
 } from '../utils/gameTopupHelpers';
@@ -4101,11 +4102,16 @@ const AdminScreen = ({
                                 : 'bg-[#FEF6E6] text-[#8A4B00] border-[#FDE68A]';
                           const isPointMode = reqInfo.topupMode === 'point';
                           const isQrPayment = reqInfo.paymentMethod === 'qr';
+                          const orderItems = getGameTopupOrderItems(reqInfo);
+                          const isMultiPackage = orderItems.length > 1;
+                          const totalOrderQty = orderItems.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
                           const matchedUser = usersDb.find(u => (reqInfo.userId && u.id === reqInfo.userId) || u.name === req.user);
                           const isGuestQrOrder = Boolean(reqInfo.isGuest || (isQrPayment && !reqInfo.userId && !matchedUser));
                           const orderKindLabel = isPointMode
                             ? `Nạp Point · ${new Intl.NumberFormat('vi-VN').format(reqInfo.points || 0)} Point`
-                            : `Mua gói · ${reqInfo.packageName || 'Gói nạp'}${reqInfo.quantity > 1 ? ` x${reqInfo.quantity}` : ''}${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`;
+                            : isMultiPackage
+                              ? `Nhiều gói · ${totalOrderQty} gói${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`
+                              : `Mua gói · ${reqInfo.packageName || 'Gói nạp'}${reqInfo.quantity > 1 ? ` x${reqInfo.quantity}` : ''}${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`;
                           return (
                             <div key={req.id} className="p-4 bg-white hover:bg-[#F6F7F9] transition-colors duration-150 text-sm flex flex-col md:flex-row gap-4 justify-between items-start md:items-center">
                               <div className="flex-1 min-w-0 space-y-2 w-full">
@@ -4160,7 +4166,9 @@ const AdminScreen = ({
                                         <strong className={isPointMode ? 'text-[#A62C12]' : 'text-[#0A58CA]'}>
                                           {isPointMode
                                             ? `Nạp ${new Intl.NumberFormat('vi-VN').format(reqInfo.points || 0)} Point`
-                                            : `${reqInfo.packageName || 'Gói nạp'}${reqInfo.quantity > 1 ? ` x${reqInfo.quantity}` : ''}${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`}
+                                            : isMultiPackage
+                                              ? `${orderItems.length} loại gói · ${totalOrderQty} gói${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`
+                                              : `${reqInfo.packageName || 'Gói nạp'}${reqInfo.quantity > 1 ? ` x${reqInfo.quantity}` : ''}${reqInfo.points > 0 ? ` (${new Intl.NumberFormat('vi-VN').format(reqInfo.points)} Point)` : ''}`}
                                         </strong>
                                       </span>
                                     )}
@@ -4174,6 +4182,34 @@ const AdminScreen = ({
                                       Khách đã trả: <strong className="text-[#C83717]">{new Intl.NumberFormat('vi-VN').format(reqInfo.amount || 0)}đ</strong>
                                     </span>
                                   </div>
+
+                                  {!isPointMode && orderItems.length > 0 && (
+                                    <div className="bg-white border border-[#E2E6ED] rounded-md px-2.5 py-2 space-y-1">
+                                      <span className="text-[11px] font-semibold text-[#4B5563] block">
+                                        Chi tiết gói cần nạp:
+                                      </span>
+                                      <div className="divide-y divide-[#EEF1F5]">
+                                        {orderItems.map((it) => (
+                                          <div
+                                            key={it.packageId || it.name}
+                                            className="py-1 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums"
+                                          >
+                                            <span className="text-[#0D1117] font-medium">
+                                              {it.name} <strong className="text-[#C83717]">× {it.quantity}</strong>
+                                              {it.totalPoints > 0 && (
+                                                <span className="text-[#6B7280] font-normal">
+                                                  {' '}({new Intl.NumberFormat('vi-VN').format(it.totalPoints)} Point)
+                                                </span>
+                                              )}
+                                            </span>
+                                            <span className="font-semibold text-[#0D1117]">
+                                              {new Intl.NumberFormat('vi-VN').format(it.payableAmount || 0)}đ
+                                            </span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
 
                                   <div className="flex flex-wrap items-center gap-2 text-[#4B5563] pt-1 border-t border-[#E2E6ED]">
                                     <span>Nền tảng: <strong className="text-[#0D1117]">{reqInfo.loginMethod || '—'}</strong></span>

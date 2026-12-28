@@ -115,7 +115,8 @@ const YOUTUBE_SONG_BLOCKED_ERROR = 'Video này đã bị chủ kênh chặn phá
 const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 const GAME_TOPUP_DISCOUNT_PERCENT = 5;
-const GAME_TOPUP_MAX_QUANTITY = 20;
+const GAME_TOPUP_MAX_QUANTITY = 999;
+const GAME_TOPUP_MAX_PAYABLE_AMOUNT = 10_000_000_000;
 const GAME_TOPUP_MIN_POINTS = 10;
 const GAME_TOPUP_MAX_POINTS = 1490;
 const GAME_TOPUP_SERVICE_ID = 910001;
@@ -157,8 +158,20 @@ function validateAndPriceGameTopup(body: Record<string, any>) {
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
 
   let selectedPackage: { id: string; name: string; points: number; faceValue: number } | null = null;
+  let items: Array<{
+    packageId: string;
+    name: string;
+    points: number;
+    faceValue: number;
+    quantity: number;
+    totalPoints: number;
+    totalFaceValue: number;
+    discountAmount: number;
+    payableAmount: number;
+  }> = [];
   let quantity = 1;
   let totalPoints = 0;
+  let totalFaceValue = 0;
 
   if (topupMode === 'point') {
     const rawPts = body.stockpilePoints;
@@ -184,6 +197,88 @@ function validateAndPriceGameTopup(body: Record<string, any>) {
       faceValue: parsedPts * 1000,
     };
     totalPoints = parsedPts;
+    totalFaceValue = parsedPts * 1000;
+  } else if (body.packageQuantities !== undefined && body.packageQuantities !== null) {
+    const rawEntries: Array<[string, unknown]> = [];
+    if (Array.isArray(body.packageQuantities)) {
+      for (const entry of body.packageQuantities) {
+        if (!entry || typeof entry !== 'object') {
+          return { valid: false, error: 'Vui lòng chọn gói nạp Zingspeed Mobile hợp lệ.' };
+        }
+        rawEntries.push([typeof entry.packageId === 'string' ? entry.packageId.trim() : '', entry.quantity]);
+      }
+    } else if (typeof body.packageQuantities === 'object') {
+      for (const [pkgId, rawQty] of Object.entries(body.packageQuantities)) {
+        rawEntries.push([pkgId, rawQty]);
+      }
+    } else {
+      return { valid: false, error: 'Vui lòng chọn gói nạp Zingspeed Mobile hợp lệ.' };
+    }
+
+    const countsById = new Map<string, number>();
+    for (const [pkgId, rawQty] of rawEntries) {
+      if (rawQty === undefined || rawQty === null || rawQty === '' || rawQty === 0 || rawQty === '0') {
+        continue;
+      }
+      if (typeof rawQty === 'boolean') {
+        return { valid: false, error: `Số lượng mỗi gói phải là số nguyên từ 1 đến ${GAME_TOPUP_MAX_QUANTITY}.` };
+      }
+      const parsedQty = typeof rawQty === 'string'
+        ? (/^-?\d+$/.test(rawQty.trim()) ? Number(rawQty.trim()) : NaN)
+        : Number(rawQty);
+      if (!Number.isFinite(parsedQty) || !Number.isInteger(parsedQty) || parsedQty < 0 || parsedQty > GAME_TOPUP_MAX_QUANTITY) {
+        return { valid: false, error: `Số lượng mỗi gói phải là số nguyên từ 1 đến ${GAME_TOPUP_MAX_QUANTITY}.` };
+      }
+      if (parsedQty === 0) continue;
+      if (!GAME_TOPUP_PACKAGES.some((p) => p.id === pkgId)) {
+        return { valid: false, error: 'Vui lòng chọn gói nạp Zingspeed Mobile hợp lệ.' };
+      }
+      const merged = (countsById.get(pkgId) || 0) + parsedQty;
+      if (merged > GAME_TOPUP_MAX_QUANTITY) {
+        return { valid: false, error: `Số lượng mỗi gói phải là số nguyên từ 1 đến ${GAME_TOPUP_MAX_QUANTITY}.` };
+      }
+      countsById.set(pkgId, merged);
+    }
+
+    for (const pack of GAME_TOPUP_PACKAGES) {
+      const qty = countsById.get(pack.id) || 0;
+      if (qty > 0) {
+        const itemFace = pack.faceValue * qty;
+        const itemDiscount = Math.floor((itemFace * GAME_TOPUP_DISCOUNT_PERCENT) / 100);
+        items.push({
+          packageId: pack.id,
+          name: pack.name,
+          points: pack.points,
+          faceValue: pack.faceValue,
+          quantity: qty,
+          totalPoints: pack.points * qty,
+          totalFaceValue: itemFace,
+          discountAmount: itemDiscount,
+          payableAmount: Math.max(0, itemFace - itemDiscount),
+        });
+      }
+    }
+
+    if (items.length === 0) {
+      return { valid: false, error: 'Vui lòng chọn ít nhất 1 gói nạp Zingspeed Mobile.' };
+    }
+
+    quantity = items.reduce((sum, it) => sum + it.quantity, 0);
+    totalPoints = items.reduce((sum, it) => sum + it.totalPoints, 0);
+    totalFaceValue = items.reduce((sum, it) => sum + it.totalFaceValue, 0);
+    selectedPackage = items.length === 1
+      ? {
+          id: items[0].packageId,
+          name: items[0].name,
+          points: items[0].points,
+          faceValue: items[0].faceValue,
+        }
+      : {
+          id: 'multi_package',
+          name: items.map((it) => (it.quantity > 1 ? `${it.name} x${it.quantity}` : it.name)).join(' + '),
+          points: totalPoints,
+          faceValue: totalFaceValue,
+        };
   } else {
     const packageId = typeof body.packageId === 'string' ? body.packageId : '';
     const matchedById = packageId ? GAME_TOPUP_PACKAGES.find((p) => p.id === packageId) : null;
@@ -199,6 +294,19 @@ function validateAndPriceGameTopup(body: Record<string, any>) {
     }
     quantity = sanitizeGameTopupQuantity(body.quantity);
     totalPoints = selectedPackage.points * quantity;
+    totalFaceValue = selectedPackage.faceValue * quantity;
+    const itemDiscount = Math.floor((totalFaceValue * GAME_TOPUP_DISCOUNT_PERCENT) / 100);
+    items = [{
+      packageId: selectedPackage.id,
+      name: selectedPackage.name,
+      points: selectedPackage.points,
+      faceValue: selectedPackage.faceValue,
+      quantity,
+      totalPoints,
+      totalFaceValue,
+      discountAmount: itemDiscount,
+      payableAmount: Math.max(0, totalFaceValue - itemDiscount),
+    }];
   }
 
   if (loginMethod !== 'Zing') {
@@ -215,21 +323,30 @@ function validateAndPriceGameTopup(body: Record<string, any>) {
   }
 
   const faceValue = selectedPackage.faceValue;
-  const totalFaceValue = faceValue * quantity;
   const discountAmount = Math.floor((totalFaceValue * GAME_TOPUP_DISCOUNT_PERCENT) / 100);
   const payableAmount = Math.max(0, totalFaceValue - discountAmount);
+
+  if (payableAmount < PAYOS_DIRECT_MIN_AMOUNT) {
+    return { valid: false, error: `Thanh toán QR yêu cầu tối thiểu ${PAYOS_DIRECT_MIN_AMOUNT.toLocaleString('vi-VN')}đ.` };
+  }
+  if (payableAmount > GAME_TOPUP_MAX_PAYABLE_AMOUNT) {
+    return { valid: false, error: 'Tổng giá trị đơn hàng vượt quá giới hạn tối đa cho 1 lần thanh toán. Vui lòng tách thành nhiều đơn nhỏ hơn.' };
+  }
 
   const fmtVnd = (n: number) => `${new Intl.NumberFormat('vi-VN').format(Number(n) || 0)}đ`;
   const fmtNum = (n: number) => new Intl.NumberFormat('vi-VN').format(Number(n) || 0);
   const packageTitle = topupMode === 'point'
     ? `Nạp Zingspeed Mobile -${GAME_TOPUP_DISCOUNT_PERCENT}% · Nạp ${fmtNum(totalPoints)} Point [${fmtVnd(totalFaceValue)} -> ${fmtVnd(payableAmount)}]`
-    : `Nạp Zingspeed Mobile -${GAME_TOPUP_DISCOUNT_PERCENT}% · ${selectedPackage.name}${quantity > 1 ? ` x${quantity}` : ''} (${fmtNum(totalPoints)} Point) [${fmtVnd(totalFaceValue)} -> ${fmtVnd(payableAmount)}]`;
+    : items.length > 1
+      ? `Nạp Zingspeed Mobile -${GAME_TOPUP_DISCOUNT_PERCENT}% · ${items.map((it) => `${it.name} x${it.quantity}`).join(' + ')} (${fmtNum(totalPoints)} Point) [${fmtVnd(totalFaceValue)} -> ${fmtVnd(payableAmount)}]`
+      : `Nạp Zingspeed Mobile -${GAME_TOPUP_DISCOUNT_PERCENT}% · ${selectedPackage.name}${quantity > 1 ? ` x${quantity}` : ''} (${fmtNum(totalPoints)} Point) [${fmtVnd(totalFaceValue)} -> ${fmtVnd(payableAmount)}]`;
 
   return {
     valid: true,
     topupMode,
     packageId: selectedPackage.id,
     packageName: selectedPackage.name,
+    items,
     points: totalPoints,
     faceValue,
     quantity,
@@ -1391,6 +1508,7 @@ serve(async (req) => {
           orderStatus: boost?.status || null,
           amount: Number(dep?.amount || meta.amount || 0),
           packageTitle: String(boost?.boostingTitle || meta.packageTitle || ''),
+          items: Array.isArray(meta.items) ? meta.items : [],
           date: String(boost?.date || ''),
           characterId: String(meta.characterId || ''),
           username: String(meta.username || ''),
@@ -2447,6 +2565,7 @@ serve(async (req) => {
           topupMode: validated.topupMode,
           packageId: validated.packageId,
           packageName: validated.packageName,
+          items: validated.items,
           points: validated.points,
           faceValue: validated.faceValue,
           quantity: validated.quantity,
@@ -2481,6 +2600,7 @@ serve(async (req) => {
         topupReqId,
         amount: validated.payableAmount,
         packageTitle: validated.packageTitle,
+        items: validated.items,
       }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
         status: 200,
