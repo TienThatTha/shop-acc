@@ -1,20 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import QRCode from 'qrcode';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Clock,
   Copy,
-  Download,
   QrCode,
-  Smartphone,
   Wallet,
   X,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import {
-  POPULAR_VIETQR_APPS,
-  buildVietQrDeeplink,
-  buildVietQrImageUrl,
-} from '../utils/donatePaymentHelpers';
+  VietQrBankAppsSection,
+  VietQrSaveButton,
+  useLocalVietQrImage,
+} from './VietQrQuickActions';
 
 const BANK_NAMES = {
   '970416': 'ACB (Ngân hàng Á Châu)',
@@ -241,45 +238,13 @@ export function DirectQrCheckoutModal({
   showToast,
   copyToClipboard,
 }) {
-  const [localQrPngUrl, setLocalQrPngUrl] = useState('');
   const [timeLeft, setTimeLeft] = useState(600);
-  const [isSavingQr, setIsSavingQr] = useState(false);
-  const [failedBankLogos, setFailedBankLogos] = useState({});
+  const { qrImageSrc, isSavingQr, handleSaveQrImage } = useLocalVietQrImage(qrSession);
 
   const callbacksRef = useRef({});
-  callbacksRef.current = { onClose, onPaid, showToast };
-
-  const vietQrImageUrl = useMemo(() => {
-    if (!qrSession) return '';
-    return buildVietQrImageUrl({
-      bin: qrSession.bin,
-      accountNumber: qrSession.accountNumber,
-      amount: qrSession.amount,
-      description: qrSession.description,
-      accountName: qrSession.accountName,
-    });
-  }, [qrSession]);
-
   useEffect(() => {
-    let cancelled = false;
-    if (!qrSession?.qrCode) {
-      setLocalQrPngUrl('');
-      return () => { cancelled = true; };
-    }
-    QRCode.toDataURL(String(qrSession.qrCode), {
-      width: 640,
-      margin: 3,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#0D1117', light: '#FFFFFF' },
-    })
-      .then((dataUrl) => {
-        if (!cancelled) setLocalQrPngUrl(dataUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setLocalQrPngUrl('');
-      });
-    return () => { cancelled = true; };
-  }, [qrSession?.qrCode]);
+    callbacksRef.current = { onClose, onPaid, showToast };
+  }, [onClose, onPaid, showToast]);
 
   useEffect(() => {
     if (!qrSession?.orderCode) return undefined;
@@ -287,7 +252,7 @@ export function DirectQrCheckoutModal({
     const depOrderId = `PAYOS_${orderCode}`;
     const createdAtMs = Date.now();
     let handled = false;
-    setTimeLeft(600);
+    const initTimer = window.setTimeout(() => setTimeLeft(600), 0);
 
     const checkOrderStatus = async () => {
       if (handled) return;
@@ -343,6 +308,7 @@ export function DirectQrCheckoutModal({
     const poll = setInterval(checkOrderStatus, 3500);
 
     return () => {
+      window.clearTimeout(initTimer);
       clearInterval(timer);
       clearInterval(poll);
       if (ch) supabase.removeChannel(ch);
@@ -362,37 +328,6 @@ export function DirectQrCheckoutModal({
       showToast?.(`Đã sao chép ${label}!`, 'success');
     } catch {
       // Ignore clipboard failure
-    }
-  };
-
-  const handleSaveQrImage = async () => {
-    if ((!localQrPngUrl && !vietQrImageUrl) || isSavingQr) return;
-    setIsSavingQr(true);
-    try {
-      if (localQrPngUrl) {
-        const res = await fetch(localQrPngUrl);
-        const pngBlob = await res.blob();
-        const fileName = `QR-${qrSession.purpose || 'order'}-${qrSession.orderCode || qrSession.amount || 'pay'}.png`;
-        const objUrl = URL.createObjectURL(pngBlob);
-        const link = document.createElement('a');
-        link.href = objUrl;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
-        showToast?.('Đã lưu ảnh QR! Mở App Ngân hàng hoặc MoMo chọn Quét QR → Chọn ảnh từ thư viện.', 'success');
-        return;
-      }
-      window.open(vietQrImageUrl, '_blank', 'noopener,noreferrer');
-      showToast?.('Nhấn giữ vào ảnh QR vừa mở để lưu về máy nhé!', 'info');
-    } catch {
-      if (vietQrImageUrl) {
-        window.open(vietQrImageUrl, '_blank', 'noopener,noreferrer');
-      }
-      showToast?.('Nhấn giữ vào ảnh QR vừa mở để lưu về máy nhé!', 'info');
-    } finally {
-      setIsSavingQr(false);
     }
   };
 
@@ -431,31 +366,33 @@ export function DirectQrCheckoutModal({
 
         <div className="p-4 sm:p-5 overflow-y-auto custom-scrollbar space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-start">
-            <div className="flex flex-col items-center">
+            <div className="order-1 flex flex-col items-center">
               <div className="qr-preserve-light bg-white p-2.5 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[196px] h-[196px] sm:w-[216px] sm:h-[216px] flex items-center justify-center">
                 <img
-                  src={localQrPngUrl || vietQrImageUrl}
+                  src={qrImageSrc}
                   alt="Mã QR chuyển khoản thanh toán"
                   width={200}
                   height={200}
                   className="w-full h-full object-contain rounded-lg"
                 />
               </div>
-              <button
-                type="button"
-                onClick={handleSaveQrImage}
-                disabled={isSavingQr}
-                className="mt-3 min-h-[44px] w-full max-w-[220px] px-4 py-2 rounded-xl bg-[#0A58CA] hover:bg-[#0847A6] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-[background-color,transform] duration-150"
-              >
-                <Download size={16} className="shrink-0" aria-hidden="true" />
-                <span>{isSavingQr ? 'Đang lưu ảnh…' : 'Lưu ảnh QR'}</span>
-              </button>
+              <VietQrSaveButton
+                onClick={() => handleSaveQrImage({ filePrefix: qrSession.purpose || 'order', showToast })}
+                isSaving={isSavingQr}
+                className="mt-3"
+              />
               <p className="text-[11px] text-[#6B7280] mt-2 text-center">
                 Đang chờ xác nhận chuyển khoản tự động…
               </p>
             </div>
 
-            <div className="space-y-3 text-sm">
+            <VietQrBankAppsSection
+              paymentData={qrSession}
+              compact
+              className="order-2 md:order-3 md:col-span-2 pt-3 border-t border-[#E2E6ED]"
+            />
+
+            <div className="order-3 md:order-2 space-y-3 text-sm">
               <div className="bg-[#EEF1F5]/70 border border-[#E2E6ED] rounded-xl divide-y divide-[#E2E6ED]">
                 <div className="px-3.5 py-2.5 flex justify-between items-center gap-2">
                   <span className="text-[#6B7280] text-xs shrink-0">Ngân hàng</span>
@@ -529,74 +466,6 @@ export function DirectQrCheckoutModal({
               <p className="text-[11px] text-[#6B7280] leading-relaxed">
                 Giữ nguyên màn hình vài giây sau khi chuyển khoản để hệ thống tự động hoàn tất đơn hàng.
               </p>
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-[#E2E6ED]">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 mb-2">
-              <h4 className="text-xs sm:text-sm font-semibold text-[#0D1117] inline-flex items-center gap-1.5">
-                <Smartphone size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                <span>Mở nhanh App Ngân hàng</span>
-              </h4>
-              <span className="text-[11px] text-[#0D8A5E] font-medium">
-                5 ngân hàng đầu tự điền sẵn
-              </span>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {POPULAR_VIETQR_APPS.map((app) => {
-                const deeplink = buildVietQrDeeplink({
-                  appId: app.appId,
-                  bin: qrSession.bin,
-                  accountNumber: qrSession.accountNumber,
-                  amount: qrSession.amount,
-                  description: qrSession.description,
-                  accountName: qrSession.accountName,
-                });
-                const logoFailed = Boolean(failedBankLogos[app.appId]);
-                return (
-                  <a
-                    key={app.appId}
-                    href={deeplink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="bg-[#F6F7F9] border border-[#E2E6ED] hover:border-[#0A58CA]/60 hover:bg-[#EEF1F5]/70 rounded-xl min-h-[48px] px-2 py-1.5 flex items-center gap-2 sm:flex-col sm:items-center sm:justify-center sm:text-center sm:py-2.5 sm:gap-1 active:scale-[0.98] transition-[border-color,background-color,transform] duration-150"
-                  >
-                    {logoFailed ? (
-                      <span
-                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg shrink-0 shadow-sm flex items-center justify-center text-[10px] font-bold text-white"
-                        style={{ backgroundColor: app.dotColor }}
-                        aria-hidden="true"
-                      >
-                        {app.shortCode}
-                      </span>
-                    ) : (
-                      <img
-                        src={app.logoUrl}
-                        alt={`Logo ${app.label}`}
-                        width={32}
-                        height={32}
-                        loading="lazy"
-                        onError={() =>
-                          setFailedBankLogos((prev) => ({ ...prev, [app.appId]: true }))
-                        }
-                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover shrink-0 shadow-sm"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1 sm:flex-none">
-                      <div className="text-[11px] font-semibold text-[#0D1117] leading-tight truncate">
-                        {app.label}
-                      </div>
-                      <div
-                        className={`text-[10px] leading-tight mt-0.5 truncate ${
-                          app.autofill ? 'font-semibold text-[#0D8A5E]' : 'text-[#6B7280]'
-                        }`}
-                      >
-                        {app.autofill ? 'Tự điền sẵn' : 'Mở nhanh'}
-                      </div>
-                    </div>
-                  </a>
-                );
-              })}
             </div>
           </div>
 

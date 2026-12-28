@@ -38,6 +38,11 @@ import {
   parseTransactionAccDetails,
 } from '../utils/gameTopupHelpers';
 import { isWalletDepositRecord } from '../utils/directQrPaymentHelpers';
+import {
+  VietQrBankAppsSection,
+  VietQrSaveButton,
+  useLocalVietQrImage,
+} from '../components/VietQrQuickActions';
 
 const formatCurrency = (val) => `${new Intl.NumberFormat('vi-VN').format(Number(val) || 0)}đ`;
 
@@ -1353,6 +1358,11 @@ export const NaptienScreen = ({
   copyToClipboard, sendAdminAlert, isGlobalProcessing, setIsGlobalProcessing
 }) => {
   const isBankingMode = depositMethod === 'banking' || depositMethod === 'payos';
+  const {
+    qrImageSrc: walletQrImageSrc,
+    isSavingQr: isSavingWalletQr,
+    handleSaveQrImage: handleSaveWalletQrImage,
+  } = useLocalVietQrImage(payosPaymentData);
   const hasPendingRequest = depositRequests.some(d => d.userId === currentUser?.id && d.status === 'Chờ duyệt' && isWalletDepositRecord(d));
   const activePendingBankingReq = depositRequests.find(d => d.userId === currentUser?.id && d.status === 'Chờ duyệt' && d.type !== 'card' && isWalletDepositRecord(d));
   const displayAmount = activePendingBankingReq ? activePendingBankingReq.amount : null;
@@ -1571,7 +1581,7 @@ export const NaptienScreen = ({
                     <div className="mb-5 flex flex-col items-center justify-center">
                       <div className="qr-preserve-light bg-[#FFFFFF] p-3 rounded-2xl border border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] overflow-hidden flex items-center justify-center w-[212px] h-[212px] sm:w-[228px] sm:h-[228px]">
                         <img
-                          src={`https://img.vietqr.io/image/${payosPaymentData.bin}-${payosPaymentData.accountNumber}-qr_only.png?amount=${payosPaymentData.amount}&addInfo=${encodeURIComponent(payosPaymentData.description)}&accountName=${encodeURIComponent(payosPaymentData.accountName)}`}
+                          src={walletQrImageSrc}
                           alt="Mã QR chuyển khoản VietQR"
                           width={204}
                           height={204}
@@ -1583,7 +1593,20 @@ export const NaptienScreen = ({
                         <Clock size={15} aria-hidden="true" />
                         <span>{formatPayosTime(payosTimeLeft)}</span>
                       </div>
+
+                      <VietQrSaveButton
+                        onClick={() => handleSaveWalletQrImage({ filePrefix: 'NapVi', showToast })}
+                        isSaving={isSavingWalletQr}
+                        className="mt-3"
+                      />
                     </div>
+
+                    <VietQrBankAppsSection
+                      paymentData={payosPaymentData}
+                      compact
+                      gridClassName="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2"
+                      className="mb-5 pt-4 border-t border-[#E2E6ED]"
+                    />
 
                     <div className="bg-[#EEF1F5]/70 border border-[#E2E6ED] rounded-xl divide-y divide-[#E2E6ED] mb-4 text-sm">
                       <div className="px-3.5 py-2.5 flex justify-between items-center gap-3">

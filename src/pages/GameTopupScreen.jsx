@@ -47,6 +47,11 @@ import {
   sanitizeStockpilePoints,
   validateGameTopupInput,
 } from '../utils/gameTopupHelpers';
+import {
+  VietQrBankAppsSection,
+  VietQrSaveButton,
+  useLocalVietQrImage,
+} from '../components/VietQrQuickActions';
 
 const BANK_NAMES = {
   '970416': 'ACB (Ngân hàng Á Châu)',
@@ -145,6 +150,11 @@ export default function GameTopupScreen({
   const [payosTimeLeft, setPayosTimeLeft] = useState(600);
   const [qrSuccessData, setQrSuccessData] = useState(null);
   const [guestOrders, setGuestOrders] = useState(() => loadGuestOrders());
+  const {
+    qrImageSrc: topupQrImageSrc,
+    isSavingQr: isSavingTopupQr,
+    handleSaveQrImage: handleSaveTopupQrImage,
+  } = useLocalVietQrImage(payosData);
 
   const safePointsValue = sanitizeStockpilePoints(stockpilePoints);
 
@@ -678,11 +688,11 @@ export default function GameTopupScreen({
             )}
 
             {payosData ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 items-center py-2">
-                <div className="flex flex-col items-center">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 items-start py-2">
+                <div className="order-1 flex flex-col items-center">
                   <div className="qr-preserve-light bg-white p-3 rounded-2xl border-2 border-[#E2E6ED] shadow-[0_4px_16px_rgba(13,17,23,0.06)] w-[212px] h-[212px] flex items-center justify-center">
                     <img
-                      src={`https://img.vietqr.io/image/${payosData.bin}-${payosData.accountNumber}-qr_only.png?amount=${payosData.amount}&addInfo=${encodeURIComponent(payosData.description)}&accountName=${encodeURIComponent(payosData.accountName || '')}`}
+                      src={topupQrImageSrc}
                       alt="Mã QR chuyển khoản thanh toán nạp Zingspeed Mobile"
                       width={192}
                       height={192}
@@ -693,12 +703,23 @@ export default function GameTopupScreen({
                     <Clock size={14} className="text-[#D9820B]" aria-hidden="true" />
                     <span>{formatTimer(payosTimeLeft)}</span>
                   </div>
+                  <VietQrSaveButton
+                    onClick={() => handleSaveTopupQrImage({ filePrefix: 'NapZing', showToast })}
+                    isSaving={isSavingTopupQr}
+                    className="mt-3"
+                  />
                   <p className="text-[11px] text-[#6B7280] mt-2 text-center">
                     Đang chờ xác nhận chuyển khoản tự động…
                   </p>
                 </div>
 
-                <div className="space-y-3 text-sm">
+                <VietQrBankAppsSection
+                  paymentData={payosData}
+                  compact
+                  className="order-2 md:order-3 md:col-span-2 pt-3 border-t border-[#E2E6ED]"
+                />
+
+                <div className="order-3 md:order-2 space-y-3 text-sm">
                   <h2 className="text-base font-semibold text-[#0D1117] flex items-center gap-2">
                     <QrCode size={18} className="text-[#0A58CA]" aria-hidden="true" />
                     <span>Quét mã QR để hoàn tất đơn</span>
