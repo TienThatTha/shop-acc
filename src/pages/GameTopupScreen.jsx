@@ -870,11 +870,6 @@ export default function GameTopupScreen({
                         1,
                         DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT
                       );
-                      const lineFace = pack.faceValue * qty;
-                      const linePayable = Math.max(
-                        0,
-                        lineFace - Math.floor((lineFace * DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT) / 100)
-                      );
                       const imgSrc = PACKAGE_IMAGES[pack.id];
                       return (
                         <div
@@ -889,7 +884,7 @@ export default function GameTopupScreen({
                             type="button"
                             disabled={isBusy}
                             onClick={() => stepPackageQty(pack.id, 1)}
-                            className="flex flex-col text-left flex-1 w-full active:scale-[0.99] transition-transform duration-150 disabled:cursor-not-allowed"
+                            className="flex flex-col text-left w-full active:scale-[0.99] transition-transform duration-150 disabled:cursor-not-allowed"
                           >
                             <div className="relative w-full aspect-[600/377] bg-[#0B0D11] overflow-hidden shrink-0">
                               <img
@@ -901,36 +896,32 @@ export default function GameTopupScreen({
                                 -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
                               </span>
                             </div>
-                            <div className="p-2 pb-1.5 flex flex-col gap-1 flex-1">
-                              <span className="text-[11.5px] sm:text-xs font-bold text-[#0D1117] leading-tight">
+                            <div className="px-1.5 sm:px-2 pt-2 pb-1">
+                              <span className="text-[11.5px] sm:text-xs font-bold text-[#0D1117] leading-tight block">
                                 {pack.name}
                               </span>
-                              <div className="mt-auto flex flex-col items-start gap-0.5">
-                                <span className="text-xs sm:text-[13px] font-bold text-[#C83717] tabular-nums leading-tight">
-                                  {formatVnd(unitCalc.payableAmount)}
-                                </span>
-                                <span className="text-[10px] sm:text-[10.5px] text-[#6B7280] line-through tabular-nums leading-tight">
-                                  {formatVnd(pack.faceValue)}
-                                </span>
-                                {qty > 1 && (
-                                  <span className="text-[10.5px] font-semibold text-[#0D8A5E] tabular-nums leading-tight">
-                                    = {formatVnd(linePayable)}
-                                  </span>
-                                )}
-                              </div>
                             </div>
                           </button>
 
-                          <div className="px-2 pb-2 pt-1.5 mt-auto border-t border-[#E2E6ED]/80">
-                            <div className="flex items-center gap-1">
+                          <div className="px-1.5 sm:px-2 pb-2 pt-1 mt-auto flex items-center justify-between gap-1">
+                            <div className="min-w-0 flex flex-col items-start gap-0.5 leading-tight">
+                              <span className="text-[11px] sm:text-xs font-bold text-[#C83717] tabular-nums leading-tight truncate max-w-full">
+                                {formatVnd(unitCalc.payableAmount)}
+                              </span>
+                              <span className="text-[9.5px] sm:text-[10px] text-[#6B7280] line-through tabular-nums leading-tight truncate max-w-full">
+                                {formatVnd(pack.faceValue)}
+                              </span>
+                            </div>
+
+                            <div className="shrink-0 flex items-center gap-0.5">
                               <button
                                 type="button"
                                 aria-label={`Giảm số lượng ${pack.name}`}
                                 disabled={qty <= 0 || isBusy}
                                 onClick={() => stepPackageQty(pack.id, -1)}
-                                className="w-7 h-8 sm:w-8 sm:h-8 shrink-0 rounded-lg border border-[#E2E6ED] bg-white text-[#0D1117] flex items-center justify-center hover:bg-[#EEF1F5] disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 active:scale-[0.96]"
+                                className="w-[22px] h-[22px] sm:w-6 sm:h-6 rounded-md border border-[#E2E6ED] bg-white text-[#0D1117] flex items-center justify-center hover:bg-[#EEF1F5] disabled:opacity-35 disabled:cursor-not-allowed transition-colors duration-150 active:scale-[0.95]"
                               >
-                                <Minus size={13} aria-hidden="true" />
+                                <Minus size={11} aria-hidden="true" />
                               </button>
                               <input
                                 id={`topup-qty-${pack.id}`}
@@ -948,16 +939,18 @@ export default function GameTopupScreen({
                                   const digits = e.target.value.replace(/\D/g, '');
                                   setPackageQty(pack.id, digits);
                                 }}
-                                className="input-light flex-1 min-w-0 h-8 text-center tabular-nums font-bold text-xs sm:text-sm px-1"
+                                className={`w-[22px] sm:w-[26px] h-[22px] sm:h-6 bg-transparent border-0 p-0 text-center tabular-nums font-bold text-[11px] sm:text-xs rounded focus:outline-none focus:ring-1 focus:ring-[#C83717]/40 ${
+                                  isSelected ? 'text-[#0D1117]' : 'text-[#6B7280]'
+                                }`}
                               />
                               <button
                                 type="button"
                                 aria-label={`Tăng số lượng ${pack.name}`}
                                 disabled={qty >= GAME_TOPUP_MAX_QUANTITY || isBusy}
                                 onClick={() => stepPackageQty(pack.id, 1)}
-                                className="w-7 h-8 sm:w-8 sm:h-8 shrink-0 rounded-lg border border-[#E2E6ED] bg-white text-[#0D1117] flex items-center justify-center hover:bg-[#EEF1F5] disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 active:scale-[0.96]"
+                                className="w-[22px] h-[22px] sm:w-6 sm:h-6 rounded-md border border-[#E2E6ED] bg-white text-[#0D1117] flex items-center justify-center hover:bg-[#EEF1F5] disabled:opacity-35 disabled:cursor-not-allowed transition-colors duration-150 active:scale-[0.95]"
                               >
-                                <Plus size={13} aria-hidden="true" />
+                                <Plus size={11} aria-hidden="true" />
                               </button>
                             </div>
                           </div>
