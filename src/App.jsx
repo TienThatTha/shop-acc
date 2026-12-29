@@ -4267,7 +4267,7 @@ const App = () => {
         ? 'bg-[#0B0D11]/95 border-white/[0.09] text-[#F8FAFC]'
         : 'bg-white/95 border-[#E2E6ED] text-[#0D1117]'
         }`}>
-        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-2 sm:gap-2.5">
+        <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-5 xl:px-6 2xl:px-8 h-full flex items-center justify-between gap-2 sm:gap-2.5">
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
@@ -4284,7 +4284,7 @@ const App = () => {
               <img
                 src="/Tiengaming.png"
                 alt="Shop Tiến Gaming"
-                className={`h-[42px] sm:h-[60px] lg:h-[66px] w-auto object-contain transition-[filter] duration-150 ${isCinemaView
+                className={`h-[42px] sm:h-[56px] xl:h-[64px] w-auto object-contain transition-[filter] duration-150 ${isCinemaView
                   ? 'drop-shadow-[0_2px_10px_rgba(245,166,35,0.28)]'
                   : 'drop-shadow-[0_1px_2px_rgba(13,17,23,0.18)]'
                   }`}
@@ -4292,7 +4292,7 @@ const App = () => {
             </button>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-1 h-full min-w-0 flex-1 overflow-x-auto scrollbar-hide justify-start">
+          <nav className="hidden lg:flex items-center gap-0.5 2xl:gap-1 h-full min-w-0 flex-1 overflow-x-auto scrollbar-hide justify-start">
             {[
               { name: 'Mua Nick', view: 'dashboard', auth: false },
               { name: 'Nạp Tiền', view: 'naptien', auth: true },
@@ -4316,7 +4316,7 @@ const App = () => {
                     setCurrentView(item.view);
                   }
                 }}
-                className={`text-[13.5px] whitespace-nowrap px-2.5 h-full flex items-center gap-1.5 border-b-2 transition-colors duration-150 shrink-0 ${currentView === item.view
+                className={`text-[12.5px] xl:text-[13px] 2xl:text-[13.5px] whitespace-nowrap px-1.5 xl:px-2 2xl:px-2.5 h-full flex items-center gap-1 xl:gap-1.5 border-b-2 transition-colors duration-150 shrink-0 ${currentView === item.view
                   ? (isCinemaView ? 'border-[#38BDF8] text-[#FFFFFF] font-semibold' : 'border-[#0A58CA] text-[#0A58CA] font-semibold')
                   : (isCinemaView ? 'border-transparent text-[#CBD5E1] hover:text-[#FFFFFF] font-medium' : 'border-transparent text-[#4B5563] hover:text-[#0A58CA] font-medium')
                   }`}
@@ -4367,7 +4367,7 @@ const App = () => {
               <button
                 type="button"
                 onClick={() => setCurrentView('admin')}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors duration-150 shrink-0 border ${currentView === 'admin'
+                className={`hidden lg:inline-flex items-center gap-1.5 rounded-full px-2.5 xl:px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors duration-150 shrink-0 border ${currentView === 'admin'
                   ? 'bg-[#C81B3A] text-white border-[#C81B3A]'
                   : isCinemaView
                     ? 'bg-[#C81B3A]/20 text-[#FDA4AF] border-[#F43F5E]/40 hover:bg-[#C81B3A]/30'
@@ -4389,7 +4389,7 @@ const App = () => {
                   <button
                     type="button"
                     onClick={() => requireAuth('naptien')}
-                    className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-2.5 sm:px-3 py-1.5 tabular-nums text-xs sm:text-[13px] font-semibold transition-colors duration-150 shrink-0 ${isCinemaView
+                    className={`inline-flex items-center gap-1.5 min-h-[40px] border rounded-full px-2 sm:px-2.5 xl:px-3 py-1.5 tabular-nums text-xs xl:text-[13px] font-semibold transition-colors duration-150 shrink-0 ${isCinemaView
                       ? 'bg-[#10B981]/15 hover:bg-[#10B981]/25 border-[#10B981]/35 text-[#34D399]'
                       : 'bg-[#EAF8F2] hover:bg-[#D1FAE5] border-[#A7F3D0] text-[#065F46]'
                       }`}
@@ -9410,7 +9410,7 @@ const App = () => {
                                     setBoostTargetPoints('');
                                   }
                                 }}
-                                className="input-light w-full p-2.5 text-sm cursor-pointer"
+                                className="input-light w-full p-2.5 text-xs sm:text-sm cursor-pointer"
                               >
                                 <option value="">-- Chọn rank hiện tại --</option>
                                 {boostingModalData.rankOptions.slice(0, -1).map((opt, idx) => (
@@ -9425,7 +9425,7 @@ const App = () => {
                                 value={boostTargetPoints}
                                 onChange={(e) => setBoostTargetPoints(e.target.value)}
                                 disabled={boostCurrentPoints === ''}
-                                className="input-light w-full p-2.5 text-sm cursor-pointer disabled:opacity-50"
+                                className="input-light w-full p-2.5 text-xs sm:text-sm cursor-pointer disabled:opacity-50"
                               >
                                 <option value="">-- Chọn rank mong muốn --</option>
                                 {boostingModalData.rankOptions.map((opt, idx) => {
