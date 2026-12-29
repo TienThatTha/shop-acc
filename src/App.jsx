@@ -734,6 +734,9 @@ const App = () => {
     return routeView;
   });
 
+  const [viewingAcc, setViewingAcc] = useState(null);
+  const [pendingShareAccKey, setPendingShareAccKey] = useState(() => initialShareAccRef.current);
+
   useEffect(() => {
     localStorage.setItem('shop_current_view', currentView);
     if (currentView !== 'dashboard') {
@@ -821,8 +824,6 @@ const App = () => {
   // REF: Theo dõi currentUser cho realtime handlers (tránh closure cũ)
   const currentUserRef = useRef(currentUser);
   useEffect(() => { currentUserRef.current = currentUser; }, [currentUser]);
-  const [viewingAcc, setViewingAcc] = useState(null);
-  const [pendingShareAccKey, setPendingShareAccKey] = useState(() => initialShareAccRef.current);
   const [accountsLoadedFromServer, setAccountsLoadedFromServer] = useState(false);
   const [copiedShareAccKey, setCopiedShareAccKey] = useState('');
   const copiedShareTimerRef = useRef(null);
