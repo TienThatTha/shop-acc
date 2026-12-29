@@ -464,10 +464,10 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageM
 
   const baseTitle = `Acc #${key}${priceStr ? ` (${priceStr})` : ''}`;
   const title = isSold
-    ? `[Đã bán] ${baseTitle} | Shoptiengaming.com`
+    ? `[Đã bán] ${baseTitle}`
     : rentStr
-      ? `${baseTitle} - Thuê: ${rentStr}/Giờ | Shoptiengaming.com`
-      : `${baseTitle} | Shoptiengaming.com`;
+      ? `${baseTitle} - Thuê: ${rentStr}/Giờ`
+      : baseTitle;
 
   const rawDesc = String(acc.description || '').replace(/\s+/g, ' ').trim();
   const fallbackDesc = String(acc.title || '').replace(/\s+/g, ' ').trim();
