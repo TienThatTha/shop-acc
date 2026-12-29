@@ -159,7 +159,7 @@ export default function BoostSurchargeSelector({
                         disabled={disabled}
                         aria-pressed={selected}
                         onClick={() => update(toggleVehicleTModel(state, model))}
-                        className={`min-h-[38px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold tabular-nums whitespace-nowrap transition-colors duration-150 ${selected
+                        className={`min-h-[38px] px-0.5 sm:px-2 py-1.5 rounded-lg border text-[10.5px] sm:text-xs font-bold tabular-nums whitespace-nowrap transition-colors duration-150 ${selected
                           ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
                           : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA] hover:text-[#0A58CA]'
                           }`}
@@ -236,7 +236,7 @@ export default function BoostSurchargeSelector({
                         disabled={disabled}
                         aria-pressed={selected}
                         onClick={() => update(toggleVehicleSModel(state, model))}
-                        className={`min-h-[38px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold tabular-nums whitespace-nowrap transition-colors duration-150 ${selected
+                        className={`min-h-[38px] px-0.5 sm:px-2 py-1.5 rounded-lg border text-[10.5px] sm:text-xs font-bold tabular-nums whitespace-nowrap transition-colors duration-150 ${selected
                           ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
                           : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA] hover:text-[#0A58CA]'
                           }`}

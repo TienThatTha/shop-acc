@@ -9382,7 +9382,7 @@ const App = () => {
                                 }}
                                 className="input-light w-full p-2.5 text-xs sm:text-sm cursor-pointer"
                               >
-                                <option value="">-- Chọn rank hiện tại --</option>
+                                <option value="">Chọn rank hiện tại</option>
                                 {boostingModalData.rankOptions.slice(0, -1).map((opt, idx) => (
                                   <option key={idx} value={opt.points}>{opt.name}</option>
                                 ))}
@@ -9397,7 +9397,7 @@ const App = () => {
                                 disabled={boostCurrentPoints === ''}
                                 className="input-light w-full p-2.5 text-xs sm:text-sm cursor-pointer disabled:opacity-50"
                               >
-                                <option value="">-- Chọn rank mong muốn --</option>
+                                <option value="">Chọn rank mong muốn</option>
                                 {boostingModalData.rankOptions.map((opt, idx) => {
                                   if (boostCurrentPoints !== '' && opt.points <= parseInt(boostCurrentPoints)) return null;
                                   return <option key={idx} value={opt.points}>{opt.name}</option>;
