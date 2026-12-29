@@ -143,7 +143,7 @@ test('buildAccountOgMeta handles available, sold, data-url cover, and missing ac
     stock: 1,
   }, 'VIP01');
   assert.equal(liveMeta.canonicalPath, '/acc/VIP01');
-  assert.equal(liveMeta.title, 'Acc #VIP01 (1.500.000đ) - Thuê: 25.000đ/Giờ');
+  assert.equal(liveMeta.title, 'Acc #VIP01 (1.500.000đ) - Thuê: 25.000đ/Giờ | Shoptiengaming.com');
   assert.equal(liveMeta.description, 'Full đồ, trắng thông tin');
   assert.equal(liveMeta.isCustomImage, true);
 
@@ -157,7 +157,7 @@ test('buildAccountOgMeta handles available, sold, data-url cover, and missing ac
     is_sold: false,
     stock: 1,
   }, 'VIP03');
-  assert.equal(buyOnlyMeta.title, 'Acc #VIP03 (900.000đ)');
+  assert.equal(buyOnlyMeta.title, 'Acc #VIP03 (900.000đ) | Shoptiengaming.com');
   assert.equal(buyOnlyMeta.description, 'Acc Mua Đứt');
 
   const soldMeta = buildAccountOgMeta({
@@ -168,7 +168,7 @@ test('buildAccountOgMeta handles available, sold, data-url cover, and missing ac
     is_sold: true,
     stock: 0,
   }, 'VIP02');
-  assert.equal(soldMeta.title, '[Đã bán] Acc #VIP02 (500.000đ)');
+  assert.equal(soldMeta.title, '[Đã bán] Acc #VIP02 (500.000đ) | Shoptiengaming.com');
   assert.equal(soldMeta.image, DEFAULT_OG_IMAGE);
   assert.equal(soldMeta.isCustomImage, false);
 
@@ -325,7 +325,7 @@ test('onRequest rewrites OG tags for /acc/:code and emits real image type and di
     assert.match(expectedProxyUrl, /^https:\/\/shoptiengaming\.com\/og-acc\/VIP01--j2-[0-9a-f]{8}\.jpg$/);
     assert.deepEqual(computeOgProxyDimensions(1920, 1323), { width: 1200, height: 827 });
     assert.deepEqual(computeOgProxyDimensions(800, 600), { width: 800, height: 600 });
-    assert.equal(captured['title'].text, 'Acc #VIP01 (2.000.000đ) - Thuê: 30.000đ/Giờ');
+    assert.equal(captured['title'].text, 'Acc #VIP01 (2.000.000đ) - Thuê: 30.000đ/Giờ | Shoptiengaming.com');
     assert.deepEqual(captured['meta[property="og:description"]'], {
       content: 'Giao tự động 1 giây',
     });
