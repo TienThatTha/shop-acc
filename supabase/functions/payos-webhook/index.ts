@@ -71,6 +71,23 @@ function isUsablePublicAvatar(rawUrl: string): boolean {
   return true;
 }
 
+const BANK_BXH_EXCLUDED_USER_KEYS = new Set([
+  'miyuuuoiii04',
+  '712577762258452500',
+  'discord_712577762258452500',
+]);
+const BANK_BXH_EXCLUDED_WEB_USER_IDS = new Set([
+  'f0eab763-ef3f-423f-8ab9-0070e9e552ad',
+  '6fa53f3e-3284-47e4-8bf9-56f7d34b3601',
+]);
+
+function isBankBxhExcluded(tiktokUid: unknown = '', webUserId: unknown = ''): boolean {
+  const uid = String(tiktokUid || '').trim().replace(/^@+/, '').toLowerCase();
+  if (uid && BANK_BXH_EXCLUDED_USER_KEYS.has(uid)) return true;
+  const wuid = String(webUserId || '').trim().toLowerCase();
+  return Boolean(wuid && BANK_BXH_EXCLUDED_WEB_USER_IDS.has(wuid));
+}
+
 async function deductWalletWithRetry(
   userId: string,
   walletPortion: number
@@ -199,6 +216,8 @@ serve(async (req) => {
               thumbnail_url: String(rawYtSong?.thumbnail_url || `https://i.ytimg.com/vi/${ytVideoId}/hqdefault.jpg`).trim(),
             }
           : null;
+        const rawWebUserId = String(meta.web_user_id || requestRecord.userId || '').trim();
+        const isBxhExcluded = Boolean(meta.bxh_excluded) || isBankBxhExcluded(tiktokUid, rawWebUserId);
         const createdTs = Number(meta.created_ts) || Date.now();
         const txRef = String(webhookData.transactionReference || orderCode);
 
@@ -235,6 +254,7 @@ serve(async (req) => {
               message: message,
               tts_voice: ttsVoice,
               is_anonymous: isAnon,
+              ...(isBxhExcluded ? { bxh_excluded: true } : {}),
               ...(youtubeSong ? { youtube_song: youtubeSong } : {}),
               avatar_url: avatarUrl,
               web_user_id: String(meta.web_user_id || 'guest'),
@@ -249,107 +269,109 @@ serve(async (req) => {
         }
 
         // Cập nhật tức thì bảng Top 5 & lịch sử gần nhất trên site_config (hoạt động 24/7 kể cả khi PC tắt)
-        try {
-          const { data: cfgRow } = await supabaseAdmin
-            .from('site_config')
-            .select('value')
-            .eq('id', 'live_bank_donate_state')
-            .maybeSingle();
+        if (!isBxhExcluded) {
+          try {
+            const { data: cfgRow } = await supabaseAdmin
+              .from('site_config')
+              .select('value')
+              .eq('id', 'live_bank_donate_state')
+              .maybeSingle();
 
-          const curState = (cfgRow && typeof cfgRow.value === 'object' && cfgRow.value) ? cfgRow.value : {};
-          const rawTotalsMap: Record<string, any> = (curState.totals_map && typeof curState.totals_map === 'object') ? { ...curState.totals_map } : {};
-          const totalsMap: Record<string, any> = {};
-          for (const [k, v] of Object.entries(rawTotalsMap)) {
-            if (v && typeof v === 'object') {
-              const av = String((v as any).avatar_url || '').trim();
-              totalsMap[k] = {
-                ...v,
-                avatar_url: (isPermanentAvatar(av) || isUsablePublicAvatar(av)) ? av : '',
-              };
+            const curState = (cfgRow && typeof cfgRow.value === 'object' && cfgRow.value) ? cfgRow.value : {};
+            const rawTotalsMap: Record<string, any> = (curState.totals_map && typeof curState.totals_map === 'object') ? { ...curState.totals_map } : {};
+            const totalsMap: Record<string, any> = {};
+            for (const [k, v] of Object.entries(rawTotalsMap)) {
+              if (v && typeof v === 'object') {
+                const av = String((v as any).avatar_url || '').trim();
+                totalsMap[k] = {
+                  ...v,
+                  avatar_url: (isPermanentAvatar(av) || isUsablePublicAvatar(av)) ? av : '',
+                };
+              }
             }
-          }
-          const prevEntry = totalsMap[tiktokUid] || {};
-          const nowTs = Date.now() / 1000;
+            const prevEntry = totalsMap[tiktokUid] || {};
+            const nowTs = Date.now() / 1000;
 
-          let bestAvatar = '';
-          const prevAv = String(prevEntry.avatar_url || '').trim();
-          if (isPermanentAvatar(prevAv)) {
-            bestAvatar = prevAv;
-          } else if (isUsablePublicAvatar(avatarUrl)) {
-            bestAvatar = avatarUrl;
-          } else if (isUsablePublicAvatar(prevAv)) {
-            bestAvatar = prevAv;
-          } else {
-            try {
-              const { data: gpRow } = await supabaseAdmin
-                .from('game_players')
-                .select('avatar_url')
-                .eq('user_id', tiktokUid)
-                .maybeSingle();
-              const gpAv = String(gpRow?.avatar_url || '').trim();
-              if (isUsablePublicAvatar(gpAv)) {
-                bestAvatar = gpAv;
-              }
-            } catch (_e) { /* ignore */ }
-          }
+            let bestAvatar = '';
+            const prevAv = String(prevEntry.avatar_url || '').trim();
+            if (isPermanentAvatar(prevAv)) {
+              bestAvatar = prevAv;
+            } else if (isUsablePublicAvatar(avatarUrl)) {
+              bestAvatar = avatarUrl;
+            } else if (isUsablePublicAvatar(prevAv)) {
+              bestAvatar = prevAv;
+            } else {
+              try {
+                const { data: gpRow } = await supabaseAdmin
+                  .from('game_players')
+                  .select('avatar_url')
+                  .eq('user_id', tiktokUid)
+                  .maybeSingle();
+                const gpAv = String(gpRow?.avatar_url || '').trim();
+                if (isUsablePublicAvatar(gpAv)) {
+                  bestAvatar = gpAv;
+                }
+              } catch (_e) { /* ignore */ }
+            }
 
-          totalsMap[tiktokUid] = {
-            user_key: tiktokUid,
-            nickname: prevEntry.nickname || nickname,
-            avatar_url: bestAvatar,
-            amount: (Number(prevEntry.amount) || 0) + amount,
-            count: (Number(prevEntry.count) || 0) + 1,
-            first_donate_time: Number(prevEntry.first_donate_time) || nowTs
-          };
-
-          const sortedTop = Object.values(totalsMap)
-            .filter((x: any) => Number(x.amount) > 0)
-            .sort((a: any, b: any) => (Number(b.amount) - Number(a.amount)) || (Number(a.first_donate_time) - Number(b.first_donate_time)))
-            .slice(0, 10)
-            .map((x: any, idx: number) => ({ ...x, rank: idx + 1 }));
-
-          const prevRecent = Array.isArray(curState.recent_donations) ? curState.recent_donations : [];
-          const normalizedPrevRecent = prevRecent
-            .filter((r: any) => r && r.tx_id !== gameOrderId)
-            .map((r: any) => {
-              const rav = String(r.avatar_url || '').trim();
-              return {
-                ...r,
-                avatar_url: (isPermanentAvatar(rav) || isUsablePublicAvatar(rav)) ? rav : '',
-              };
-            });
-          const nextRecent = [
-            {
-              tx_id: gameOrderId,
+            totalsMap[tiktokUid] = {
               user_key: tiktokUid,
-              nickname: totalsMap[tiktokUid].nickname,
-              avatar_url: totalsMap[tiktokUid].avatar_url,
-              delta: amount,
-              message: message,
-              ...(youtubeSong?.title ? { song_title: youtubeSong.title } : {}),
-              timestamp: nowTs,
-              type: 'payos'
-            },
-            ...normalizedPrevRecent
-          ].slice(0, 20);
+              nickname: prevEntry.nickname || nickname,
+              avatar_url: bestAvatar,
+              amount: (Number(prevEntry.amount) || 0) + amount,
+              count: (Number(prevEntry.count) || 0) + 1,
+              first_donate_time: Number(prevEntry.first_donate_time) || nowTs
+            };
 
-          const { error: cfgUpsertErr } = await supabaseAdmin
-            .from('site_config')
-            .upsert({
-              id: 'live_bank_donate_state',
-              value: {
-                season_label: curState.season_label || 'TOP DONATE • CHUYỂN KHOẢN',
-                top_donators: sortedTop,
-                recent_donations: nextRecent,
-                totals_map: totalsMap,
-                updated_at: new Date().toISOString()
-              }
-            }, { onConflict: 'id' });
-          if (cfgUpsertErr) {
-            console.error('Lỗi upsert live_bank_donate_state:', cfgUpsertErr);
+            const sortedTop = Object.values(totalsMap)
+              .filter((x: any) => Number(x.amount) > 0)
+              .sort((a: any, b: any) => (Number(b.amount) - Number(a.amount)) || (Number(a.first_donate_time) - Number(b.first_donate_time)))
+              .slice(0, 10)
+              .map((x: any, idx: number) => ({ ...x, rank: idx + 1 }));
+
+            const prevRecent = Array.isArray(curState.recent_donations) ? curState.recent_donations : [];
+            const normalizedPrevRecent = prevRecent
+              .filter((r: any) => r && r.tx_id !== gameOrderId)
+              .map((r: any) => {
+                const rav = String(r.avatar_url || '').trim();
+                return {
+                  ...r,
+                  avatar_url: (isPermanentAvatar(rav) || isUsablePublicAvatar(rav)) ? rav : '',
+                };
+              });
+            const nextRecent = [
+              {
+                tx_id: gameOrderId,
+                user_key: tiktokUid,
+                nickname: totalsMap[tiktokUid].nickname,
+                avatar_url: totalsMap[tiktokUid].avatar_url,
+                delta: amount,
+                message: message,
+                ...(youtubeSong?.title ? { song_title: youtubeSong.title } : {}),
+                timestamp: nowTs,
+                type: 'payos'
+              },
+              ...normalizedPrevRecent
+            ].slice(0, 20);
+
+            const { error: cfgUpsertErr } = await supabaseAdmin
+              .from('site_config')
+              .upsert({
+                id: 'live_bank_donate_state',
+                value: {
+                  season_label: curState.season_label || 'TOP DONATE • CHUYỂN KHOẢN',
+                  top_donators: sortedTop,
+                  recent_donations: nextRecent,
+                  totals_map: totalsMap,
+                  updated_at: new Date().toISOString()
+                }
+              }, { onConflict: 'id' });
+            if (cfgUpsertErr) {
+              console.error('Lỗi upsert live_bank_donate_state:', cfgUpsertErr);
+            }
+          } catch (stateErr) {
+            console.error('Lỗi cập nhật live_bank_donate_state:', stateErr);
           }
-        } catch (stateErr) {
-          console.error('Lỗi cập nhật live_bank_donate_state:', stateErr);
         }
 
         return new Response(JSON.stringify({ success: true, mode: 'live_donate' }), {

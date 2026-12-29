@@ -1153,6 +1153,13 @@ const DonateLiveScreen = ({
             throw new Error(rpcData?.message || rpcError?.message || 'Số dư ví không đủ!');
           }
 
+          const excludedDonorKeys = ['miyuuuoiii04', '712577762258452500', 'discord_712577762258452500'];
+          const excludedWebUserIds = ['f0eab763-ef3f-423f-8ab9-0070e9e552ad', '6fa53f3e-3284-47e4-8bf9-56f7d34b3601'];
+          const isBxhExcludedDonor =
+            excludedDonorKeys.includes(String(donorUid || '').trim().replace(/^@+/, '').toLowerCase()) ||
+            excludedDonorKeys.includes(String(currentUser?.linked_game_id || '').trim().replace(/^@+/, '').toLowerCase()) ||
+            excludedWebUserIds.includes(String(currentUser?.id || '').trim().toLowerCase());
+
           const { error: insertErr } = await supabase.from('game_orders').insert([{
             id: orderId,
             user_id: donorUid,
@@ -1169,6 +1176,7 @@ const DonateLiveScreen = ({
               message: parsedMsgInfo.cleaned,
               tts_voice: effectiveVoiceId,
               is_anonymous: donorIsAnon,
+              ...(isBxhExcludedDonor ? { bxh_excluded: true } : {}),
               ...(validYoutubeSong ? {
                 youtube_song: {
                   video_id: validYoutubeSong.videoId,
@@ -1203,23 +1211,25 @@ const DonateLiveScreen = ({
             txRecord
           };
 
-          setBoardState((prev) => ({
-            ...prev,
-            recent_donations: [
-              {
-                tx_id: orderId,
-                user_key: donorUid,
-                nickname: donorNick,
-                avatar_url: donorAvatar,
-                delta: parsedAmtInfo.amount,
-                message: parsedMsgInfo.cleaned,
-                ...(validYoutubeSong?.title ? { song_title: validYoutubeSong.title } : {}),
-                timestamp: Date.now() / 1000,
-                type: 'wallet'
-              },
-              ...prev.recent_donations.filter((r) => r?.tx_id !== orderId)
-            ].slice(0, 10)
-          }));
+          if (!isBxhExcludedDonor) {
+            setBoardState((prev) => ({
+              ...prev,
+              recent_donations: [
+                {
+                  tx_id: orderId,
+                  user_key: donorUid,
+                  nickname: donorNick,
+                  avatar_url: donorAvatar,
+                  delta: parsedAmtInfo.amount,
+                  message: parsedMsgInfo.cleaned,
+                  ...(validYoutubeSong?.title ? { song_title: validYoutubeSong.title } : {}),
+                  timestamp: Date.now() / 1000,
+                  type: 'wallet'
+                },
+                ...prev.recent_donations.filter((r) => r?.tx_id !== orderId)
+              ].slice(0, 10)
+            }));
+          }
         }
 
         onWalletDonateSuccess?.({

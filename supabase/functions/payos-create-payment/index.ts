@@ -41,8 +41,27 @@ const CUSTOM_VOICE_MIN_AMOUNT = 10000;
 const ANONYMOUS_DONOR_UID = 'an_danh';
 const ANONYMOUS_DONOR_NICKNAME = 'Ẩn Danh';
 const BLOCKED_ADMIN_DONOR_IDS = new Set(['kyone2408']);
+const BANK_BXH_EXCLUDED_USER_KEYS = new Set([
+  'miyuuuoiii04',
+  '712577762258452500',
+  'discord_712577762258452500',
+]);
+const BANK_BXH_EXCLUDED_WEB_USER_IDS = new Set([
+  'f0eab763-ef3f-423f-8ab9-0070e9e552ad',
+  '6fa53f3e-3284-47e4-8bf9-56f7d34b3601',
+]);
 const TIKTOK_URL_HANDLE_RE = /(?:https?:\/\/)?(?:(?:www|m|vm|vt)\.)?tiktok\.com\/@([A-Za-z0-9._-]{1,64})/i;
 const TIKTOK_SHORT_URL_RE = /(?:https?:\/\/)?(?:vt|vm)\.tiktok\.com\/[A-Za-z0-9_-]+/i;
+
+function isBankBxhExcluded(tiktokUid: unknown = '', webUserId: unknown = '', linkedGameId: unknown = ''): boolean {
+  const uid = String(tiktokUid || '').trim().replace(/^@+/, '').toLowerCase();
+  if (uid && BANK_BXH_EXCLUDED_USER_KEYS.has(uid)) return true;
+  const wuid = String(webUserId || '').trim().toLowerCase();
+  if (wuid && BANK_BXH_EXCLUDED_WEB_USER_IDS.has(wuid)) return true;
+  const linked = String(linkedGameId || '').trim().replace(/^@+/, '').toLowerCase();
+  if (linked && BANK_BXH_EXCLUDED_USER_KEYS.has(linked)) return true;
+  return false;
+}
 
 function isBlockedAdminDonor(userId: unknown, nickname: unknown = ''): boolean {
   const parsed = extractTikTokUsername(userId);
@@ -1687,6 +1706,7 @@ serve(async (req) => {
       if (userErr || !userRow) {
         return new Response(JSON.stringify({ error: 'Không tìm thấy tài khoản ví người dùng!' }), { status: 404, headers: corsHeaders });
       }
+      const isBxhExcluded = isBankBxhExcluded(cleanUid, authUser.id, userRow?.linked_game_id);
 
       const walletOrderCode = Number(String(Date.now()).slice(-9));
       const orderId = `WALLET_DNT_${walletOrderCode}`;
@@ -1754,6 +1774,7 @@ serve(async (req) => {
             message: msgCheck.cleaned,
             tts_voice: cleanVoice,
             is_anonymous: anonymousMode,
+            ...(isBxhExcluded ? { bxh_excluded: true } : {}),
             ...(verifiedYoutubeSong ? { youtube_song: verifiedYoutubeSong } : {}),
             avatar_url: resolvedAvatarUrl,
             web_user_id: authUser.id,
@@ -1784,95 +1805,97 @@ serve(async (req) => {
       }
 
       // Cập nhật tức thì bảng Top 5 & lịch sử gần nhất trên site_config (hoạt động 24/7 kể cả khi PC tắt)
-      try {
-        const { data: cfgRow } = await supabaseAdmin
-          .from('site_config')
-          .select('value')
-          .eq('id', 'live_bank_donate_state')
-          .maybeSingle();
+      if (!isBxhExcluded) {
+        try {
+          const { data: cfgRow } = await supabaseAdmin
+            .from('site_config')
+            .select('value')
+            .eq('id', 'live_bank_donate_state')
+            .maybeSingle();
 
-        const curState = (cfgRow && typeof cfgRow.value === 'object' && cfgRow.value) ? cfgRow.value : {};
-        const rawTotalsMap: Record<string, any> = (curState.totals_map && typeof curState.totals_map === 'object') ? { ...curState.totals_map } : {};
-        const totalsMap: Record<string, any> = {};
-        for (const [k, v] of Object.entries(rawTotalsMap)) {
-          if (v && typeof v === 'object') {
-            const av = String((v as any).avatar_url || '').trim();
-            totalsMap[k] = {
-              ...v,
-              avatar_url: (isPermanentAvatar(av) || isUsablePublicAvatar(av)) ? av : '',
-            };
+          const curState = (cfgRow && typeof cfgRow.value === 'object' && cfgRow.value) ? cfgRow.value : {};
+          const rawTotalsMap: Record<string, any> = (curState.totals_map && typeof curState.totals_map === 'object') ? { ...curState.totals_map } : {};
+          const totalsMap: Record<string, any> = {};
+          for (const [k, v] of Object.entries(rawTotalsMap)) {
+            if (v && typeof v === 'object') {
+              const av = String((v as any).avatar_url || '').trim();
+              totalsMap[k] = {
+                ...v,
+                avatar_url: (isPermanentAvatar(av) || isUsablePublicAvatar(av)) ? av : '',
+              };
+            }
           }
-        }
-        const prevEntry = totalsMap[cleanUid] || {};
-        const nowTs = Date.now() / 1000;
+          const prevEntry = totalsMap[cleanUid] || {};
+          const nowTs = Date.now() / 1000;
 
-        let bestAvatar = '';
-        const prevAv = String(prevEntry.avatar_url || '').trim();
-        if (isPermanentAvatar(prevAv)) {
-          bestAvatar = prevAv;
-        } else if (isUsablePublicAvatar(resolvedAvatarUrl)) {
-          bestAvatar = resolvedAvatarUrl;
-        } else if (isUsablePublicAvatar(prevAv)) {
-          bestAvatar = prevAv;
-        }
+          let bestAvatar = '';
+          const prevAv = String(prevEntry.avatar_url || '').trim();
+          if (isPermanentAvatar(prevAv)) {
+            bestAvatar = prevAv;
+          } else if (isUsablePublicAvatar(resolvedAvatarUrl)) {
+            bestAvatar = resolvedAvatarUrl;
+          } else if (isUsablePublicAvatar(prevAv)) {
+            bestAvatar = prevAv;
+          }
 
-        totalsMap[cleanUid] = {
-          user_key: cleanUid,
-          nickname: prevEntry.nickname || cleanNick,
-          avatar_url: bestAvatar,
-          amount: (Number(prevEntry.amount) || 0) + parsedAmount,
-          count: (Number(prevEntry.count) || 0) + 1,
-          first_donate_time: Number(prevEntry.first_donate_time) || nowTs,
-        };
-
-        const sortedTop = Object.values(totalsMap)
-          .filter((x: any) => Number(x.amount) > 0)
-          .sort((a: any, b: any) => (Number(b.amount) - Number(a.amount)) || (Number(a.first_donate_time) - Number(b.first_donate_time)))
-          .slice(0, 10)
-          .map((x: any, idx: number) => ({ ...x, rank: idx + 1 }));
-
-        const prevRecent = Array.isArray(curState.recent_donations) ? curState.recent_donations : [];
-        const normalizedPrevRecent = prevRecent
-          .filter((r: any) => r && r.tx_id !== orderId)
-          .map((r: any) => {
-            const rav = String(r.avatar_url || '').trim();
-            return {
-              ...r,
-              avatar_url: (isPermanentAvatar(rav) || isUsablePublicAvatar(rav)) ? rav : '',
-            };
-          });
-        const nextRecent = [
-          {
-            tx_id: orderId,
+          totalsMap[cleanUid] = {
             user_key: cleanUid,
-            nickname: totalsMap[cleanUid].nickname,
-            avatar_url: totalsMap[cleanUid].avatar_url,
-            delta: parsedAmount,
-            message: msgCheck.cleaned,
-            ...(verifiedYoutubeSong?.title ? { song_title: verifiedYoutubeSong.title } : {}),
-            timestamp: nowTs,
-            type: 'wallet',
-          },
-          ...normalizedPrevRecent,
-        ].slice(0, 20);
+            nickname: prevEntry.nickname || cleanNick,
+            avatar_url: bestAvatar,
+            amount: (Number(prevEntry.amount) || 0) + parsedAmount,
+            count: (Number(prevEntry.count) || 0) + 1,
+            first_donate_time: Number(prevEntry.first_donate_time) || nowTs,
+          };
 
-        const { error: cfgUpsertErr } = await supabaseAdmin
-          .from('site_config')
-          .upsert({
-            id: 'live_bank_donate_state',
-            value: {
-              season_label: curState.season_label || 'TOP DONATE • CHUYỂN KHOẢN',
-              top_donators: sortedTop,
-              recent_donations: nextRecent,
-              totals_map: totalsMap,
-              updated_at: new Date().toISOString(),
+          const sortedTop = Object.values(totalsMap)
+            .filter((x: any) => Number(x.amount) > 0)
+            .sort((a: any, b: any) => (Number(b.amount) - Number(a.amount)) || (Number(a.first_donate_time) - Number(b.first_donate_time)))
+            .slice(0, 10)
+            .map((x: any, idx: number) => ({ ...x, rank: idx + 1 }));
+
+          const prevRecent = Array.isArray(curState.recent_donations) ? curState.recent_donations : [];
+          const normalizedPrevRecent = prevRecent
+            .filter((r: any) => r && r.tx_id !== orderId)
+            .map((r: any) => {
+              const rav = String(r.avatar_url || '').trim();
+              return {
+                ...r,
+                avatar_url: (isPermanentAvatar(rav) || isUsablePublicAvatar(rav)) ? rav : '',
+              };
+            });
+          const nextRecent = [
+            {
+              tx_id: orderId,
+              user_key: cleanUid,
+              nickname: totalsMap[cleanUid].nickname,
+              avatar_url: totalsMap[cleanUid].avatar_url,
+              delta: parsedAmount,
+              message: msgCheck.cleaned,
+              ...(verifiedYoutubeSong?.title ? { song_title: verifiedYoutubeSong.title } : {}),
+              timestamp: nowTs,
+              type: 'wallet',
             },
-          }, { onConflict: 'id' });
-        if (cfgUpsertErr) {
-          console.error('Lỗi upsert live_bank_donate_state (wallet):', cfgUpsertErr);
+            ...normalizedPrevRecent,
+          ].slice(0, 20);
+
+          const { error: cfgUpsertErr } = await supabaseAdmin
+            .from('site_config')
+            .upsert({
+              id: 'live_bank_donate_state',
+              value: {
+                season_label: curState.season_label || 'TOP DONATE • CHUYỂN KHOẢN',
+                top_donators: sortedTop,
+                recent_donations: nextRecent,
+                totals_map: totalsMap,
+                updated_at: new Date().toISOString(),
+              },
+            }, { onConflict: 'id' });
+          if (cfgUpsertErr) {
+            console.error('Lỗi upsert live_bank_donate_state (wallet):', cfgUpsertErr);
+          }
+        } catch (stateErr) {
+          console.error('Lỗi cập nhật live_bank_donate_state (wallet):', stateErr);
         }
-      } catch (stateErr) {
-        console.error('Lỗi cập nhật live_bank_donate_state (wallet):', stateErr);
       }
 
       const { data: freshUser } = await supabaseAdmin
@@ -2738,6 +2761,18 @@ serve(async (req) => {
       const rawVoice = String(ttsVoice || 'tt_nu_vn').trim().toLowerCase();
       const cleanVoice = (parsedAmount >= CUSTOM_VOICE_MIN_AMOUNT && ALLOWED_TTS_VOICES.has(rawVoice)) ? rawVoice : 'tt_nu_vn';
 
+      let isBxhExcluded = isBankBxhExcluded(cleanUid, userId);
+      if (!isBxhExcluded && userId && userId !== 'LIVE_DONATE_GUEST' && userId !== 'guest') {
+        try {
+          const { data: linkedRow } = await supabaseAdmin
+            .from('users')
+            .select('linked_game_id')
+            .eq('id', userId)
+            .maybeSingle();
+          isBxhExcluded = isBankBxhExcluded(cleanUid, userId, linkedRow?.linked_game_id);
+        } catch (_e) { /* ignore */ }
+      }
+
       await supabaseAdmin.from('deposit_requests').insert([{
         id: `PAYOS_${orderCode}`,
         userId: userId || 'LIVE_DONATE_GUEST',
@@ -2752,6 +2787,7 @@ serve(async (req) => {
           nickname: cleanNick,
           avatar_url: resolvedAvatarUrl,
           is_anonymous: anonymousMode,
+          ...(isBxhExcluded ? { bxh_excluded: true } : {}),
           message: msgCheck.cleaned,
           tts_voice: cleanVoice,
           ...(verifiedYoutubeSong ? { youtube_song: verifiedYoutubeSong } : {}),
