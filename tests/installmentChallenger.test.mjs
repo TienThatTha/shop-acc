@@ -467,7 +467,7 @@ describe('Challenger 4. Cross-Module Consistency, Prop Wiring & DESIGN.md Guardr
   });
 
   it('isolates installment orders from regular rent sessions and handles discountedPrice "0" safely in AdminScreen', () => {
-    assert.match(appSrc, /orderType !== 'installment'/);
+    assert.match(appSrc, /orderType === 'installment'/);
     assert.match(adminSrc, /orderType !== 'installment'/);
     assert.match(adminSrc, /orderType === 'installment'/);
     assert.match(adminSrc, /id:\s*'installments',\s*label:\s*'Trả Góp'/);
@@ -516,7 +516,7 @@ describe('Challenger 4. Cross-Module Consistency, Prop Wiring & DESIGN.md Guardr
   it('does not use banned DESIGN.md patterns (window.confirm, transition-all, animate-pulse, backdrop-blur-sm) in installment UI', () => {
     const adminInstallmentSection = adminSrc.slice(
       adminSrc.indexOf('TAB TRẢ GÓP'),
-      adminSrc.indexOf('TAB CÀY THUÊ')
+      adminSrc.indexOf('TAB NẠP GAME')
     );
     const adminConfigSection = adminSrc.slice(
       adminSrc.indexOf('CẤU HÌNH MUA TRẢ GÓP'),

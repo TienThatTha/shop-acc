@@ -32,4 +32,13 @@ export default defineConfig([
       'no-setter-return': 'off',
     },
   },
+  {
+    files: ['functions/**/*.js'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        HTMLRewriter: 'readonly',
+      },
+    },
+  },
 ])

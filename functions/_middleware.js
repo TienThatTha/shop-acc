@@ -127,6 +127,10 @@ const SKIP_PREFIXES = [
 
 const STATIC_EXT_RE = /\.[a-z0-9]{1,8}$/i;
 
+const PUBLIC_ACCOUNT_SELECT =
+  'id,code,title,price,oldPrice,rentPricePerHour,game,tier,coverImage,description,is_sold,stock';
+const ACCOUNT_OG_FETCH_TIMEOUT_MS = 2500;
+
 export function normalizeRoutePath(pathname) {
   const raw = String(pathname || '/').trim().toLowerCase();
   if (!raw) return '/';
@@ -143,6 +147,11 @@ export function shouldSkipOgRewrite(pathname, method = 'GET') {
     return true;
   }
 
+  // Allow account codes containing dots (e.g., /acc/VIP.01) before static extension check
+  if (lowerPath.startsWith('/acc/') || lowerPath.startsWith('/nick/')) {
+    return false;
+  }
+
   if (STATIC_EXT_RE.test(lowerPath) && !lowerPath.endsWith('.html')) {
     return true;
   }
@@ -153,6 +162,194 @@ export function shouldSkipOgRewrite(pathname, method = 'GET') {
 export function getRouteOgMeta(pathname) {
   const normalized = normalizeRoutePath(pathname);
   return ROUTE_OG_META[normalized] || null;
+}
+
+function normalizeOgShareKey(rawKey) {
+  if (rawKey === null || rawKey === undefined) return '';
+  let decoded = String(rawKey);
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    decoded = String(rawKey);
+  }
+  return decoded.trim().replace(/^#+/, '').trim();
+}
+
+export function extractAccountShareKeyFromUrl(url) {
+  if (!url) return null;
+  const pathname = String(url.pathname || '/');
+  const pathMatch = pathname.match(/^\/(?:acc|nick)\/([^/]+)\/?$/i);
+  if (pathMatch) {
+    const key = normalizeOgShareKey(pathMatch[1]);
+    return key || null;
+  }
+
+  const normalized = normalizeRoutePath(pathname);
+  if (normalized === '/' || normalized === '/mua-nick') {
+    const rawQuery = url.searchParams?.get('acc') || url.searchParams?.get('nick') || '';
+    const key = normalizeOgShareKey(rawQuery);
+    return key || null;
+  }
+
+  return null;
+}
+
+export function parseAccountGameName(rawGame) {
+  if (!rawGame) return '';
+  const str = String(rawGame).trim();
+  if (!str) return '';
+  try {
+    const parsed = JSON.parse(str);
+    if (parsed && typeof parsed === 'object' && parsed.name) {
+      return String(parsed.name).trim();
+    }
+  } catch {
+    // Plain text game name
+  }
+  return str;
+}
+
+export function resolveAccountOgImage(rawCover, siteOrigin = SITE_ORIGIN) {
+  const cover = String(rawCover || '').trim();
+  if (!cover || /^data:/i.test(cover)) return DEFAULT_OG_IMAGE;
+  if (/^https?:\/\//i.test(cover)) return cover;
+  if (cover.startsWith('/')) return `${siteOrigin}${cover}`;
+  return DEFAULT_OG_IMAGE;
+}
+
+function formatVndPrice(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  return `${new Intl.NumberFormat('vi-VN').format(Math.round(num))}đ`;
+}
+
+function truncateText(text, maxLen) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen).trimEnd()}…`;
+}
+
+export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN) {
+  const key = normalizeOgShareKey(acc?.code || rawKey);
+  const canonicalPath = `/acc/${encodeURIComponent(key)}`;
+
+  if (!acc) {
+    return {
+      canonicalPath,
+      title: `Chi tiết tài khoản #${key} — Shop Tiến Gaming`,
+      description: `Xem chi tiết hình ảnh, giá mua đứt và gói thuê tài khoản #${key} tại Shop Tiến Gaming.`,
+      image: DEFAULT_OG_IMAGE,
+      imageAlt: `Tài khoản #${key} — Shop Tiến Gaming`,
+      isCustomImage: false,
+    };
+  }
+
+  const isSold =
+    Boolean(acc.is_sold) ||
+    (acc.stock !== undefined && acc.stock !== null && Number(acc.stock) <= 0);
+  const priceStr = formatVndPrice(acc.price);
+  const rentStr = formatVndPrice(acc.rentPricePerHour);
+  const gameName = parseAccountGameName(acc.game);
+  const cleanTitle = truncateText(acc.title || '', 72);
+
+  const title = `${isSold ? '[Đã bán] ' : ''}Acc #${key}${priceStr ? ` (${priceStr})` : ''}${cleanTitle ? ` — ${cleanTitle}` : ''} | Shop Tiến Gaming`;
+
+  const descParts = [];
+  if (gameName) descParts.push(gameName);
+  if (isSold) {
+    descParts.push('Đã bán / Hết hàng');
+  } else if (priceStr) {
+    descParts.push(`Mua đứt: ${priceStr}`);
+  }
+  if (!isSold && rentStr) {
+    descParts.push(`Thuê: ${rentStr}/giờ`);
+  }
+  const snippet = String(acc.description || '').replace(/\s+/g, ' ').trim();
+  if (snippet) descParts.push(snippet);
+
+  const description = truncateText(
+    descParts.join(' · ') || `Xem chi tiết tài khoản #${key} tại Shop Tiến Gaming.`,
+    190
+  );
+  const image = resolveAccountOgImage(acc.coverImage, siteOrigin);
+  const isCustomImage = image !== DEFAULT_OG_IMAGE;
+
+  return {
+    canonicalPath,
+    title,
+    description,
+    image,
+    imageAlt: cleanTitle ? `Acc #${key} — ${cleanTitle}` : `Tài khoản #${key} — Shop Tiến Gaming`,
+    isCustomImage,
+  };
+}
+
+function escapeIlikeExact(value) {
+  return String(value).replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+export async function fetchAccountForOg(shareKey, env, fetchImpl = fetch) {
+  const cleanKey = normalizeOgShareKey(shareKey);
+  if (!cleanKey) return null;
+
+  const supaUrl = String(env?.SUPABASE_URL || env?.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const supaAnon = String(env?.SUPABASE_ANON_KEY || env?.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (!supaUrl || !supaAnon) return null;
+
+  const headers = {
+    apikey: supaAnon,
+    Authorization: `Bearer ${supaAnon}`,
+    Accept: 'application/json',
+  };
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller
+    ? setTimeout(() => controller.abort(), ACCOUNT_OG_FETCH_TIMEOUT_MS)
+    : null;
+
+  const pickMatch = (rows, field) => {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const lowerTarget = cleanKey.toLowerCase();
+    const exact = rows.filter(
+      (r) => normalizeOgShareKey(r?.[field]).toLowerCase() === lowerTarget
+    );
+    if (exact.length === 0) return null;
+    return (
+      exact.find(
+        (r) => !r.is_sold && (r.stock === undefined || r.stock === null || Number(r.stock) > 0)
+      ) || exact[0]
+    );
+  };
+
+  try {
+    const escaped = escapeIlikeExact(cleanKey);
+    const codeUrl = `${supaUrl}/rest/v1/accounts?select=${PUBLIC_ACCOUNT_SELECT}&code=ilike.${encodeURIComponent(escaped)}&limit=5`;
+    const codeRes = await fetchImpl(codeUrl, {
+      headers,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (codeRes.ok) {
+      const codeRows = await codeRes.json();
+      const matchedByCode = pickMatch(codeRows, 'code');
+      if (matchedByCode) return matchedByCode;
+    }
+
+    const idUrl = `${supaUrl}/rest/v1/accounts?select=${PUBLIC_ACCOUNT_SELECT}&id=eq.${encodeURIComponent(cleanKey)}&limit=1`;
+    const idRes = await fetchImpl(idUrl, {
+      headers,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (idRes.ok) {
+      const idRows = await idRes.json();
+      return pickMatch(idRows, 'id');
+    }
+
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+  }
 }
 
 function setAttrHandler(attrName, value) {
@@ -171,6 +368,12 @@ function setTextHandler(text) {
   };
 }
 
+const removeHandler = {
+  element(el) {
+    el.remove();
+  },
+};
+
 export async function onRequest(context) {
   const { request } = context;
   const url = new URL(request.url);
@@ -179,7 +382,14 @@ export async function onRequest(context) {
     return context.next();
   }
 
-  const meta = getRouteOgMeta(url.pathname);
+  let meta = getRouteOgMeta(url.pathname);
+  if (!meta) {
+    const accountShareKey = extractAccountShareKeyFromUrl(url);
+    if (accountShareKey) {
+      const acc = await fetchAccountForOg(accountShareKey, context.env);
+      meta = buildAccountOgMeta(acc, accountShareKey, SITE_ORIGIN);
+    }
+  }
   if (!meta) {
     return context.next();
   }
@@ -193,7 +403,7 @@ export async function onRequest(context) {
   const canonicalUrl = `${SITE_ORIGIN}${meta.canonicalPath}`;
 
   try {
-    return new HTMLRewriter()
+    let rewriter = new HTMLRewriter()
       .on('title', setTextHandler(meta.title))
       .on('link[rel="canonical"]', setAttrHandler('href', canonicalUrl))
       .on('meta[name="description"]', setAttrHandler('content', meta.description))
@@ -205,8 +415,16 @@ export async function onRequest(context) {
       .on('meta[property="og:image:alt"]', setAttrHandler('content', meta.imageAlt))
       .on('meta[name="twitter:title"]', setAttrHandler('content', meta.title))
       .on('meta[name="twitter:description"]', setAttrHandler('content', meta.description))
-      .on('meta[name="twitter:image"]', setAttrHandler('content', meta.image))
-      .transform(response);
+      .on('meta[name="twitter:image"]', setAttrHandler('content', meta.image));
+
+    if (meta.isCustomImage) {
+      rewriter = rewriter
+        .on('meta[property="og:image:type"]', removeHandler)
+        .on('meta[property="og:image:width"]', removeHandler)
+        .on('meta[property="og:image:height"]', removeHandler);
+    }
+
+    return rewriter.transform(response);
   } catch {
     return response;
   }

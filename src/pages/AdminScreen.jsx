@@ -5,7 +5,7 @@ import {
   Image as ImageIcon, History, Target, Gift, Save, Upload, Plus, Unlock,
   QrCode, Copy, AlertCircle, RefreshCw, Sparkles, Ticket,
   Settings2, MessageCircle, Send, Eye, EyeOff, RotateCcw, ArrowLeft, Loader2,
-  Zap, Radio, Shield, Bell, BellOff, Globe, Calendar, Star, Check, CheckCheck, ChevronDown
+  Zap, Radio, Shield, Bell, BellOff, Globe, Calendar, Star, Check, CheckCheck, ChevronDown, Share2
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { LEGENDARY_SHOES_IMG, getShoesImage } from '../shoesAsset';
@@ -48,6 +48,10 @@ import {
   findGamePreset,
   isPresetGameAvatar,
 } from '../utils/gamePresets';
+import {
+  getAccountShareKey,
+  isAccountAvailableForSale,
+} from '../utils/accountShareHelpers';
 import {
   getInstallmentConfig,
   validateInstallmentConfig,
@@ -136,7 +140,8 @@ const AdminScreen = ({
   handleCheckBossPlayer, getGameInfo, copyToClipboard, sendDepositSuccessEmail,
   handleUndoTransaction, isProcessingActionRef, handleToggleBoostingFeatured,
   onlineUserIds = null, typingUsers = {}, sendChatTyping = null,
-  chatSoundEnabled = true, onToggleChatSound = null
+  chatSoundEnabled = true, onToggleChatSound = null,
+  handleShareAccount = null, copiedShareAccKey = ''
 }) => {
   const [accGameSelection, setAccGameSelection] = useState('');
   const [accCustomGameName, setAccCustomGameName] = useState('');
@@ -2594,6 +2599,25 @@ const AdminScreen = ({
                             </p>
                           </div>
                           <div className="flex flex-col gap-1.5 shrink-0">
+                            {isAccountAvailableForSale(acc) && handleShareAccount && (() => {
+                              const adminShareKey = getAccountShareKey(acc);
+                              const isAdminCopied = Boolean(adminShareKey) && copiedShareAccKey === adminShareKey;
+                              return (
+                                <button
+                                  type="button"
+                                  aria-label={`Chia sẻ link acc #${acc.code}`}
+                                  onClick={(e) => handleShareAccount(acc, e)}
+                                  className={`p-2 border rounded-lg transition-colors duration-150 cursor-pointer ${
+                                    isAdminCopied
+                                      ? 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                                      : 'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE] hover:bg-[#0A58CA] hover:text-white'
+                                  }`}
+                                  title="Sao chép link chia sẻ acc cho khách"
+                                >
+                                  {isAdminCopied ? <Check size={14} /> : <Share2 size={14} />}
+                                </button>
+                              );
+                            })()}
                             <button
                               type="button"
                               aria-label={`Chỉnh sửa ${acc.code}`}

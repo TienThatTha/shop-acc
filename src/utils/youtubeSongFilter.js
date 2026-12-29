@@ -11,7 +11,7 @@ const PHONE_IN_TITLE_RE = /(?:\+?84|0)(?:[\s.\-_]*\d){8,10}\b/;
 
 // Chặn kiểu che ký tự tục: "đ*t", "d*m", "v*l", "l*n", "c*c", "f*ck", "b*tch"
 const MASKED_PROFANITY_RE =
-  /(?:^|[^\p{L}\p{N}])(?:c[*_.\-]+c|l[*_.\-]+[nz]|[dđ][*_.\-]+t|[dđ][*_.\-]+m|v[*_.\-]+l|c[*_.\-]+t|f[*_.\-]+(?:u[*_.\-]*)?ck|b[*_.\-]+tch)(?=$|[^\p{L}\p{N}])/iu;
+  /(?:^|[^\p{L}\p{N}])(?:c[*_.-]+c|l[*_.-]+[nz]|[dđ][*_.-]+t|[dđ][*_.-]+m|v[*_.-]+l|c[*_.-]+t|f[*_.-]+(?:u[*_.-]*)?ck|b[*_.-]+tch)(?=$|[^\p{L}\p{N}])/iu;
 
 // Từ tục tiếng Việt có dấu (kiểm tra trên chuỗi NFC chữ thường để tránh chặn nhầm "lớn", "dù", "buổi", "các")
 const BANNED_ACCENTED_VN_TOKENS = new Set([

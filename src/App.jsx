@@ -7,7 +7,7 @@ import {
   Copy, Check, AlertCircle, RefreshCw, ChevronDown, ChevronUp, ZoomIn, ChevronLeft, ChevronRight,
   Sparkles, TrendingUp, Users, Ticket, Settings2, MessageCircle, Send, Eye, EyeOff,
   ArrowLeftRight, MoreVertical, AlertTriangle, ArrowLeft, Loader2, Swords, Crown, Zap, Shield, Package, Link, BarChart2,
-  ShoppingCart, Bell, BellOff, Globe, Sun, Moon, Calendar, Camera
+  ShoppingCart, Bell, BellOff, Globe, Sun, Moon, Calendar, Camera, Share2
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import emailjs from '@emailjs/browser';
@@ -17,6 +17,16 @@ import cayCupPromoImg from './assets/cay_cup_promo.webp';
 import { isTurnstileConfigured } from './utils/turnstileConfig';
 import { APK_CDN_URL } from './utils/cdnAsset';
 import { DISCORD_INVITE_URL, DiscordIcon } from './components/DiscordIcon';
+import {
+  buildAccountDocumentTitle,
+  buildAccountSharePath,
+  buildAccountShareUrl,
+  copyTextToClipboard,
+  findAccountByShareKey,
+  getAccountShareKey,
+  isAccountAvailableForSale,
+  parseAccountDeepLink
+} from './utils/accountShareHelpers';
 import {
   compressImageFile,
   getWheelNotifyFallback,
@@ -189,6 +199,9 @@ const resolveViewFromLocation = () => {
   if (typeof window === 'undefined') return 'dashboard';
   const pathname = normalizePathname(window.location.pathname);
   if (pathname.startsWith('/play')) return 'dashboard';
+  if (parseAccountDeepLink(window.location.pathname, window.location.search)) {
+    return 'dashboard';
+  }
   if (pathname !== '/' && PATH_TO_VIEW[pathname]) {
     return PATH_TO_VIEW[pathname];
   }
@@ -527,12 +540,19 @@ const App = () => {
   if (initialDeepLinkRef.current === null) {
     initialDeepLinkRef.current = parseDepositDeepLink();
   }
+  const initialShareAccRef = useRef(null);
+  if (initialShareAccRef.current === null) {
+    initialShareAccRef.current = typeof window !== 'undefined'
+      ? parseAccountDeepLink(window.location.pathname, window.location.search)
+      : null;
+  }
   const initialMtcQueryRef = useRef(null);
   if (initialMtcQueryRef.current === null) {
     initialMtcQueryRef.current = parseMtcQueryRedirect();
   }
   const isProcessingActionRef = useRef(false);
   const isFirstRouteSyncRef = useRef(true);
+  const replaceNextRouteSyncRef = useRef(false);
   const isPopStateNavRef = useRef(false);
   // --- BỘ ĐÀM GỬI EMAIL & TELEGRAM BÁO CHO ADMIN ---
   const sendAdminAlert = (actionName, detailMessage) => {
@@ -716,9 +736,18 @@ const App = () => {
 
   useEffect(() => {
     localStorage.setItem('shop_current_view', currentView);
-    setViewingAcc(null); // Tự động đóng modal xem chi tiết nick khi chuyển tab/trang khác
+    if (currentView !== 'dashboard') {
+      setViewingAcc(null);
+      setPendingShareAccKey(null);
+    }
+  }, [currentView]);
+
+  useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.title = VIEW_TO_TITLE[currentView] || VIEW_TO_TITLE.dashboard;
+      document.title =
+        currentView === 'dashboard' && viewingAcc
+          ? buildAccountDocumentTitle(viewingAcc)
+          : VIEW_TO_TITLE[currentView] || VIEW_TO_TITLE.dashboard;
     }
     if (typeof window === 'undefined') return;
     if (window.location.pathname.startsWith('/play')) return;
@@ -728,11 +757,18 @@ const App = () => {
       return;
     }
     try {
-      const targetPath = VIEW_TO_PATH[currentView] || '/';
+      const targetPath =
+        currentView === 'dashboard'
+          ? viewingAcc
+            ? buildAccountSharePath(viewingAcc)
+            : pendingShareAccKey
+              ? `/acc/${encodeURIComponent(pendingShareAccKey)}`
+              : '/'
+          : VIEW_TO_PATH[currentView] || '/';
       const url = new URL(window.location.href);
-      if (url.searchParams.has('view')) {
-        url.searchParams.delete('view');
-      }
+      url.searchParams.delete('view');
+      url.searchParams.delete('acc');
+      url.searchParams.delete('nick');
       const queryStr = url.searchParams.toString();
       const nextUrl = `${targetPath}${queryStr ? `?${queryStr}` : ''}${url.hash}`;
       const currentFull = `${url.pathname}${window.location.search}${url.hash}`;
@@ -741,17 +777,31 @@ const App = () => {
         if (currentFull !== nextUrl) {
           window.history.replaceState({ view: currentView }, document.title, nextUrl);
         }
+      } else if (replaceNextRouteSyncRef.current) {
+        replaceNextRouteSyncRef.current = false;
+        if (currentFull !== nextUrl) {
+          window.history.replaceState({ view: currentView }, document.title, nextUrl);
+        }
       } else if (currentFull !== nextUrl) {
         window.history.pushState({ view: currentView }, document.title, nextUrl);
       }
     } catch { /* ignore */ }
-  }, [currentView]);
+  }, [currentView, viewingAcc, pendingShareAccKey]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const handlePopState = () => {
       if (window.location.pathname.startsWith('/play')) return;
+      const nextAccKey = parseAccountDeepLink(window.location.pathname, window.location.search);
+      if (nextAccKey) {
+        isPopStateNavRef.current = true;
+        setCurrentView('dashboard');
+        setPendingShareAccKey(nextAccKey);
+        return;
+      }
       const nextView = resolveViewFromLocation();
+      setPendingShareAccKey(null);
+      setViewingAcc(null);
       if (AUTH_REQUIRED_VIEWS.has(nextView) && !currentUserRef.current) {
         try { sessionStorage.setItem('post_login_view', nextView); } catch { /* ignore */ }
         setCurrentView('login');
@@ -772,6 +822,71 @@ const App = () => {
   const currentUserRef = useRef(currentUser);
   useEffect(() => { currentUserRef.current = currentUser; }, [currentUser]);
   const [viewingAcc, setViewingAcc] = useState(null);
+  const [pendingShareAccKey, setPendingShareAccKey] = useState(() => initialShareAccRef.current);
+  const [accountsLoadedFromServer, setAccountsLoadedFromServer] = useState(false);
+  const [copiedShareAccKey, setCopiedShareAccKey] = useState('');
+  const copiedShareTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedShareTimerRef.current) clearTimeout(copiedShareTimerRef.current);
+    };
+  }, []);
+
+  const openAccountDetail = useCallback((acc) => {
+    if (!acc) return;
+    setPendingShareAccKey(null);
+    setViewingAcc(acc);
+    setSelectedImageIndex(0);
+  }, []);
+
+  const closeAccountDetail = useCallback(() => {
+    setPendingShareAccKey(null);
+    setViewingAcc(null);
+  }, []);
+
+  const handleShareAccount = useCallback(async (acc, e) => {
+    if (e?.stopPropagation) e.stopPropagation();
+    const shareKey = getAccountShareKey(acc);
+    if (!shareKey) return;
+    const shareUrl = buildAccountShareUrl(acc);
+    const ok = await copyTextToClipboard(shareUrl);
+    if (ok) {
+      if (copiedShareTimerRef.current) clearTimeout(copiedShareTimerRef.current);
+      setCopiedShareAccKey(shareKey);
+      copiedShareTimerRef.current = setTimeout(() => setCopiedShareAccKey(''), 2000);
+      showToastRef.current?.(`Đã chép link acc #${acc.code || shareKey} — gửi trực tiếp cho khách xem!`, 'success');
+    } else {
+      showToastRef.current?.('Không thể sao chép link, vui lòng thử lại!', 'error');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (currentView !== 'dashboard' || !pendingShareAccKey) return;
+    const matched = findAccountByShareKey(accountsDb, pendingShareAccKey);
+    if (matched && isAccountAvailableForSale(matched)) {
+      setViewingAcc(matched);
+      setSelectedImageIndex(0);
+      setPendingShareAccKey(null);
+      return;
+    }
+    if (!accountsLoadedFromServer) return;
+    replaceNextRouteSyncRef.current = true;
+    setPendingShareAccKey(null);
+    if (matched) {
+      showToastRef.current?.(`Tài khoản #${matched.code || pendingShareAccKey} đã bán hoặc hết hàng.`, 'warning');
+    } else {
+      showToastRef.current?.(`Không tìm thấy tài khoản #${pendingShareAccKey} trên shop.`, 'error');
+    }
+  }, [currentView, pendingShareAccKey, accountsDb, accountsLoadedFromServer]);
+
+  useEffect(() => {
+    if (!viewingAcc) return;
+    const live = accountsDb.find((a) => a.id === viewingAcc.id);
+    if (live && live !== viewingAcc) {
+      setViewingAcc(live);
+    }
+  }, [accountsDb, viewingAcc]);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedInstallmentMonths, setSelectedInstallmentMonths] = useState(1);
   const [customInstallmentDownPayment, setCustomInstallmentDownPayment] = useState(null);
@@ -1784,7 +1899,7 @@ const App = () => {
   // --- ĐOẠN NÀY ĐỂ HÚT DỮ LIỆU TỪ MÁY CHỦ SUPABASE ---
   // Tự động kiểm tra mỗi khi khách chuyển trang
   // STATE: Ghi nhớ việc khách bấm "Không hiển thị lại" (Lưu trên RAM, F5 là tự reset về false)
-  const [dismissNotice, setDismissNotice] = useState(false);
+  const [dismissNotice, setDismissNotice] = useState(() => Boolean(initialShareAccRef.current));
   const [showSpinRules, setShowSpinRules] = useState(false);
   const [dismissSpinRules, setDismissSpinRules] = useState(false);
   const [commentsDb, setCommentsDb] = useState(() => { const saved = localStorage.getItem('shop_comments_db'); return saved ? JSON.parse(saved) : []; });
@@ -1793,14 +1908,14 @@ const App = () => {
 
   // 1. Kích hoạt bảng Trang Chủ (Sảnh chính)
   useEffect(() => {
-    if (currentView === 'dashboard' && !dismissNotice && hasActiveWheelRewards && isWheelEventPublicOpen) {
+    if (currentView === 'dashboard' && !dismissNotice && !viewingAcc && !pendingShareAccKey && hasActiveWheelRewards && isWheelEventPublicOpen) {
       // Đợi 0.3s cho web load xong giao diện rồi mới nảy bảng lên (Tránh bị React nuốt lệnh)
       const timer = setTimeout(() => setShowSpinNotice(true), 300);
       return () => clearTimeout(timer);
     } else {
       setShowSpinNotice(false); // Chuyển sang tab khác hoặc khi sự kiện ẩn/đóng là tự động tắt bảng
     }
-  }, [currentView, dismissNotice, hasActiveWheelRewards, isWheelEventPublicOpen]);
+  }, [currentView, dismissNotice, viewingAcc, pendingShareAccKey, hasActiveWheelRewards, isWheelEventPublicOpen]);
 
   // 2. Kích hoạt bảng Vòng Quay
   useEffect(() => {
@@ -1914,6 +2029,8 @@ const App = () => {
           setCommentsDb(commentsRes.data);
           localStorage.setItem('shop_comments_db', JSON.stringify(commentsRes.data));
         }
+      }).finally(() => {
+        setAccountsLoadedFromServer(true);
       });
 
       // GỘP 5 TRUY VẤN site_config THÀNH 1 REQUEST DUY NHẤT (tránh tải game_auction_market ~103KB)
@@ -2067,13 +2184,18 @@ const App = () => {
                 : sessionStorage.getItem('post_login_view');
               const pendingMethod = initialDeepLinkRef.current?.method
                 || sessionStorage.getItem('post_login_deposit_method');
+              const pendingAcc = sessionStorage.getItem('post_login_acc');
               initialDeepLinkRef.current = { isDepositDeepLink: false, method: null, hasQuery: false };
               sessionStorage.removeItem('post_login_view');
               sessionStorage.removeItem('post_login_deposit_method');
+              sessionStorage.removeItem('post_login_acc');
               if (pendingMethod === 'card' || pendingMethod === 'banking') {
                 setDepositMethod(pendingMethod);
               }
-              if (pendingView) {
+              if (pendingAcc && (!pendingView || pendingView === 'dashboard')) {
+                setCurrentView('dashboard');
+                setPendingShareAccKey(pendingAcc);
+              } else if (pendingView) {
                 setCurrentView(pendingView);
               }
 
@@ -3101,12 +3223,19 @@ const App = () => {
 
         const postLoginView = sessionStorage.getItem('post_login_view');
         const postLoginDepositMethod = sessionStorage.getItem('post_login_deposit_method');
+        const postLoginAcc = sessionStorage.getItem('post_login_acc');
         sessionStorage.removeItem('post_login_view');
         sessionStorage.removeItem('post_login_deposit_method');
+        sessionStorage.removeItem('post_login_acc');
         if (postLoginDepositMethod === 'card' || postLoginDepositMethod === 'banking') {
           setDepositMethod(postLoginDepositMethod);
         }
-        setCurrentView(postLoginView || 'dashboard');
+        if (postLoginAcc && (!postLoginView || postLoginView === 'dashboard')) {
+          setCurrentView('dashboard');
+          setPendingShareAccKey(postLoginAcc);
+        } else {
+          setCurrentView(postLoginView || 'dashboard');
+        }
         showToast(`Chào mừng ${userData.name} quay trở lại!`, 'success');
       } else {
         showToast("Lỗi: Tài khoản Auth tồn tại nhưng không tìm thấy Data trong bảng Users!", 'error');
@@ -3292,6 +3421,11 @@ const App = () => {
     if (!currentUser) {
       if (viewName && viewName !== 'login' && viewName !== 'register' && viewName !== 'forgot-password') {
         try { sessionStorage.setItem('post_login_view', viewName); } catch { /* ignore */ }
+      } else if (viewName === 'login' && viewingAcc) {
+        const shareKey = getAccountShareKey(viewingAcc);
+        if (shareKey) {
+          try { sessionStorage.setItem('post_login_acc', shareKey); } catch { /* ignore */ }
+        }
       }
       showToast("Tính năng này yêu cầu đăng nhập!", 'error');
       setCurrentView('login');
@@ -4401,7 +4535,7 @@ const App = () => {
                         )}
 
                         <div className={`border-t my-1 ${isCinemaView ? 'border-white/[0.09]' : 'border-[#E2E6ED]'}`}></div>
-                        <button type="button" onClick={() => { setShowUserDropdown(false); setConfirmDialog({ title: 'Đăng xuất', message: 'Bạn có chắc muốn đăng xuất?', onConfirm: async () => { await supabase.auth.signOut(); localStorage.removeItem('shop_cached_user'); localStorage.removeItem('shop_user_id'); localStorage.removeItem('shop_rent_db'); localStorage.removeItem('shop_boss_target_id'); localStorage.removeItem('shop_linked_game_player'); sessionStorage.removeItem('post_login_view'); sessionStorage.removeItem('post_login_deposit_method'); setRentRequests([]); setBossPlayerSummary(null); setBossTargetId(''); setCurrentUser(null); setCurrentView('dashboard'); showToast('Đã đăng xuất an toàn!'); } }); }} className={`w-full px-3.5 py-2 text-left text-[13px] font-semibold transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#FDA4AF] hover:bg-[#C81B3A]/20' : 'text-[#C81B3A] hover:bg-[#FEF2F2]'}`}>
+                        <button type="button" onClick={() => { setShowUserDropdown(false); setConfirmDialog({ title: 'Đăng xuất', message: 'Bạn có chắc muốn đăng xuất?', onConfirm: async () => { await supabase.auth.signOut(); localStorage.removeItem('shop_cached_user'); localStorage.removeItem('shop_user_id'); localStorage.removeItem('shop_rent_db'); localStorage.removeItem('shop_boss_target_id'); localStorage.removeItem('shop_linked_game_player'); sessionStorage.removeItem('post_login_view'); sessionStorage.removeItem('post_login_deposit_method'); sessionStorage.removeItem('post_login_acc'); setRentRequests([]); setBossPlayerSummary(null); setBossTargetId(''); setCurrentUser(null); setCurrentView('dashboard'); showToast('Đã đăng xuất an toàn!'); } }); }} className={`w-full px-3.5 py-2 text-left text-[13px] font-semibold transition-colors duration-150 flex items-center gap-2.5 ${isCinemaView ? 'text-[#FDA4AF] hover:bg-[#C81B3A]/20' : 'text-[#C81B3A] hover:bg-[#FEF2F2]'}`}>
                           <LogOut size={15} aria-hidden="true" /> Đăng xuất
                         </button>
                       </div>
@@ -6444,7 +6578,7 @@ const App = () => {
 
                 return (
                   <div key={acc.id} className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
-                    <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden img-outline-light bg-[#EEF1F5] cursor-pointer" onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}>
+                    <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden img-outline-light bg-[#EEF1F5] cursor-pointer" onClick={() => openAccountDetail(acc)}>
                       <img
                         src={acc.coverImage}
                         loading={index < 8 ? "eager" : "lazy"}
@@ -6502,7 +6636,7 @@ const App = () => {
                         <span className="tabular-nums text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EAF8F2] text-[#065F46] border border-[#A7F3D0] shrink-0">Kho: {acc.stock !== undefined ? acc.stock : 1}</span>
                       </div>
 
-                      <h4 className="text-[14.5px] font-bold text-[#0D1117] line-clamp-2 cursor-pointer group-hover:text-[#0A58CA] transition-colors duration-150 leading-snug whitespace-pre-line" title={acc.title} onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}>{acc.title}</h4>
+                      <h4 className="text-[14.5px] font-bold text-[#0D1117] line-clamp-2 cursor-pointer group-hover:text-[#0A58CA] transition-colors duration-150 leading-snug whitespace-pre-line" title={acc.title} onClick={() => openAccountDetail(acc)}>{acc.title}</h4>
 
                       <div className="mt-auto pt-1 flex flex-col gap-2.5">
                         {/* Bảng giá rõ nét: Mua đứt (#C83717) vs Thuê / giờ (#0A58CA) */}
@@ -6536,7 +6670,7 @@ const App = () => {
                         {hasCardInstallment && (
                           <div
                             data-testid={`card-installment-${acc.code}`}
-                            onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}
+                            onClick={() => openAccountDetail(acc)}
                             className="bg-[#FEF6E6] border border-[#F5A623]/75 hover:border-[#D9820B] rounded-xl px-3 py-2.5 space-y-1.5 cursor-pointer transition-colors duration-150"
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -6567,11 +6701,11 @@ const App = () => {
                           </div>
                         )}
 
-                        <div className="w-full">
+                        <div className="flex items-center gap-2 w-full">
                           <button
                             type="button"
-                            onClick={() => { setViewingAcc(acc); setSelectedImageIndex(0); }}
-                            className={`w-full rounded-full text-xs sm:text-sm py-2.5 px-3 ${isRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
+                            onClick={() => openAccountDetail(acc)}
+                            className={`flex-1 min-w-0 rounded-full text-xs sm:text-sm py-2.5 px-3 truncate ${isRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
                           >
                             {isRented && currentUser?.id === acc.currentRenterId
                               ? 'Đang thuê (của bạn)'
@@ -6579,6 +6713,36 @@ const App = () => {
                                 ? 'Đang thuê'
                                 : 'Xem chi tiết'}
                           </button>
+                          {(() => {
+                            const accShareKey = getAccountShareKey(acc);
+                            const isCopied = Boolean(accShareKey) && copiedShareAccKey === accShareKey;
+                            return (
+                              <button
+                                type="button"
+                                data-testid={`share-acc-btn-${acc.code}`}
+                                onClick={(e) => handleShareAccount(acc, e)}
+                                aria-label={`Chia sẻ link tài khoản #${acc.code}`}
+                                title="Sao chép link chia sẻ trực tiếp cho khách"
+                                className={`shrink-0 rounded-full min-h-[40px] px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-colors duration-150 active:scale-[0.96] whitespace-nowrap cursor-pointer ${
+                                  isCopied
+                                    ? 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                                    : 'bg-white text-[#0D1117] border-[#E2E6ED] hover:bg-[#EEF1F5]'
+                                }`}
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check size={15} className="shrink-0" aria-hidden="true" />
+                                    <span>Đã chép</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Share2 size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                                    <span>Chia sẻ</span>
+                                  </>
+                                )}
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>
@@ -6759,6 +6923,8 @@ const App = () => {
               sendChatTyping={sendChatTyping}
               chatSoundEnabled={chatSoundEnabled}
               onToggleChatSound={handleToggleChatSound}
+              handleShareAccount={handleShareAccount}
+              copiedShareAccKey={copiedShareAccKey}
             />
           )}
           {currentView === 'admin' && (
@@ -6835,6 +7001,8 @@ const App = () => {
               sendChatTyping={sendChatTyping}
               chatSoundEnabled={chatSoundEnabled}
               onToggleChatSound={handleToggleChatSound}
+              handleShareAccount={handleShareAccount}
+              copiedShareAccKey={copiedShareAccKey}
             />
           )}
           {currentView === 'naptien' && (
@@ -7550,6 +7718,28 @@ const App = () => {
           </div>
         )}
 
+        {/* TRẠNG THÁI ĐANG MỞ LINK CHIA SẺ ACC */}
+        {currentView === 'dashboard' && pendingShareAccKey && !viewingAcc && !accountsLoadedFromServer && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#0B0D11]/70">
+            <div className="w-full max-w-sm bg-white border border-[#E2E6ED] rounded-2xl p-6 shadow-2xl text-center text-[#0D1117] flex flex-col items-center gap-3.5 modal-enter">
+              <Loader2 size={24} className="text-[#0A58CA] animate-spin" aria-hidden="true" />
+              <div>
+                <p className="font-bold text-sm sm:text-base text-[#0D1117]">
+                  Đang mở chi tiết tài khoản #{pendingShareAccKey}...
+                </p>
+                <p className="text-xs text-[#6B7280] mt-1">Vui lòng chờ giây lát</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeAccountDetail}
+                className="btn-surface-secondary rounded-full !min-h-[36px] px-5 text-xs"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* POPUP CHI TIẾT TÀI KHOẢN */}
         {viewingAcc && (() => {
           const viewingAllImages = [viewingAcc.coverImage, ...(viewingAcc.detailImages || [])].filter(Boolean);
@@ -7650,14 +7840,45 @@ const App = () => {
                 <div className="md:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 bg-white border-b border-[#E2E6ED] shrink-0">
                   <button
                     type="button"
-                    onClick={() => setViewingAcc(null)}
+                    onClick={closeAccountDetail}
                     className="btn-surface-secondary rounded-full !min-h-[36px] !px-3 !py-1.5 text-xs shrink-0"
                   >
                     <ArrowLeft size={15} aria-hidden="true" /> Quay lại
                   </button>
-                  <span className="tabular-nums text-xs font-bold text-[#0D1117] bg-[#EEF1F5] border border-[#E2E6ED] px-2.5 py-1 rounded-full shrink-0">
-                    #{viewingAcc.code}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="tabular-nums text-xs font-bold text-[#0D1117] bg-[#EEF1F5] border border-[#E2E6ED] px-2.5 py-1 rounded-full shrink-0">
+                      #{viewingAcc.code}
+                    </span>
+                    {(() => {
+                      const modalShareKey = getAccountShareKey(viewingAcc);
+                      const isModalCopied = Boolean(modalShareKey) && copiedShareAccKey === modalShareKey;
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => handleShareAccount(viewingAcc, e)}
+                          aria-label={`Chia sẻ link tài khoản #${viewingAcc.code}`}
+                          title="Sao chép link chia sẻ trực tiếp cho khách"
+                          className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors duration-150 active:scale-[0.96] shrink-0 cursor-pointer ${
+                            isModalCopied
+                              ? 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                              : 'bg-white text-[#0D1117] border-[#E2E6ED] hover:bg-[#EEF1F5]'
+                          }`}
+                        >
+                          {isModalCopied ? (
+                            <>
+                              <Check size={14} className="shrink-0" aria-hidden="true" />
+                              <span>Đã chép</span>
+                            </>
+                          ) : (
+                            <>
+                              <Share2 size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                              <span>Chia sẻ</span>
+                            </>
+                          )}
+                        </button>
+                      );
+                    })()}
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 md:grid-rows-[auto_1fr] md:items-stretch">
                     {/* Cột Trái (Hàng 1 trên cả Mobile & Desktop): Thư viện ảnh */}
@@ -7736,7 +7957,39 @@ const App = () => {
                           </div>
                           <h2 className="text-lg md:text-xl font-bold text-[#0D1117] leading-snug whitespace-pre-line">{viewingAcc.title}</h2>
                         </div>
-                        <button type="button" onClick={() => setViewingAcc(null)} aria-label="Đóng" className="hidden md:flex w-8 h-8 items-center justify-center bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150 shrink-0"><X size={16} aria-hidden="true" /></button>
+                        <div className="hidden md:flex items-center gap-2 shrink-0">
+                          {(() => {
+                            const modalShareKey = getAccountShareKey(viewingAcc);
+                            const isModalCopied = Boolean(modalShareKey) && copiedShareAccKey === modalShareKey;
+                            return (
+                              <button
+                                type="button"
+                                data-testid="modal-share-acc-btn"
+                                onClick={(e) => handleShareAccount(viewingAcc, e)}
+                                aria-label={`Chia sẻ link tài khoản #${viewingAcc.code}`}
+                                title="Sao chép link chia sẻ trực tiếp cho khách"
+                                className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors duration-150 active:scale-[0.96] shrink-0 cursor-pointer ${
+                                  isModalCopied
+                                    ? 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
+                                    : 'bg-white text-[#0D1117] border-[#E2E6ED] hover:bg-[#EEF1F5]'
+                                }`}
+                              >
+                                {isModalCopied ? (
+                                  <>
+                                    <Check size={14} className="shrink-0" aria-hidden="true" />
+                                    <span>Đã chép</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Share2 size={14} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
+                                    <span>Chia sẻ</span>
+                                  </>
+                                )}
+                              </button>
+                            );
+                          })()}
+                          <button type="button" onClick={closeAccountDetail} aria-label="Đóng" className="w-8 h-8 flex items-center justify-center bg-[#EEF1F5] hover:bg-[#E2E6ED] rounded-lg text-[#4B5563] hover:text-[#0D1117] transition-colors duration-150 shrink-0"><X size={16} aria-hidden="true" /></button>
+                        </div>
                       </div>
 
                       {/* SỐ DƯ VÍ - HIỂN THỊ NGAY TRÊN ĐẦU */}
