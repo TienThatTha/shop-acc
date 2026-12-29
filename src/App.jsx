@@ -6640,10 +6640,10 @@ const App = () => {
 
                       <div className="mt-auto pt-1 flex flex-col gap-2.5">
                         {/* Bảng giá rõ nét: Mua đứt (#C83717) vs Thuê / giờ (#0A58CA) */}
-                        <div className={`grid ${acc.rentPricePerHour > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5 bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2`}>
+                        <div className={`grid ${acc.rentPricePerHour > 0 ? 'grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]' : 'grid-cols-1'} gap-2 bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-2.5 py-2`}>
                           <div className="min-w-0 flex flex-col justify-center">
                             <p className="text-[11px] font-medium text-[#6B7280] mb-0.5">Mua đứt</p>
-                            <p className="text-base sm:text-lg font-bold tabular-nums text-[#C83717] leading-tight truncate">
+                            <p className="text-[15px] sm:text-base font-bold tabular-nums tracking-tight text-[#C83717] leading-tight whitespace-nowrap">
                               {new Intl.NumberFormat('vi-VN').format(acc.price)}đ
                             </p>
                             {acc.oldPrice && acc.oldPrice > acc.price && (
@@ -6653,9 +6653,9 @@ const App = () => {
                             )}
                           </div>
                           {acc.rentPricePerHour > 0 && (
-                            <div className="min-w-0 border-l border-[#E2E6ED] pl-2.5 flex flex-col justify-center">
+                            <div className="min-w-0 border-l border-[#E2E6ED] pl-2 flex flex-col justify-center">
                               <p className="text-[11px] font-medium text-[#6B7280] mb-0.5">Thuê / giờ</p>
-                              <p className="text-sm sm:text-base font-bold tabular-nums text-[#0A58CA] leading-tight truncate">
+                              <p className="text-sm sm:text-[15px] font-bold tabular-nums tracking-tight text-[#0A58CA] leading-tight truncate">
                                 {new Intl.NumberFormat('vi-VN').format(acc.rentPricePerHour)}đ
                               </p>
                               {acc.oldRentPrice && acc.oldRentPrice > acc.rentPricePerHour && (

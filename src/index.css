@@ -1289,7 +1289,8 @@ html.dark .hover\:bg-white:hover {
 html.dark .hover\:bg-\[\#E2E6ED\]:hover {
   background-color: #252C3B;
 }
-html.dark .hover\:bg-\[\#EFF6FF\]:hover {
+html.dark .hover\:bg-\[\#EFF6FF\]:hover,
+html.dark .hover\:bg-\[\#EFF6FF\]\/50:hover {
   background-color: rgba(56, 189, 248, 0.16);
 }
 html.dark .hover\:bg-\[\#FEF2F2\]:hover {

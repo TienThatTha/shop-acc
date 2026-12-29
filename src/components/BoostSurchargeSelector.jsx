@@ -159,7 +159,7 @@ export default function BoostSurchargeSelector({
                         disabled={disabled}
                         aria-pressed={selected}
                         onClick={() => update(toggleVehicleTModel(state, model))}
-                        className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-xs font-bold tabular-nums transition-colors duration-150 ${selected
+                        className={`min-h-[38px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold tabular-nums whitespace-nowrap transition-colors duration-150 ${selected
                           ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
                           : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA] hover:text-[#0A58CA]'
                           }`}
@@ -236,7 +236,7 @@ export default function BoostSurchargeSelector({
                         disabled={disabled}
                         aria-pressed={selected}
                         onClick={() => update(toggleVehicleSModel(state, model))}
-                        className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-xs font-bold tabular-nums transition-colors duration-150 ${selected
+                        className={`min-h-[38px] px-1.5 sm:px-2 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold tabular-nums whitespace-nowrap transition-colors duration-150 ${selected
                           ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
                           : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA] hover:text-[#0A58CA]'
                           }`}
@@ -290,7 +290,7 @@ export default function BoostSurchargeSelector({
         <div className="space-y-2.5" role="group" aria-labelledby={`${idPrefix}-step2-title`}>
           {/* Tóm tắt Câu hỏi 1 + nút Đổi lại */}
           <div className="flex items-center justify-between gap-2 bg-[#F6F7F9] border border-[#E2E6ED] rounded-lg px-2.5 py-1.5 text-[11px]">
-            <span className="text-[#4B5563] min-w-0 truncate">
+            <span className="text-[#4B5563] min-w-0 leading-snug">
               Câu hỏi 1: <strong className="text-[#0D1117]">{evalRes.vehicleSummary}</strong>
             </span>
             <button
