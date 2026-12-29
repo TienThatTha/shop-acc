@@ -118,6 +118,7 @@ export const ROUTE_OG_META = Object.freeze({
 const SKIP_PREFIXES = [
   '/api/',
   '/assets/',
+  '/og-acc/',
   '/play',
   '/game-assets/',
   '/mtc-showcase/',
@@ -237,6 +238,29 @@ export function inferImageMimeFromUrl(url) {
   if (clean.endsWith('.png')) return 'image/png';
   if (clean.endsWith('.webp')) return 'image/webp';
   return 'image/jpeg';
+}
+
+export function shortHashHex(input) {
+  const str = String(input || '');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+export function buildAccountOgImageProxyUrl(shareKey, coverUrl, mimeType, siteOrigin = SITE_ORIGIN) {
+  if (!coverUrl || coverUrl === DEFAULT_OG_IMAGE) {
+    return DEFAULT_OG_IMAGE;
+  }
+  const cleanKey = normalizeOgShareKey(shareKey);
+  if (!cleanKey) return DEFAULT_OG_IMAGE;
+  const resolvedMime = String(mimeType || inferImageMimeFromUrl(coverUrl)).toLowerCase();
+  const ext =
+    resolvedMime === 'image/png' ? 'png' : resolvedMime === 'image/webp' ? 'webp' : 'jpg';
+  const base = String(siteOrigin || SITE_ORIGIN).replace(/\/+$/, '');
+  return `${base}/og-acc/${encodeURIComponent(cleanKey)}--${shortHashHex(coverUrl)}.${ext}`;
 }
 
 export function probeImageDimensionsFromBytes(bytes) {
@@ -445,8 +469,13 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageM
     descParts.join(' · ') || `Xem chi tiết tài khoản #${key} tại Shop Tiến Gaming.`,
     190
   );
-  const image = resolveAccountOgImage(acc.coverImage, siteOrigin);
-  const isCustomImage = image !== DEFAULT_OG_IMAGE;
+  const resolvedCover = resolveAccountOgImage(acc.coverImage, siteOrigin);
+  const isCustomImage = resolvedCover !== DEFAULT_OG_IMAGE;
+  const imageType =
+    imageMeta?.imageType || (isCustomImage ? inferImageMimeFromUrl(resolvedCover) : 'image/jpeg');
+  const image = isCustomImage
+    ? buildAccountOgImageProxyUrl(key, resolvedCover, imageType, siteOrigin)
+    : DEFAULT_OG_IMAGE;
 
   return {
     canonicalPath,
@@ -454,7 +483,7 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageM
     description,
     image,
     imageAlt: cleanTitle ? `Acc #${key} — ${cleanTitle}` : `Tài khoản #${key} — Shop Tiến Gaming`,
-    imageType: imageMeta?.imageType || (isCustomImage ? inferImageMimeFromUrl(image) : 'image/jpeg'),
+    imageType,
     imageWidth: imageMeta?.imageWidth || 1200,
     imageHeight: imageMeta?.imageHeight || (isCustomImage ? 900 : 630),
     isCustomImage,

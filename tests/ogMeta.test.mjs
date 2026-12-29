@@ -4,6 +4,7 @@ import {
   DEFAULT_OG_IMAGE,
   NAP_GAME_OG_IMAGE,
   SITE_ORIGIN,
+  buildAccountOgImageProxyUrl,
   buildAccountOgMeta,
   extractAccountShareKeyFromUrl,
   fetchAccountForOg,
@@ -14,8 +15,13 @@ import {
   parseAccountGameName,
   probeImageDimensionsFromBytes,
   resolveAccountOgImage,
+  shortHashHex,
   shouldSkipOgRewrite,
 } from '../functions/_middleware.js';
+import {
+  onRequest as onOgAccImageRequest,
+  parseOgAccImageSlug,
+} from '../functions/og-acc/[slug].js';
 
 test('normalizeRoutePath cleans trailing slashes and casing', () => {
   assert.equal(normalizeRoutePath('/nap-game/'), '/nap-game');
@@ -62,6 +68,7 @@ test('homepage, API, assets, play, static files, and non-GET requests are skippe
   assert.equal(getRouteOgMeta('/'), null);
   assert.equal(shouldSkipOgRewrite('/api/upload-r2', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/assets/index.js', 'GET'), true);
+  assert.equal(shouldSkipOgRewrite('/og-acc/1--abcd1234.jpg', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/og-shop-v2.jpg', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/og-shop-v3.jpg', 'GET'), true);
   assert.equal(shouldSkipOgRewrite('/play/index.html', 'GET'), true);
@@ -296,13 +303,20 @@ test('onRequest rewrites OG tags for /acc/:code and emits real image type and di
       });
     }
 
+    const expectedProxyUrl = buildAccountOgImageProxyUrl(
+      'VIP01',
+      'https://cdn.shoptiengaming.com/shop-uploads/vip01.jpg',
+      'image/jpeg',
+      SITE_ORIGIN
+    );
+    assert.match(expectedProxyUrl, /^https:\/\/shoptiengaming\.com\/og-acc\/VIP01--[0-9a-f]{8}\.jpg$/);
     assert.match(captured['title'].text, /Acc #VIP01 \(2\.000\.000đ\)/);
     assert.deepEqual(captured['link[rel="canonical"]'], { href: `${SITE_ORIGIN}/acc/VIP01` });
     assert.deepEqual(captured['meta[property="og:image"]'], {
-      content: 'https://cdn.shoptiengaming.com/shop-uploads/vip01.jpg',
+      content: expectedProxyUrl,
     });
     assert.deepEqual(captured['meta[name="twitter:image"]'], {
-      content: 'https://cdn.shoptiengaming.com/shop-uploads/vip01.jpg',
+      content: expectedProxyUrl,
     });
     assert.deepEqual(captured['meta[property="og:image:type"]'], { content: 'image/jpeg' });
     assert.deepEqual(captured['meta[property="og:image:width"]'], { content: '1920' });
@@ -310,6 +324,87 @@ test('onRequest rewrites OG tags for /acc/:code and emits real image type and di
     assert.deepEqual(removed, []);
   } finally {
     globalThis.HTMLRewriter = originalHTMLRewriter;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('parseOgAccImageSlug parses cache-busted account image slugs safely', () => {
+  assert.equal(parseOgAccImageSlug('1--abcd1234.jpg'), '1');
+  assert.equal(parseOgAccImageSlug('VIP-01--deadbeef.webp'), 'VIP-01');
+  assert.equal(parseOgAccImageSlug('VIP.01--12345678.png'), 'VIP.01');
+  assert.equal(parseOgAccImageSlug('1.jpg'), '1');
+  assert.equal(parseOgAccImageSlug(''), null);
+
+  assert.equal(
+    buildAccountOgImageProxyUrl('1', 'https://cdn.shoptiengaming.com/a.webp', 'image/webp', SITE_ORIGIN),
+    `${SITE_ORIGIN}/og-acc/1--${shortHashHex('https://cdn.shoptiengaming.com/a.webp')}.webp`
+  );
+});
+
+test('og-acc proxy function serves R2 image bytes directly on GET and metadata on HEAD', async () => {
+  const originalFetch = globalThis.fetch;
+  const imgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify([
+        {
+          id: 'acc-1',
+          code: '1',
+          coverImage: 'https://cdn.shoptiengaming.com/shop-uploads/accounts/acc1.jpg',
+          is_sold: false,
+          stock: 1,
+        },
+      ]),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+
+  const env = {
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_ANON_KEY: 'anon',
+    MTC_CDN: {
+      async get(key) {
+        assert.equal(key, 'shop-uploads/accounts/acc1.jpg');
+        return {
+          body: imgBytes,
+          size: imgBytes.byteLength,
+          httpEtag: '"etag-1"',
+          httpMetadata: { contentType: 'image/jpeg' },
+        };
+      },
+      async head(key) {
+        assert.equal(key, 'shop-uploads/accounts/acc1.jpg');
+        return {
+          size: imgBytes.byteLength,
+          httpEtag: '"etag-1"',
+          httpMetadata: { contentType: 'image/jpeg' },
+        };
+      },
+    },
+  };
+
+  try {
+    const getRes = await onOgAccImageRequest({
+      request: new Request(`${SITE_ORIGIN}/og-acc/1--abcd1234.jpg`, { method: 'GET' }),
+      env,
+      params: { slug: '1--abcd1234.jpg' },
+    });
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.headers.get('content-type'), 'image/jpeg');
+    assert.equal(getRes.headers.get('content-length'), String(imgBytes.byteLength));
+    assert.equal(getRes.headers.get('cache-control'), 'public, max-age=86400');
+    assert.deepEqual(new Uint8Array(await getRes.arrayBuffer()), imgBytes);
+
+    const headRes = await onOgAccImageRequest({
+      request: new Request(`${SITE_ORIGIN}/og-acc/1--abcd1234.jpg`, { method: 'HEAD' }),
+      env,
+      params: { slug: '1--abcd1234.jpg' },
+    });
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.headers.get('content-type'), 'image/jpeg');
+    assert.equal(headRes.headers.get('content-length'), String(imgBytes.byteLength));
+    assert.equal(await headRes.text(), '');
+  } finally {
     globalThis.fetch = originalFetch;
   }
 });
