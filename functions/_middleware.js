@@ -460,26 +460,19 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageM
     (acc.stock !== undefined && acc.stock !== null && Number(acc.stock) <= 0);
   const priceStr = formatVndPrice(acc.price);
   const rentStr = formatVndPrice(acc.rentPricePerHour);
-  const gameName = parseAccountGameName(acc.game);
   const cleanTitle = truncateText(acc.title || '', 55);
 
-  const title = `${isSold ? '[Đã bán] ' : ''}Acc #${key}${priceStr ? ` (${priceStr})` : ''}${cleanTitle ? ` — ${cleanTitle}` : ''} | Shop Tiến Gaming`;
+  const baseTitle = `Acc #${key}${priceStr ? ` (${priceStr})` : ''}`;
+  const title = isSold
+    ? `[Đã bán] ${baseTitle}`
+    : rentStr
+      ? `${baseTitle} - Thuê: ${rentStr}/Giờ`
+      : baseTitle;
 
-  const descParts = [];
-  if (gameName) descParts.push(gameName);
-  if (isSold) {
-    descParts.push('Đã bán / Hết hàng');
-  } else if (priceStr) {
-    descParts.push(`Mua đứt: ${priceStr}`);
-  }
-  if (!isSold && rentStr) {
-    descParts.push(`Thuê: ${rentStr}/giờ`);
-  }
-  const snippet = String(acc.description || '').replace(/\s+/g, ' ').trim();
-  if (snippet) descParts.push(snippet);
-
+  const rawDesc = String(acc.description || '').replace(/\s+/g, ' ').trim();
+  const fallbackDesc = String(acc.title || '').replace(/\s+/g, ' ').trim();
   const description = truncateText(
-    descParts.join(' · ') || `Xem chi tiết tài khoản #${key} tại Shop Tiến Gaming.`,
+    rawDesc || fallbackDesc || `Xem chi tiết tài khoản #${key} tại Shop Tiến Gaming.`,
     190
   );
   const resolvedCover = resolveAccountOgImage(acc.coverImage, siteOrigin);
