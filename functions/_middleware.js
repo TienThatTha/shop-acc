@@ -133,6 +133,7 @@ const PUBLIC_ACCOUNT_SELECT =
 const ACCOUNT_OG_FETCH_TIMEOUT_MS = 2500;
 const OG_IMAGE_PROBE_BYTES = 65536;
 const OG_IMAGE_PROBE_TIMEOUT_MS = 1500;
+const OG_PROXY_MAX_WIDTH = 1200;
 const CDN_ORIGIN = 'https://cdn.shoptiengaming.com/';
 
 export function normalizeRoutePath(pathname) {
@@ -250,17 +251,29 @@ export function shortHashHex(input) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-export function buildAccountOgImageProxyUrl(shareKey, coverUrl, mimeType, siteOrigin = SITE_ORIGIN) {
+export function computeOgProxyDimensions(width, height, maxWidth = OG_PROXY_MAX_WIDTH) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return { width: 1200, height: 900 };
+  }
+  if (w <= maxWidth) {
+    return { width: Math.round(w), height: Math.round(h) };
+  }
+  return {
+    width: maxWidth,
+    height: Math.max(1, Math.round((h * maxWidth) / w)),
+  };
+}
+
+export function buildAccountOgImageProxyUrl(shareKey, coverUrl, _mimeType, siteOrigin = SITE_ORIGIN) {
   if (!coverUrl || coverUrl === DEFAULT_OG_IMAGE) {
     return DEFAULT_OG_IMAGE;
   }
   const cleanKey = normalizeOgShareKey(shareKey);
   if (!cleanKey) return DEFAULT_OG_IMAGE;
-  const resolvedMime = String(mimeType || inferImageMimeFromUrl(coverUrl)).toLowerCase();
-  const ext =
-    resolvedMime === 'image/png' ? 'png' : resolvedMime === 'image/webp' ? 'webp' : 'jpg';
   const base = String(siteOrigin || SITE_ORIGIN).replace(/\/+$/, '');
-  return `${base}/og-acc/${encodeURIComponent(cleanKey)}--${shortHashHex(coverUrl)}.${ext}`;
+  return `${base}/og-acc/${encodeURIComponent(cleanKey)}--j2-${shortHashHex(coverUrl)}.jpg`;
 }
 
 export function probeImageDimensionsFromBytes(bytes) {
@@ -471,10 +484,12 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageM
   );
   const resolvedCover = resolveAccountOgImage(acc.coverImage, siteOrigin);
   const isCustomImage = resolvedCover !== DEFAULT_OG_IMAGE;
-  const imageType =
-    imageMeta?.imageType || (isCustomImage ? inferImageMimeFromUrl(resolvedCover) : 'image/jpeg');
+  const scaledDims = isCustomImage
+    ? computeOgProxyDimensions(imageMeta?.imageWidth || 1200, imageMeta?.imageHeight || 900)
+    : { width: 1200, height: 630 };
+  const imageType = 'image/jpeg';
   const image = isCustomImage
-    ? buildAccountOgImageProxyUrl(key, resolvedCover, imageType, siteOrigin)
+    ? buildAccountOgImageProxyUrl(key, resolvedCover, 'image/jpeg', siteOrigin)
     : DEFAULT_OG_IMAGE;
 
   return {
@@ -484,8 +499,8 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageM
     image,
     imageAlt: cleanTitle ? `Acc #${key} — ${cleanTitle}` : `Tài khoản #${key} — Shop Tiến Gaming`,
     imageType,
-    imageWidth: imageMeta?.imageWidth || 1200,
-    imageHeight: imageMeta?.imageHeight || (isCustomImage ? 900 : 630),
+    imageWidth: scaledDims.width,
+    imageHeight: scaledDims.height,
     isCustomImage,
   };
 }

@@ -6,6 +6,7 @@ import {
   SITE_ORIGIN,
   buildAccountOgImageProxyUrl,
   buildAccountOgMeta,
+  computeOgProxyDimensions,
   extractAccountShareKeyFromUrl,
   fetchAccountForOg,
   getRouteOgMeta,
@@ -19,6 +20,7 @@ import {
   shouldSkipOgRewrite,
 } from '../functions/_middleware.js';
 import {
+  buildOptimizedJpegUrl,
   onRequest as onOgAccImageRequest,
   parseOgAccImageSlug,
 } from '../functions/og-acc/[slug].js';
@@ -309,7 +311,9 @@ test('onRequest rewrites OG tags for /acc/:code and emits real image type and di
       'image/jpeg',
       SITE_ORIGIN
     );
-    assert.match(expectedProxyUrl, /^https:\/\/shoptiengaming\.com\/og-acc\/VIP01--[0-9a-f]{8}\.jpg$/);
+    assert.match(expectedProxyUrl, /^https:\/\/shoptiengaming\.com\/og-acc\/VIP01--j2-[0-9a-f]{8}\.jpg$/);
+    assert.deepEqual(computeOgProxyDimensions(1920, 1323), { width: 1200, height: 827 });
+    assert.deepEqual(computeOgProxyDimensions(800, 600), { width: 800, height: 600 });
     assert.match(captured['title'].text, /Acc #VIP01 \(2\.000\.000đ\)/);
     assert.deepEqual(captured['link[rel="canonical"]'], { href: `${SITE_ORIGIN}/acc/VIP01` });
     assert.deepEqual(captured['meta[property="og:image"]'], {
@@ -319,8 +323,8 @@ test('onRequest rewrites OG tags for /acc/:code and emits real image type and di
       content: expectedProxyUrl,
     });
     assert.deepEqual(captured['meta[property="og:image:type"]'], { content: 'image/jpeg' });
-    assert.deepEqual(captured['meta[property="og:image:width"]'], { content: '1920' });
-    assert.deepEqual(captured['meta[property="og:image:height"]'], { content: '1323' });
+    assert.deepEqual(captured['meta[property="og:image:width"]'], { content: '1200' });
+    assert.deepEqual(captured['meta[property="og:image:height"]'], { content: '827' });
     assert.deepEqual(removed, []);
   } finally {
     globalThis.HTMLRewriter = originalHTMLRewriter;
@@ -329,7 +333,7 @@ test('onRequest rewrites OG tags for /acc/:code and emits real image type and di
 });
 
 test('parseOgAccImageSlug parses cache-busted account image slugs safely', () => {
-  assert.equal(parseOgAccImageSlug('1--abcd1234.jpg'), '1');
+  assert.equal(parseOgAccImageSlug('1--j2-abcd1234.jpg'), '1');
   assert.equal(parseOgAccImageSlug('VIP-01--deadbeef.webp'), 'VIP-01');
   assert.equal(parseOgAccImageSlug('VIP.01--12345678.png'), 'VIP.01');
   assert.equal(parseOgAccImageSlug('1.jpg'), '1');
@@ -337,73 +341,122 @@ test('parseOgAccImageSlug parses cache-busted account image slugs safely', () =>
 
   assert.equal(
     buildAccountOgImageProxyUrl('1', 'https://cdn.shoptiengaming.com/a.webp', 'image/webp', SITE_ORIGIN),
-    `${SITE_ORIGIN}/og-acc/1--${shortHashHex('https://cdn.shoptiengaming.com/a.webp')}.webp`
+    `${SITE_ORIGIN}/og-acc/1--j2-${shortHashHex('https://cdn.shoptiengaming.com/a.webp')}.jpg`
+  );
+  assert.match(
+    buildOptimizedJpegUrl('https://cdn.shoptiengaming.com/a.jpg', 1200, 75),
+    /^https:\/\/wsrv\.nl\/\?url=.*&w=1200&we&q=75&output=jpg&il$/
   );
 });
 
-test('og-acc proxy function serves R2 image bytes directly on GET and metadata on HEAD', async () => {
+test('og-acc proxy serves compact R2 JPEG directly, optimizes oversized images into og-cache, and hits cache', async () => {
   const originalFetch = globalThis.fetch;
-  const imgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  const smallJpeg = new Uint8Array(1024);
+  smallJpeg.set([0xff, 0xd8, 0xff, 0xe0], 0);
+  const optimizedJpeg = new Uint8Array(120 * 1024);
+  optimizedJpeg.set([0xff, 0xd8, 0xff, 0xe0], 0);
 
-  globalThis.fetch = async () =>
-    new Response(
+  // Case 1: Original R2 JPEG <= 280 KB -> served directly without hitting wsrv.nl
+  let wsrvCalls = 0;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.startsWith('https://wsrv.nl/')) {
+      wsrvCalls += 1;
+      return new Response(optimizedJpeg, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+    }
+    return new Response(
       JSON.stringify([
         {
           id: 'acc-1',
           code: '1',
-          coverImage: 'https://cdn.shoptiengaming.com/shop-uploads/accounts/acc1.jpg',
+          coverImage: 'https://cdn.shoptiengaming.com/shop-uploads/accounts/small.jpg',
           is_sold: false,
           stock: 1,
         },
       ]),
       { status: 200, headers: { 'content-type': 'application/json' } }
     );
+  };
+
+  const r2Store = new Map([
+    [
+      'shop-uploads/accounts/small.jpg',
+      { body: smallJpeg, size: smallJpeg.byteLength, httpEtag: '"etag-s"', httpMetadata: { contentType: 'image/jpeg' } },
+    ],
+    [
+      'shop-uploads/accounts/big.jpg',
+      { body: new Uint8Array(702617), size: 702617, httpEtag: '"etag-b"', httpMetadata: { contentType: 'image/jpeg' } },
+    ],
+  ]);
 
   const env = {
     SUPABASE_URL: 'https://example.supabase.co',
     SUPABASE_ANON_KEY: 'anon',
     MTC_CDN: {
       async get(key) {
-        assert.equal(key, 'shop-uploads/accounts/acc1.jpg');
-        return {
-          body: imgBytes,
-          size: imgBytes.byteLength,
-          httpEtag: '"etag-1"',
-          httpMetadata: { contentType: 'image/jpeg' },
-        };
+        return r2Store.get(key) || null;
       },
       async head(key) {
-        assert.equal(key, 'shop-uploads/accounts/acc1.jpg');
-        return {
-          size: imgBytes.byteLength,
-          httpEtag: '"etag-1"',
-          httpMetadata: { contentType: 'image/jpeg' },
-        };
+        const entry = r2Store.get(key);
+        if (!entry) return null;
+        return { size: entry.size, httpEtag: entry.httpEtag, httpMetadata: entry.httpMetadata };
+      },
+      async put(key, data, opts) {
+        const arr = data instanceof Uint8Array ? data : new Uint8Array(data);
+        r2Store.set(key, { body: arr, size: arr.byteLength, httpEtag: '"cached"', httpMetadata: opts?.httpMetadata || {} });
       },
     },
   };
 
   try {
-    const getRes = await onOgAccImageRequest({
-      request: new Request(`${SITE_ORIGIN}/og-acc/1--abcd1234.jpg`, { method: 'GET' }),
+    const smallRes = await onOgAccImageRequest({
+      request: new Request(`${SITE_ORIGIN}/og-acc/1--j2-small.jpg`, { method: 'GET' }),
       env,
-      params: { slug: '1--abcd1234.jpg' },
+      params: { slug: '1--j2-small.jpg' },
     });
-    assert.equal(getRes.status, 200);
-    assert.equal(getRes.headers.get('content-type'), 'image/jpeg');
-    assert.equal(getRes.headers.get('content-length'), String(imgBytes.byteLength));
-    assert.equal(getRes.headers.get('cache-control'), 'public, max-age=86400');
-    assert.deepEqual(new Uint8Array(await getRes.arrayBuffer()), imgBytes);
+    assert.equal(smallRes.status, 200);
+    assert.equal(smallRes.headers.get('content-type'), 'image/jpeg');
+    assert.equal(smallRes.headers.get('content-length'), String(smallJpeg.byteLength));
+    assert.equal(wsrvCalls, 0);
 
-    const headRes = await onOgAccImageRequest({
-      request: new Request(`${SITE_ORIGIN}/og-acc/1--abcd1234.jpg`, { method: 'HEAD' }),
+    // Case 2: Oversized R2 JPEG (702 KB) -> optimizes via wsrv.nl, caches into og-cache/j2-<hash>.jpg, returns compact length on HEAD & GET
+    const bigCoverUrl = 'https://cdn.shoptiengaming.com/shop-uploads/accounts/big.jpg';
+    const bigCacheKey = `og-cache/j2-${shortHashHex(bigCoverUrl)}.jpg`;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.startsWith('https://wsrv.nl/')) {
+        wsrvCalls += 1;
+        return new Response(optimizedJpeg, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      return new Response(
+        JSON.stringify([{ id: 'acc-2', code: '2', coverImage: bigCoverUrl, is_sold: false, stock: 1 }]),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    const headBigRes = await onOgAccImageRequest({
+      request: new Request(`${SITE_ORIGIN}/og-acc/2--j2-big.jpg`, { method: 'HEAD' }),
       env,
-      params: { slug: '1--abcd1234.jpg' },
+      params: { slug: '2--j2-big.jpg' },
     });
-    assert.equal(headRes.status, 200);
-    assert.equal(headRes.headers.get('content-type'), 'image/jpeg');
-    assert.equal(headRes.headers.get('content-length'), String(imgBytes.byteLength));
-    assert.equal(await headRes.text(), '');
+    assert.equal(headBigRes.status, 200);
+    assert.equal(headBigRes.headers.get('content-type'), 'image/jpeg');
+    assert.equal(headBigRes.headers.get('content-length'), String(optimizedJpeg.byteLength));
+    assert.equal(headBigRes.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(await headBigRes.text(), '');
+    assert.equal(wsrvCalls, 1);
+    assert.ok(r2Store.has(bigCacheKey), 'expected optimized image to be stored in R2 og-cache/');
+
+    // Case 3: Subsequent GET hits R2 cache directly (no extra wsrv.nl call)
+    const getCachedRes = await onOgAccImageRequest({
+      request: new Request(`${SITE_ORIGIN}/og-acc/2--j2-big.jpg`, { method: 'GET' }),
+      env,
+      params: { slug: '2--j2-big.jpg' },
+    });
+    assert.equal(getCachedRes.status, 200);
+    assert.equal(getCachedRes.headers.get('content-length'), String(optimizedJpeg.byteLength));
+    assert.equal(wsrvCalls, 1);
+    assert.deepEqual(new Uint8Array(await getCachedRes.arrayBuffer()), optimizedJpeg);
   } finally {
     globalThis.fetch = originalFetch;
   }
