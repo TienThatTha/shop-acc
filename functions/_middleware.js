@@ -437,6 +437,54 @@ export async function probeAccountOgImageMeta(imageUrl, env, fetchImpl = fetch) 
   return fallback;
 }
 
+export function isAccountInstallmentEnabled(acc) {
+  if (!acc || typeof acc !== 'object') return false;
+  if (acc.is_sold) return false;
+  if (acc.stock !== undefined && acc.stock !== null && Number(acc.stock) <= 0) return false;
+
+  const price = Number(acc.price);
+  if (!Number.isFinite(price) || price <= 0) return false;
+
+  let cfg = acc.installmentConfig ?? acc.installment ?? null;
+  if (cfg === null && typeof acc.game === 'string') {
+    const trimmed = acc.game.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') {
+          cfg = parsed.installment ?? null;
+        }
+      } catch {
+        cfg = null;
+      }
+    }
+  } else if (cfg === null && acc.game && typeof acc.game === 'object') {
+    cfg = acc.game.installment ?? null;
+  }
+
+  if (!cfg || typeof cfg !== 'object' || !cfg.enabled) return false;
+
+  const downType = cfg.downPaymentType === 'percent' ? 'percent' : cfg.downPaymentType === 'vnd' ? 'vnd' : null;
+  if (!downType) return false;
+
+  const downVal = Number(cfg.downPaymentValue);
+  const maxMonths = Number(cfg.maxMonths);
+  const interestRate = Number(cfg.monthlyInterestRate);
+
+  if (cfg.downPaymentValue === null || cfg.downPaymentValue === undefined || cfg.downPaymentValue === '' || typeof cfg.downPaymentValue === 'boolean') return false;
+  if (!Number.isFinite(downVal) || downVal < 0) return false;
+  if (downType === 'percent' && downVal >= 100) return false;
+
+  const resolvedDown = downType === 'percent' ? Math.round((price * downVal) / 100) : Math.round(downVal);
+  if (!Number.isFinite(resolvedDown) || resolvedDown >= price) return false;
+
+  if (!Number.isInteger(maxMonths) || maxMonths < 1 || maxMonths > 60) return false;
+  if (cfg.monthlyInterestRate === null || cfg.monthlyInterestRate === undefined || cfg.monthlyInterestRate === '' || typeof cfg.monthlyInterestRate === 'boolean') return false;
+  if (!Number.isFinite(interestRate) || interestRate < 0 || interestRate > 100) return false;
+
+  return true;
+}
+
 export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageMeta = null) {
   const key = normalizeOgShareKey(acc?.code || rawKey);
   const canonicalPath = `/acc/${encodeURIComponent(key)}`;
@@ -461,13 +509,14 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageM
   const priceStr = formatVndPrice(acc.price);
   const rentStr = formatVndPrice(acc.rentPricePerHour);
   const cleanTitle = truncateText(acc.title || '', 55);
+  const installmentSuffix = !isSold && isAccountInstallmentEnabled(acc) ? ' • Hỗ trợ trả góp' : '';
 
   const baseTitle = `Acc #${key}${priceStr ? ` (${priceStr})` : ''}`;
   const title = isSold
     ? `[Đã bán] ${baseTitle}`
     : rentStr
-      ? `${baseTitle} - Thuê: ${rentStr}/Giờ`
-      : baseTitle;
+      ? `${baseTitle} - Thuê: ${rentStr}/Giờ${installmentSuffix}`
+      : `${baseTitle}${installmentSuffix}`;
 
   const rawDesc = String(acc.description || '').replace(/\s+/g, ' ').trim();
   const fallbackDesc = String(acc.title || '').replace(/\s+/g, ' ').trim();

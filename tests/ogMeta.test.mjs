@@ -11,6 +11,7 @@ import {
   fetchAccountForOg,
   getRouteOgMeta,
   inferImageMimeFromUrl,
+  isAccountInstallmentEnabled,
   normalizeRoutePath,
   onRequest,
   parseAccountGameName,
@@ -176,6 +177,73 @@ test('buildAccountOgMeta handles available, sold, data-url cover, and missing ac
   assert.equal(missingMeta.image, DEFAULT_OG_IMAGE);
   assert.equal(missingMeta.isCustomImage, false);
   assert.match(missingMeta.title, /#XYZ9/);
+
+  const validInstallmentJson = JSON.stringify({
+    name: 'Zingspeed Mobile',
+    installment: {
+      enabled: true,
+      downPaymentType: 'percent',
+      downPaymentValue: 30,
+      maxMonths: 6,
+      monthlyInterestRate: 0,
+    },
+  });
+  assert.equal(
+    isAccountInstallmentEnabled({ price: 20000000, game: validInstallmentJson, is_sold: false, stock: 1 }),
+    true
+  );
+  assert.equal(
+    isAccountInstallmentEnabled({ price: 20000000, game: validInstallmentJson, is_sold: true, stock: 0 }),
+    false
+  );
+  assert.equal(
+    isAccountInstallmentEnabled({
+      price: 500000,
+      game: JSON.stringify({
+        name: 'Zingspeed Mobile',
+        installment: { enabled: true, downPaymentType: 'vnd', downPaymentValue: 600000, maxMonths: 6, monthlyInterestRate: 0 },
+      }),
+      is_sold: false,
+      stock: 1,
+    }),
+    false
+  );
+
+  const insRentMeta = buildAccountOgMeta({
+    code: 'VIP04',
+    title: 'Acc Trả Góp Có Thuê',
+    price: 20000000,
+    rentPricePerHour: 20000,
+    game: validInstallmentJson,
+    coverImage: 'https://cdn.shoptiengaming.com/shop/acc4.jpg',
+    description: 'Full xe T',
+    is_sold: false,
+    stock: 1,
+  }, 'VIP04');
+  assert.equal(insRentMeta.title, 'Acc #VIP04 (20.000.000đ) - Thuê: 20.000đ/Giờ • Hỗ trợ trả góp');
+
+  const insBuyOnlyMeta = buildAccountOgMeta({
+    code: 'VIP05',
+    title: 'Acc Trả Góp Không Thuê',
+    price: 10000000,
+    rentPricePerHour: 0,
+    game: validInstallmentJson,
+    coverImage: 'https://cdn.shoptiengaming.com/shop/acc5.jpg',
+    description: 'Trắng thông tin',
+    is_sold: false,
+    stock: 1,
+  }, 'VIP05');
+  assert.equal(insBuyOnlyMeta.title, 'Acc #VIP05 (10.000.000đ) • Hỗ trợ trả góp');
+
+  const insSoldMeta = buildAccountOgMeta({
+    code: 'VIP02',
+    title: 'Nick Cũ',
+    price: 500000,
+    game: validInstallmentJson,
+    is_sold: true,
+    stock: 0,
+  }, 'VIP02');
+  assert.equal(insSoldMeta.title, '[Đã bán] Acc #VIP02 (500.000đ)');
 });
 
 test('inferImageMimeFromUrl and probeImageDimensionsFromBytes read PNG, JPEG, and WebP headers', () => {
