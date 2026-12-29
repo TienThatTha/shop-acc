@@ -2,12 +2,16 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  VEHICLE_T_MODELS,
+  VEHICLE_T_OTHER_LABEL,
   VEHICLE_S_MODELS,
   RIDE_PET_OPTIONS,
   SECRET_PET_OPTIONS,
   requiresBoostSurcharge,
   createInitialBoostSurchargeState,
   toggleVehicleT,
+  toggleVehicleTModel,
+  toggleVehicleTOther,
   toggleVehicleSMinus,
   toggleVehicleSModel,
   toggleNoVehicle,
@@ -28,6 +32,8 @@ import {
 
 describe('1. Constants & scope detection', () => {
   it('defines exact models and pet options', () => {
+    assert.deepEqual(VEHICLE_T_MODELS, ['T5', 'T6', 'T7', 'T8', 'T9', 'T-Shumir']);
+    assert.equal(VEHICLE_T_OTHER_LABEL, 'Không có những xe trên');
     assert.deepEqual(VEHICLE_S_MODELS, ['S12', 'S13', 'S14', 'S15', 'S16', 'S17']);
     assert.deepEqual(RIDE_PET_OPTIONS, [
       'Gấu Trúc',
@@ -61,22 +67,48 @@ describe('2. Ô 1 — Vehicle logic & step transitions', () => {
     assert.equal(res.valid, false);
   });
 
-  it('immediately skips Ô 2 with 0% when Có xe T is selected (even with xe S-)', () => {
+  it('requires selecting at least 1 T model or ô 7 when Có xe T is checked', () => {
     let s = createInitialBoostSurchargeState();
-    s = toggleVehicleSMinus(s);
-    s = toggleVehicleSModel(s, 'S15');
     s = toggleVehicleT(s);
+    assert.equal(s.step, 1);
+    assert.equal(s.vehicles.hasT, true);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+    assert.equal(proceedToPetStep(s).step, 1);
+
+    s = toggleVehicleTModel(s, 'T-Shumir');
+    s = toggleVehicleTModel(s, 'T5');
+    assert.deepEqual(s.vehicles.tModels, ['T5', 'T-Shumir']);
     assert.equal(s.step, 1);
     const res = evaluateBoostSurcharge(s);
     assert.equal(res.completed, true);
     assert.equal(res.valid, true);
     assert.equal(res.skippedStep2, true);
     assert.equal(res.percent, 0);
-    assert.match(res.vehicleSummary, /Có xe T/);
+    assert.match(res.vehicleSummary, /T5, T-Shumir/);
+
+    // Unchecking all T models returns to invalid state
+    s = toggleVehicleTModel(s, 'T5');
+    s = toggleVehicleTModel(s, 'T-Shumir');
+    assert.deepEqual(s.vehicles.tModels, []);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+  });
+
+  it('immediately skips Ô 2 with 0% when a qualifying xe T (T5–T9, T-Shumir) is selected (even with xe S-)', () => {
+    let s = createInitialBoostSurchargeState();
+    s = toggleVehicleSMinus(s);
+    s = toggleVehicleSModel(s, 'S15');
+    s = toggleVehicleTModel(s, 'T7');
+    assert.equal(s.step, 1);
+    const res = evaluateBoostSurcharge(s);
+    assert.equal(res.completed, true);
+    assert.equal(res.valid, true);
+    assert.equal(res.skippedStep2, true);
+    assert.equal(res.percent, 0);
+    assert.match(res.vehicleSummary, /T7/);
     assert.match(res.vehicleSummary, /S15/);
   });
 
-  it('overrides stale Ô 2 pet selections when user goes back and checks Có xe T', () => {
+  it('overrides stale Ô 2 pet selections when user goes back and picks a qualifying xe T', () => {
     let s = createInitialBoostSurchargeState();
     s = toggleNoVehicle(s);
     assert.equal(s.step, 2);
@@ -84,13 +116,71 @@ describe('2. Ô 1 — Vehicle logic & step transitions', () => {
     assert.equal(evaluateBoostSurcharge(s).percent, 30);
 
     s = backToVehicleStep(s);
-    s = toggleVehicleT(s);
+    s = toggleVehicleTModel(s, 'T8');
     assert.equal(s.step, 1);
     assert.equal(s.vehicles.noVehicle, false);
     const res = evaluateBoostSurcharge(s);
     assert.equal(res.valid, true);
     assert.equal(res.skippedStep2, true);
     assert.equal(res.percent, 0);
+  });
+
+  it('treats ô 7 (Không có những xe trên) mutually exclusive with T models and like xe S-', () => {
+    let s = createInitialBoostSurchargeState();
+    s = toggleVehicleTModel(s, 'T6');
+    s = toggleVehicleTOther(s);
+    assert.equal(s.vehicles.hasT, true);
+    assert.equal(s.vehicles.tOther, true);
+    assert.deepEqual(s.vehicles.tModels, []);
+    assert.equal(s.step, 1);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+
+    s = proceedToPetStep(s);
+    assert.equal(s.step, 2);
+    assert.equal(evaluateBoostSurcharge(s).valid, false);
+
+    // 1 secret pet => +20% (same as S-)
+    s = toggleSecretPetOption(s, 'Ngọc Tì');
+    assert.equal(evaluateBoostSurcharge(s).percent, 20);
+
+    // 2 secret pets => +15% (same as S-)
+    s = toggleSecretPetOption(s, 'Huyền Hỏa');
+    assert.equal(evaluateBoostSurcharge(s).percent, 15);
+
+    // No pet => +30% (same as S-)
+    s = toggleNoPet(s);
+    assert.equal(evaluateBoostSurcharge(s).percent, 30);
+
+    // Ride pet => 0% (same as S-)
+    s = toggleRidePetOption(s, 'Gấu Trúc');
+    assert.equal(evaluateBoostSurcharge(s).percent, 0);
+
+    // Selecting a qualifying T model after ô 7 clears tOther and skips back to step 1 at 0%
+    s = backToVehicleStep(s);
+    s = toggleVehicleTModel(s, 'T9');
+    assert.equal(s.vehicles.tOther, false);
+    assert.deepEqual(s.vehicles.tModels, ['T9']);
+    assert.equal(s.step, 1);
+    const res = evaluateBoostSurcharge(s);
+    assert.equal(res.valid, true);
+    assert.equal(res.skippedStep2, true);
+    assert.equal(res.percent, 0);
+  });
+
+  it('clears T selections when toggling Có xe T off or selecting Không có xe nào cả', () => {
+    let s = toggleVehicleTModel(createInitialBoostSurchargeState(), 'T5');
+    s = toggleVehicleT(s);
+    assert.equal(s.vehicles.hasT, false);
+    assert.deepEqual(s.vehicles.tModels, []);
+    assert.equal(s.vehicles.tOther, false);
+
+    s = toggleVehicleTOther(s);
+    s = toggleNoVehicle(s);
+    assert.equal(s.step, 2);
+    assert.equal(s.vehicles.hasT, false);
+    assert.equal(s.vehicles.tOther, false);
+    assert.deepEqual(s.vehicles.tModels, []);
+    assert.equal(s.vehicles.noVehicle, true);
   });
 
   it('requires >= 1 S- model before advancing to Ô 2', () => {
@@ -244,6 +334,30 @@ describe('4. Pricing math, payload builder & order parser', () => {
 
     assert.equal(resolveBoostSurcharge({ loginMethod: 'Garena', username: 'legacy' }), null);
     assert.deepEqual(buildBoostSurchargePayload(createInitialBoostSurchargeState(), 100000), {});
+  });
+
+  it('builds and resolves surcharge payload for qualifying T models and ô 7 (tOther)', () => {
+    let st = toggleVehicleTModel(createInitialBoostSurchargeState(), 'T5');
+    st = toggleVehicleTModel(st, 'T-Shumir');
+    const payloadT = buildBoostSurchargePayload(st, 200000);
+    assert.equal(payloadT.surchargePercent, 0);
+    assert.equal(payloadT.surchargeAmount, 0);
+    assert.deepEqual(payloadT.surcharge.vehicles.tModels, ['T5', 'T-Shumir']);
+    assert.equal(payloadT.surcharge.pets, null);
+    const resolvedT = resolveBoostSurcharge(JSON.stringify(payloadT));
+    assert.equal(resolvedT?.percent, 0);
+    assert.match(resolvedT?.summary || '', /T5, T-Shumir/);
+
+    let so = proceedToPetStep(toggleVehicleTOther(createInitialBoostSurchargeState()));
+    so = toggleSecretPetOption(so, 'Ngọc Tì');
+    const payloadOther = buildBoostSurchargePayload(so, 200000);
+    assert.equal(payloadOther.surchargePercent, 20);
+    assert.equal(payloadOther.surchargeAmount, 40000);
+    assert.equal(payloadOther.surcharge.vehicles.tOther, true);
+    const resolvedOther = resolveBoostSurcharge(JSON.stringify(payloadOther));
+    assert.equal(resolvedOther?.percent, 20);
+    assert.equal(resolvedOther?.amount, 40000);
+    assert.match(resolvedOther?.summary || '', /Không có những xe trên/);
   });
 });
 

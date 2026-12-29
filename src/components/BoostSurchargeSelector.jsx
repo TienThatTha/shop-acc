@@ -10,11 +10,15 @@ import {
   BOOST_SURCHARGE_TITLE,
   VEHICLE_QUESTION,
   PET_QUESTION,
+  VEHICLE_T_MODELS,
+  VEHICLE_T_OTHER_LABEL,
   VEHICLE_S_MODELS,
   RIDE_PET_OPTIONS,
   SECRET_PET_OPTIONS,
   createInitialBoostSurchargeState,
   toggleVehicleT,
+  toggleVehicleTModel,
+  toggleVehicleTOther,
   toggleVehicleSMinus,
   toggleVehicleSModel,
   toggleNoVehicle,
@@ -60,8 +64,9 @@ export default function BoostSurchargeSelector({
     if (typeof onChange === 'function') onChange(nextState);
   };
 
-  const showStep1 = state.step !== 2 || vehicles.hasT;
-  const showStep2 = state.step === 2 && !vehicles.hasT;
+  const hasQualifyingT = vehicles.hasT && vehicles.tModels.length > 0;
+  const showStep1 = state.step !== 2 || hasQualifyingT;
+  const showStep2 = state.step === 2 && !hasQualifyingT;
 
   const stepBadgeLabel = evalRes.valid
     ? 'Đã xong'
@@ -73,6 +78,10 @@ export default function BoostSurchargeSelector({
     'bg-[#EFF6FF] text-[#0A58CA] border-[#BFDBFE]';
 
   const handleProceedToStep2 = () => {
+    if (vehicles.hasT && vehicles.tModels.length === 0 && !vehicles.tOther) {
+      setStepError('Vui lòng chọn ít nhất 1 dòng xe T hoặc "Không có những xe trên" trước khi tiếp tục.');
+      return;
+    }
     if (vehicles.hasSMinus && vehicles.sModels.length === 0) {
       setStepError('Vui lòng chọn ít nhất 1 dòng xe S- trước khi tiếp tục.');
       return;
@@ -114,20 +123,81 @@ export default function BoostSurchargeSelector({
           </p>
 
           {/* Lựa chọn 1: Có xe T */}
-          <button
-            id={`${idPrefix}-has-t`}
-            type="button"
-            disabled={disabled}
-            aria-pressed={vehicles.hasT}
-            onClick={() => update(toggleVehicleT(state))}
-            className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-colors duration-150 disabled:opacity-50 ${vehicles.hasT
-              ? 'bg-[#EFF6FF] border-[#0A58CA] text-[#0A58CA]'
-              : 'bg-[#F6F7F9] border-[#E2E6ED] text-[#0D1117] hover:border-[#0A58CA]'
+          <div
+            className={`rounded-xl border transition-colors duration-150 overflow-hidden ${vehicles.hasT
+              ? 'bg-[#EFF6FF]/60 border-[#0A58CA]'
+              : 'bg-[#F6F7F9] border-[#E2E6ED]'
               }`}
           >
-            <CheckboxBox checked={vehicles.hasT} />
-            <span className="text-xs sm:text-sm font-semibold leading-tight">Có xe T</span>
-          </button>
+            <button
+              id={`${idPrefix}-has-t`}
+              type="button"
+              disabled={disabled}
+              aria-pressed={vehicles.hasT}
+              onClick={() => update(toggleVehicleT(state))}
+              className="w-full min-h-[44px] px-3 py-2.5 text-left flex items-center gap-2.5 disabled:opacity-50 hover:bg-[#EFF6FF]/50 transition-colors duration-150"
+            >
+              <CheckboxBox checked={vehicles.hasT} />
+              <span className={`text-xs sm:text-sm font-semibold leading-tight ${vehicles.hasT ? 'text-[#0A58CA]' : 'text-[#0D1117]'}`}>
+                Có xe T
+              </span>
+            </button>
+
+            {vehicles.hasT && (
+              <div className="px-3 pb-3 pt-2 border-t border-[#BFDBFE]/70 space-y-2.5 bg-white">
+                <p className="text-[11px] font-semibold text-[#4B5563]">
+                  Câu hỏi 1.1: Chọn dòng xe T đang có (chọn nhiều được)
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {VEHICLE_T_MODELS.map((model) => {
+                    const selected = vehicles.tModels.includes(model);
+                    return (
+                      <button
+                        key={model}
+                        id={`${idPrefix}-t-model-${model}`}
+                        type="button"
+                        disabled={disabled}
+                        aria-pressed={selected}
+                        onClick={() => update(toggleVehicleTModel(state, model))}
+                        className={`min-h-[38px] px-2 py-1.5 rounded-lg border text-xs font-bold tabular-nums transition-colors duration-150 ${selected
+                          ? 'bg-[#0A58CA] text-white border-[#0A58CA]'
+                          : 'bg-[#F6F7F9] text-[#4B5563] border-[#E2E6ED] hover:border-[#0A58CA] hover:text-[#0A58CA]'
+                          }`}
+                      >
+                        {model}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  id={`${idPrefix}-t-other`}
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={vehicles.tOther}
+                  onClick={() => update(toggleVehicleTOther(state))}
+                  className={`w-full min-h-[40px] px-3 py-2 rounded-lg border text-left flex items-center gap-2.5 transition-colors duration-150 disabled:opacity-50 ${vehicles.tOther
+                    ? 'bg-[#EFF6FF] border-[#0A58CA] text-[#0A58CA]'
+                    : 'bg-[#F6F7F9] border-[#E2E6ED] text-[#4B5563] hover:border-[#0A58CA] hover:text-[#0A58CA]'
+                    }`}
+                >
+                  <CheckboxBox checked={vehicles.tOther} />
+                  <span className="text-xs font-semibold leading-tight">{VEHICLE_T_OTHER_LABEL}</span>
+                </button>
+                {vehicles.tOther && !hasQualifyingT && (
+                  <button
+                    id={`${idPrefix}-t-to-step2`}
+                    type="button"
+                    disabled={disabled}
+                    onClick={handleProceedToStep2}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#0A58CA] hover:bg-[#0847A6] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors duration-150 disabled:opacity-50"
+                  >
+                    <span>Tiếp tục</span>
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Lựa chọn 2: Có xe S- */}
           <div
@@ -150,10 +220,10 @@ export default function BoostSurchargeSelector({
               </span>
             </button>
 
-            {vehicles.hasSMinus && !vehicles.hasT && (
+            {vehicles.hasSMinus && !hasQualifyingT && (
               <div className="px-3 pb-3 pt-2 border-t border-[#BFDBFE]/70 space-y-2.5 bg-white">
                 <p className="text-[11px] font-semibold text-[#4B5563]">
-                  Câu hỏi 1.1: Chọn dòng xe S- đang có (chọn nhiều được)
+                  Câu hỏi 1.2: Chọn dòng xe S- đang có (chọn nhiều được)
                 </p>
                 <div className="grid grid-cols-3 gap-1.5">
                   {VEHICLE_S_MODELS.map((model) => {
@@ -206,7 +276,7 @@ export default function BoostSurchargeSelector({
             <span className="text-xs sm:text-sm font-semibold leading-tight">Không có xe nào cả</span>
           </button>
 
-          {vehicles.hasT && (
+          {hasQualifyingT && (
             <div className="rounded-lg bg-[#F6F7F9] border border-[#E2E6ED] px-3 py-2 text-xs text-[#4B5563] font-medium flex items-center gap-2">
               <CheckCircle2 size={14} className="shrink-0 text-[#0A58CA]" aria-hidden="true" />
               <span>Đã hoàn tất phần thông tin bổ sung.</span>

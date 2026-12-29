@@ -378,6 +378,8 @@ const CUP_ALLOWED_PLATFORMS = new Set(['Zing', 'Facebook']);
 const CUP_MAX_MAPS = 999;
 
 const ZSM_ALIASES = new Set(['zingspeed', 'zingspeed mobile', 'zing speed', 'zsm']);
+const VEHICLE_T_MODELS = ['T5', 'T6', 'T7', 'T8', 'T9', 'T-Shumir'];
+const VEHICLE_T_OTHER_LABEL = 'Không có những xe trên';
 const VEHICLE_S_MODELS = ['S12', 'S13', 'S14', 'S15', 'S16', 'S17'];
 const RIDE_PET_OPTIONS = ['Gấu Trúc', 'Rắn', 'Xích Diệm', 'Ngự Thiên', 'Thụy Trạch', 'Khác'];
 const SECRET_PET_OPTIONS = ['Ngọc Tì', 'Huyền Hỏa', 'Sương Mù'];
@@ -486,8 +488,16 @@ function requiresBoostSurchargeServer(service: any): boolean {
 function evaluateBoostSurchargeServer(rawState: any) {
   const v = rawState?.vehicles && typeof rawState.vehicles === 'object' ? rawState.vehicles : {};
   const p = rawState?.pets && typeof rawState.pets === 'object' ? rawState.pets : {};
+  const tModels = Array.isArray(v.tModels)
+    ? [...new Set(v.tModels.filter((m: any) => VEHICLE_T_MODELS.includes(m)))].sort(
+      (a: any, b: any) => VEHICLE_T_MODELS.indexOf(a) - VEHICLE_T_MODELS.indexOf(b)
+    )
+    : [];
+  const tOther = tModels.length > 0 ? false : Boolean(v.tOther);
   const vehicles = {
     hasT: Boolean(v.hasT),
+    tModels,
+    tOther,
     hasSMinus: Boolean(v.hasSMinus),
     noVehicle: Boolean(v.noVehicle),
     sModels: Array.isArray(v.sModels) ? v.sModels.filter((m: any) => VEHICLE_S_MODELS.includes(m)) : [],
@@ -501,19 +511,32 @@ function evaluateBoostSurchargeServer(rawState: any) {
     noPet: Boolean(p.noPet),
   };
 
-  if (vehicles.hasT) {
-    const vParts = ['Có xe T'];
+  const hasQualifyingT = vehicles.hasT && vehicles.tModels.length > 0;
+  const hasOtherT = vehicles.hasT && !hasQualifyingT && vehicles.tOther;
+
+  const formatVehicleSummaryServer = () => {
+    const vParts: string[] = [];
+    if (vehicles.hasT) {
+      if (vehicles.tModels.length > 0) vParts.push(`Xe T (${vehicles.tModels.join(', ')})`);
+      else if (vehicles.tOther) vParts.push(`Xe T (${VEHICLE_T_OTHER_LABEL})`);
+      else vParts.push('Có xe T');
+    }
     if (vehicles.hasSMinus) {
       vParts.push(vehicles.sModels.length > 0 ? `Xe S- (${vehicles.sModels.join(', ')})` : 'Xe S-');
     }
-    const vehicleSummary = vParts.join(', ');
+    if (vParts.length === 0 && vehicles.noVehicle) return 'Không có xe';
+    return vParts.join(', ');
+  };
+
+  if (hasQualifyingT) {
+    const vehicleSummary = formatVehicleSummaryServer();
     const petSummary = 'Bỏ qua (có xe T)';
     return {
       valid: true,
       skippedStep2: true,
       percent: 0,
       error: '',
-      reason: 'Có xe T — miễn phụ thu (0%), bỏ qua bước chọn Pet.',
+      reason: 'Có xe T (T5–T9, T-Shumir) — miễn phụ thu (0%), bỏ qua bước chọn Pet.',
       vehicleSummary,
       petSummary,
       summary: `${vehicleSummary} · ${petSummary} (0%)`,
@@ -522,15 +545,16 @@ function evaluateBoostSurchargeServer(rawState: any) {
     };
   }
 
-  if (!vehicles.hasSMinus && !vehicles.noVehicle) {
+  if (!vehicles.hasT && !vehicles.hasSMinus && !vehicles.noVehicle) {
     return { valid: false, error: 'Vui lòng trả lời Câu hỏi 1 về xe của tài khoản.' };
   }
-  if (vehicles.hasSMinus && vehicles.sModels.length === 0) {
-    return { valid: false, error: 'Vui lòng trả lời Câu hỏi 1.1: chọn ít nhất 1 dòng xe S- (S12 – S17).' };
+  if (vehicles.hasT && !hasOtherT) {
+    return { valid: false, error: 'Vui lòng chọn ít nhất 1 dòng xe T (T5 – T9, T-Shumir) hoặc chọn "Không có những xe trên".' };
   }
-  const vehicleSummary = vehicles.hasSMinus
-    ? `Xe S- (${vehicles.sModels.join(', ')})`
-    : 'Không có xe';
+  if (vehicles.hasSMinus && vehicles.sModels.length === 0) {
+    return { valid: false, error: 'Vui lòng trả lời Câu hỏi 1.2: chọn ít nhất 1 dòng xe S- (S12 – S17).' };
+  }
+  const vehicleSummary = formatVehicleSummaryServer();
 
   if (rawState?.step !== 2) {
     return { valid: false, error: 'Vui lòng hoàn thành bước chọn Pet ở Câu hỏi 2.' };
@@ -581,11 +605,17 @@ function evaluateBoostSurchargeServer(rawState: any) {
 
   const secretCount = pets.secretPets.length;
   const hasSMinusWithModel = vehicles.hasSMinus && vehicles.sModels.length > 0;
+  const hasSMinusEquivalent = hasSMinusWithModel || hasOtherT;
   let percent = 30;
   let reason = '';
-  if (hasSMinusWithModel) {
+  if (hasSMinusEquivalent) {
+    const vehicleDesc = hasSMinusWithModel && hasOtherT
+      ? 'Có xe T (khác) & S-'
+      : hasSMinusWithModel
+        ? 'Có xe S-'
+        : 'Có xe T (khác)';
     percent = secretCount >= 2 ? 15 : 20;
-    reason = `Có xe S- ${secretCount >= 2 ? 'và' : 'nhưng chỉ có'} ${secretCount} pet bí cảnh — phụ thu +${percent}%.`;
+    reason = `${vehicleDesc} ${secretCount >= 2 ? 'và' : 'nhưng chỉ có'} ${secretCount} pet bí cảnh — phụ thu +${percent}%.`;
   } else {
     percent = secretCount >= 2 ? 20 : 30;
     reason = `Không có xe ${secretCount >= 2 ? 'nhưng có' : 'và chỉ có'} ${secretCount} pet bí cảnh — phụ thu +${percent}%.`;
