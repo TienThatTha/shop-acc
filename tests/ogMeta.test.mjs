@@ -8,9 +8,11 @@ import {
   extractAccountShareKeyFromUrl,
   fetchAccountForOg,
   getRouteOgMeta,
+  inferImageMimeFromUrl,
   normalizeRoutePath,
   onRequest,
   parseAccountGameName,
+  probeImageDimensionsFromBytes,
   resolveAccountOgImage,
   shouldSkipOgRewrite,
 } from '../functions/_middleware.js';
@@ -156,11 +158,72 @@ test('buildAccountOgMeta handles available, sold, data-url cover, and missing ac
   assert.match(missingMeta.title, /#XYZ9/);
 });
 
-test('onRequest rewrites OG tags for /acc/:code and removes static image dimension tags on custom cover', async () => {
+test('inferImageMimeFromUrl and probeImageDimensionsFromBytes read PNG, JPEG, and WebP headers', () => {
+  assert.equal(inferImageMimeFromUrl('https://cdn.shoptiengaming.com/a.webp?v=1'), 'image/webp');
+  assert.equal(inferImageMimeFromUrl('https://cdn.shoptiengaming.com/a.PNG'), 'image/png');
+  assert.equal(inferImageMimeFromUrl('https://cdn.shoptiengaming.com/a.jpg'), 'image/jpeg');
+
+  // PNG 1280x720
+  const png = new Uint8Array(24);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  const pngView = new DataView(png.buffer);
+  pngView.setUint32(16, 1280, false);
+  pngView.setUint32(20, 720, false);
+  assert.deepEqual(probeImageDimensionsFromBytes(png), {
+    width: 1280,
+    height: 720,
+    mimeType: 'image/png',
+  });
+
+  // JPEG SOF0 1920x1323
+  const jpeg = new Uint8Array([
+    0xff, 0xd8,
+    0xff, 0xc0, 0x00, 0x11, 0x08,
+    0x05, 0x2b, // height = 1323
+    0x07, 0x80, // width = 1920
+    0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+  ]);
+  assert.deepEqual(probeImageDimensionsFromBytes(jpeg), {
+    width: 1920,
+    height: 1323,
+    mimeType: 'image/jpeg',
+  });
+
+  // WebP VP8X 1080x810
+  const webp = new Uint8Array(30);
+  webp.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  webp.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+  webp.set([0x56, 0x50, 0x38, 0x58], 12); // VP8X
+  const wMinus1 = 1080 - 1;
+  const hMinus1 = 810 - 1;
+  webp[24] = wMinus1 & 0xff;
+  webp[25] = (wMinus1 >> 8) & 0xff;
+  webp[26] = (wMinus1 >> 16) & 0xff;
+  webp[27] = hMinus1 & 0xff;
+  webp[28] = (hMinus1 >> 8) & 0xff;
+  webp[29] = (hMinus1 >> 16) & 0xff;
+  assert.deepEqual(probeImageDimensionsFromBytes(webp), {
+    width: 1080,
+    height: 810,
+    mimeType: 'image/webp',
+  });
+
+  assert.equal(probeImageDimensionsFromBytes(new Uint8Array([1, 2, 3, 4])), null);
+});
+
+test('onRequest rewrites OG tags for /acc/:code and emits real image type and dimensions from R2', async () => {
   const registered = [];
   const removed = [];
   const originalHTMLRewriter = globalThis.HTMLRewriter;
   const originalFetch = globalThis.fetch;
+
+  const sampleJpeg = new Uint8Array([
+    0xff, 0xd8,
+    0xff, 0xc0, 0x00, 0x11, 0x08,
+    0x05, 0x2b, // height = 1323
+    0x07, 0x80, // width = 1920
+    0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+  ]);
 
   globalThis.fetch = async () =>
     new Response(
@@ -172,7 +235,7 @@ test('onRequest rewrites OG tags for /acc/:code and removes static image dimensi
           price: 2000000,
           rentPricePerHour: 30000,
           game: '{"name":"Zingspeed Mobile"}',
-          coverImage: 'https://cdn.shoptiengaming.com/shop/vip01.webp',
+          coverImage: 'https://cdn.shoptiengaming.com/shop-uploads/vip01.jpg',
           description: 'Giao tự động 1 giây',
           is_sold: false,
           stock: 1,
@@ -200,7 +263,20 @@ test('onRequest rewrites OG tags for /acc/:code and removes static image dimensi
     });
     const out = await onRequest({
       request: new Request(`${SITE_ORIGIN}/acc/VIP01`),
-      env: { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_KEY: 'anon' },
+      env: {
+        SUPABASE_URL: 'https://example.supabase.co',
+        SUPABASE_ANON_KEY: 'anon',
+        MTC_CDN: {
+          async get(key) {
+            assert.equal(key, 'shop-uploads/vip01.jpg');
+            return {
+              async arrayBuffer() {
+                return sampleJpeg.buffer;
+              },
+            };
+          },
+        },
+      },
       next: async () => htmlRes,
     });
     assert.equal(await out.text(), 'rewritten-acc');
@@ -223,16 +299,15 @@ test('onRequest rewrites OG tags for /acc/:code and removes static image dimensi
     assert.match(captured['title'].text, /Acc #VIP01 \(2\.000\.000đ\)/);
     assert.deepEqual(captured['link[rel="canonical"]'], { href: `${SITE_ORIGIN}/acc/VIP01` });
     assert.deepEqual(captured['meta[property="og:image"]'], {
-      content: 'https://cdn.shoptiengaming.com/shop/vip01.webp',
+      content: 'https://cdn.shoptiengaming.com/shop-uploads/vip01.jpg',
     });
     assert.deepEqual(captured['meta[name="twitter:image"]'], {
-      content: 'https://cdn.shoptiengaming.com/shop/vip01.webp',
+      content: 'https://cdn.shoptiengaming.com/shop-uploads/vip01.jpg',
     });
-    assert.deepEqual(removed, [
-      'meta[property="og:image:type"]',
-      'meta[property="og:image:width"]',
-      'meta[property="og:image:height"]',
-    ]);
+    assert.deepEqual(captured['meta[property="og:image:type"]'], { content: 'image/jpeg' });
+    assert.deepEqual(captured['meta[property="og:image:width"]'], { content: '1920' });
+    assert.deepEqual(captured['meta[property="og:image:height"]'], { content: '1323' });
+    assert.deepEqual(removed, []);
   } finally {
     globalThis.HTMLRewriter = originalHTMLRewriter;
     globalThis.fetch = originalFetch;

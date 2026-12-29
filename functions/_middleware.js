@@ -130,6 +130,9 @@ const STATIC_EXT_RE = /\.[a-z0-9]{1,8}$/i;
 const PUBLIC_ACCOUNT_SELECT =
   'id,code,title,price,oldPrice,rentPricePerHour,game,tier,coverImage,description,is_sold,stock';
 const ACCOUNT_OG_FETCH_TIMEOUT_MS = 2500;
+const OG_IMAGE_PROBE_BYTES = 65536;
+const OG_IMAGE_PROBE_TIMEOUT_MS = 1500;
+const CDN_ORIGIN = 'https://cdn.shoptiengaming.com/';
 
 export function normalizeRoutePath(pathname) {
   const raw = String(pathname || '/').trim().toLowerCase();
@@ -229,7 +232,175 @@ function truncateText(text, maxLen) {
   return `${clean.slice(0, maxLen).trimEnd()}…`;
 }
 
-export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN) {
+export function inferImageMimeFromUrl(url) {
+  const clean = String(url || '').split(/[?#]/)[0].toLowerCase();
+  if (clean.endsWith('.png')) return 'image/png';
+  if (clean.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
+export function probeImageDimensionsFromBytes(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 12) return null;
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at offsets 16..23 (big-endian)
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    if (width > 0 && height > 0) {
+      return { width, height, mimeType: 'image/png' };
+    }
+    return null;
+  }
+
+  // WebP: RIFF....WEBP
+  if (
+    bytes.length >= 30 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+    if (chunk === 'VP8X' && bytes.length >= 30) {
+      const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
+      const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
+      if (width > 0 && height > 0) return { width, height, mimeType: 'image/webp' };
+      return null;
+    }
+    if (chunk === 'VP8 ' && bytes.length >= 30) {
+      if (bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+        const width = (bytes[26] | (bytes[27] << 8)) & 0x3fff;
+        const height = (bytes[28] | (bytes[29] << 8)) & 0x3fff;
+        if (width > 0 && height > 0) return { width, height, mimeType: 'image/webp' };
+      }
+      return null;
+    }
+    if (chunk === 'VP8L' && bytes.length >= 25 && bytes[20] === 0x2f) {
+      const b1 = bytes[21];
+      const b2 = bytes[22];
+      const b3 = bytes[23];
+      const b4 = bytes[24];
+      const width = 1 + (((b2 & 0x3f) << 8) | b1);
+      const height = 1 + (((b4 & 0x0f) << 10) | (b3 << 2) | ((b2 & 0xc0) >> 6));
+      if (width > 0 && height > 0) return { width, height, mimeType: 'image/webp' };
+      return null;
+    }
+    return null;
+  }
+
+  // JPEG: FF D8 ... SOF marker (C0..CF excluding C4, C8, CC)
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 8 < bytes.length) {
+      if (bytes[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      while (offset < bytes.length && bytes[offset] === 0xff) {
+        offset += 1;
+      }
+      if (offset >= bytes.length) break;
+      const marker = bytes[offset];
+      offset += 1;
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) {
+        continue;
+      }
+      if (offset + 1 >= bytes.length) break;
+      const segLen = (bytes[offset] << 8) | bytes[offset + 1];
+      if (segLen < 2) break;
+      const isSof =
+        marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+      if (isSof && offset + 6 < bytes.length) {
+        const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
+        const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
+        if (width > 0 && height > 0) {
+          return { width, height, mimeType: 'image/jpeg' };
+        }
+        return null;
+      }
+      offset += segLen;
+    }
+  }
+
+  return null;
+}
+
+export async function probeAccountOgImageMeta(imageUrl, env, fetchImpl = fetch) {
+  if (!imageUrl || imageUrl === DEFAULT_OG_IMAGE) {
+    return { imageType: 'image/jpeg', imageWidth: 1200, imageHeight: 630 };
+  }
+
+  const fallback = {
+    imageType: inferImageMimeFromUrl(imageUrl),
+    imageWidth: 1200,
+    imageHeight: 900,
+  };
+
+  try {
+    let bytes = null;
+
+    if (imageUrl.startsWith(CDN_ORIGIN) && typeof env?.MTC_CDN?.get === 'function') {
+      const r2Key = decodeURIComponent(imageUrl.slice(CDN_ORIGIN.length).split(/[?#]/)[0]);
+      if (r2Key) {
+        const obj = await env.MTC_CDN.get(r2Key, {
+          range: { offset: 0, length: OG_IMAGE_PROBE_BYTES },
+        });
+        if (obj && typeof obj.arrayBuffer === 'function') {
+          bytes = new Uint8Array(await obj.arrayBuffer());
+        }
+      }
+    } else if (/^https?:\/\//i.test(imageUrl)) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller
+        ? setTimeout(() => controller.abort(), OG_IMAGE_PROBE_TIMEOUT_MS)
+        : null;
+      try {
+        const res = await fetchImpl(imageUrl, {
+          headers: { Range: `bytes=0-${OG_IMAGE_PROBE_BYTES - 1}` },
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (res.ok && typeof res.arrayBuffer === 'function') {
+          const buf = await res.arrayBuffer();
+          bytes = new Uint8Array(buf.byteLength > OG_IMAGE_PROBE_BYTES ? buf.slice(0, OG_IMAGE_PROBE_BYTES) : buf);
+        }
+      } finally {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+      }
+    }
+
+    if (bytes) {
+      const probed = probeImageDimensionsFromBytes(bytes);
+      if (probed) {
+        return {
+          imageType: probed.mimeType,
+          imageWidth: probed.width,
+          imageHeight: probed.height,
+        };
+      }
+    }
+  } catch {
+    // Keep fallback metadata
+  }
+
+  return fallback;
+}
+
+export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN, imageMeta = null) {
   const key = normalizeOgShareKey(acc?.code || rawKey);
   const canonicalPath = `/acc/${encodeURIComponent(key)}`;
 
@@ -240,6 +411,9 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN) {
       description: `Xem chi tiết hình ảnh, giá mua đứt và gói thuê tài khoản #${key} tại Shop Tiến Gaming.`,
       image: DEFAULT_OG_IMAGE,
       imageAlt: `Tài khoản #${key} — Shop Tiến Gaming`,
+      imageType: 'image/jpeg',
+      imageWidth: 1200,
+      imageHeight: 630,
       isCustomImage: false,
     };
   }
@@ -250,7 +424,7 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN) {
   const priceStr = formatVndPrice(acc.price);
   const rentStr = formatVndPrice(acc.rentPricePerHour);
   const gameName = parseAccountGameName(acc.game);
-  const cleanTitle = truncateText(acc.title || '', 72);
+  const cleanTitle = truncateText(acc.title || '', 55);
 
   const title = `${isSold ? '[Đã bán] ' : ''}Acc #${key}${priceStr ? ` (${priceStr})` : ''}${cleanTitle ? ` — ${cleanTitle}` : ''} | Shop Tiến Gaming`;
 
@@ -280,6 +454,9 @@ export function buildAccountOgMeta(acc, rawKey, siteOrigin = SITE_ORIGIN) {
     description,
     image,
     imageAlt: cleanTitle ? `Acc #${key} — ${cleanTitle}` : `Tài khoản #${key} — Shop Tiến Gaming`,
+    imageType: imageMeta?.imageType || (isCustomImage ? inferImageMimeFromUrl(image) : 'image/jpeg'),
+    imageWidth: imageMeta?.imageWidth || 1200,
+    imageHeight: imageMeta?.imageHeight || (isCustomImage ? 900 : 630),
     isCustomImage,
   };
 }
@@ -368,12 +545,6 @@ function setTextHandler(text) {
   };
 }
 
-const removeHandler = {
-  element(el) {
-    el.remove();
-  },
-};
-
 export async function onRequest(context) {
   const { request } = context;
   const url = new URL(request.url);
@@ -387,7 +558,12 @@ export async function onRequest(context) {
     const accountShareKey = extractAccountShareKeyFromUrl(url);
     if (accountShareKey) {
       const acc = await fetchAccountForOg(accountShareKey, context.env);
-      meta = buildAccountOgMeta(acc, accountShareKey, SITE_ORIGIN);
+      const resolvedImage = acc ? resolveAccountOgImage(acc.coverImage, SITE_ORIGIN) : DEFAULT_OG_IMAGE;
+      const imageMeta =
+        acc && resolvedImage !== DEFAULT_OG_IMAGE
+          ? await probeAccountOgImageMeta(resolvedImage, context.env)
+          : null;
+      meta = buildAccountOgMeta(acc, accountShareKey, SITE_ORIGIN, imageMeta);
     }
   }
   if (!meta) {
@@ -417,11 +593,14 @@ export async function onRequest(context) {
       .on('meta[name="twitter:description"]', setAttrHandler('content', meta.description))
       .on('meta[name="twitter:image"]', setAttrHandler('content', meta.image));
 
-    if (meta.isCustomImage) {
-      rewriter = rewriter
-        .on('meta[property="og:image:type"]', removeHandler)
-        .on('meta[property="og:image:width"]', removeHandler)
-        .on('meta[property="og:image:height"]', removeHandler);
+    if (meta.imageType) {
+      rewriter = rewriter.on('meta[property="og:image:type"]', setAttrHandler('content', meta.imageType));
+    }
+    if (meta.imageWidth) {
+      rewriter = rewriter.on('meta[property="og:image:width"]', setAttrHandler('content', String(meta.imageWidth)));
+    }
+    if (meta.imageHeight) {
+      rewriter = rewriter.on('meta[property="og:image:height"]', setAttrHandler('content', String(meta.imageHeight)));
     }
 
     return rewriter.transform(response);

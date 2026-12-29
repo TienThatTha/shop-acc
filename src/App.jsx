@@ -6702,11 +6702,11 @@ const App = () => {
                           </div>
                         )}
 
-                        <div className="flex items-center gap-2 w-full">
+                        <div className="w-full">
                           <button
                             type="button"
                             onClick={() => openAccountDetail(acc)}
-                            className={`flex-1 min-w-0 rounded-full text-xs sm:text-sm py-2.5 px-3 truncate ${isRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
+                            className={`w-full rounded-full text-xs sm:text-sm py-2.5 px-3 ${isRented ? 'btn-surface-secondary' : 'btn-royal-primary'}`}
                           >
                             {isRented && currentUser?.id === acc.currentRenterId
                               ? 'Đang thuê (của bạn)'
@@ -6714,36 +6714,6 @@ const App = () => {
                                 ? 'Đang thuê'
                                 : 'Xem chi tiết'}
                           </button>
-                          {(() => {
-                            const accShareKey = getAccountShareKey(acc);
-                            const isCopied = Boolean(accShareKey) && copiedShareAccKey === accShareKey;
-                            return (
-                              <button
-                                type="button"
-                                data-testid={`share-acc-btn-${acc.code}`}
-                                onClick={(e) => handleShareAccount(acc, e)}
-                                aria-label={`Chia sẻ link tài khoản #${acc.code}`}
-                                title="Sao chép link chia sẻ trực tiếp cho khách"
-                                className={`shrink-0 rounded-full min-h-[40px] px-3 text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition-colors duration-150 active:scale-[0.96] whitespace-nowrap cursor-pointer ${
-                                  isCopied
-                                    ? 'bg-[#EAF8F2] text-[#065F46] border-[#A7F3D0]'
-                                    : 'bg-white text-[#0D1117] border-[#E2E6ED] hover:bg-[#EEF1F5]'
-                                }`}
-                              >
-                                {isCopied ? (
-                                  <>
-                                    <Check size={15} className="shrink-0" aria-hidden="true" />
-                                    <span>Đã chép</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Share2 size={15} className="text-[#0A58CA] shrink-0" aria-hidden="true" />
-                                    <span>Chia sẻ</span>
-                                  </>
-                                )}
-                              </button>
-                            );
-                          })()}
                         </div>
                       </div>
                     </div>
