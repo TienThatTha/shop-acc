@@ -5964,7 +5964,7 @@ const App = () => {
       const optPrices = (item.rankOptions || []).map(o => Number(o?.price || o?.comboPrice || 0)).filter(p => p > 0);
       return optPrices.length > 0 ? Math.min(...optPrices) : 0;
     };
-    const mixedItems = [...baseBoosting, ...baseAccounts]
+    const mixedItems = [...baseAccounts, ...baseBoosting]
       .filter((item) => {
         if (!searchNormalized) return true;
         const gName = getGameInfo(item.game).name.toLowerCase();
@@ -5974,6 +5974,9 @@ const App = () => {
         return gName.includes(searchNormalized) || title.includes(searchNormalized) || code.includes(searchNormalized) || desc.includes(searchNormalized);
       })
       .sort((a, b) => {
+        const aIsAccount = Boolean(a.code);
+        const bIsAccount = Boolean(b.code);
+        if (aIsAccount !== bIsAccount) return aIsAccount ? -1 : 1;
         if (dashboardSort === 'price_asc') {
           return getSortPrice(a) - getSortPrice(b);
         }
@@ -6397,73 +6400,6 @@ const App = () => {
           {/* LƯỚI THẺ SẢN PHẨM SẢNH GIAO DỊCH */}
           <section className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
-              {showZingTopupCard && (
-                <div className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
-                  <div
-                    className="relative aspect-[4/3] w-full rounded-xl overflow-hidden img-outline-light bg-[radial-gradient(circle_at_50%_45%,rgba(245,166,35,0.28),#131720_72%)] flex items-center justify-center p-3 cursor-pointer"
-                    onClick={() => {
-                      setCurrentView('napgame');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                  >
-                    <img
-                      src="/game-icons/zingspeed-mobile.jpg"
-                      alt="Nạp Zingspeed Mobile Giá Rẻ (-5%)"
-                      className="h-full max-h-[86%] aspect-square rounded-2xl object-contain shadow-[0_10px_28px_rgba(0,0,0,0.45)] ring-1 ring-white/15 group-hover:scale-[1.03] transition-transform duration-200"
-                    />
-                    <div className="absolute top-2 right-2 z-20 pointer-events-none">
-                      <span className="tabular-nums text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#C83717] text-white shadow-sm">
-                        -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
-                      </span>
-                    </div>
-                    <div className="absolute bottom-2 left-2 z-20 pointer-events-none">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[#F5A623] text-[#0D1117] border border-[#FDE68A] shadow-[0_4px_14px_rgba(245,166,35,0.45)]">
-                        <Clock size={12} aria-hidden="true" />
-                        <span>Nạp chờ</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="px-1.5 pt-3 pb-1 flex flex-col flex-1 gap-1.5">
-                    <div className="flex items-center gap-1.5 min-w-0 text-xs font-medium text-[#6B7280]">
-                      <img src="/game-icons/zingspeed-mobile.jpg" alt="" className="w-4 h-4 rounded object-cover shrink-0" />
-                      <span className="truncate">Zingspeed Mobile</span>
-                    </div>
-                    <h4
-                      className="text-[14.5px] font-bold text-[#0D1117] line-clamp-2 cursor-pointer group-hover:text-[#0A58CA] transition-colors duration-150 leading-snug"
-                      onClick={() => {
-                        setCurrentView('napgame');
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                    >
-                      Nạp Zingspeed Mobile Giá Rẻ (-{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%)
-                    </h4>
-                    <p className="text-xs text-[#4B5563] leading-relaxed">
-                      Chỉ hỗ trợ tài khoản Zing và nhập full dãy số ID nhân vật.
-                    </p>
-                    <div className="mt-auto pt-2 flex flex-col gap-2.5">
-                      <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2 flex flex-col gap-0.5">
-                        <span className="text-xs sm:text-[13px] font-bold text-[#C83717]">
-                          Giảm thẳng {DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}% mọi mệnh giá nạp
-                        </span>
-                        <span className="text-[11px] font-medium text-[#4B5563]">
-                          Gói nạp chờ — xử lý theo thứ tự
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCurrentView('napgame');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="w-full btn-ember-commerce rounded-full text-xs sm:text-sm py-2.5 px-3"
-                      >
-                        Nạp Zingspeed Mobile
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
               {mixedItems.map((item, index) => {
                 if (!item.code) return renderBoostingCard(item, index);
                 const acc = item;
@@ -6650,7 +6586,75 @@ const App = () => {
                 );
               })}
 
-              {mixedItems.length === 0 && (
+              {showZingTopupCard && (
+                <div className="bg-white rounded-2xl border border-[#E2E6ED] p-2.5 shadow-[0_2px_10px_rgba(13,17,23,0.04)] hover:shadow-[0_16px_36px_-10px_rgba(13,17,23,0.14)] hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col group">
+                  <div
+                    className="relative aspect-[4/3] w-full rounded-xl overflow-hidden img-outline-light bg-[radial-gradient(circle_at_50%_45%,rgba(245,166,35,0.28),#131720_72%)] flex items-center justify-center p-3 cursor-pointer"
+                    onClick={() => {
+                      setCurrentView('napgame');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    <img
+                      src="/game-icons/zingspeed-mobile.jpg"
+                      alt="Nạp Zingspeed Mobile Giá Rẻ (-5%)"
+                      className="h-full max-h-[86%] aspect-square rounded-2xl object-contain shadow-[0_10px_28px_rgba(0,0,0,0.45)] ring-1 ring-white/15 group-hover:scale-[1.03] transition-transform duration-200"
+                    />
+                    <div className="absolute top-2 right-2 z-20 pointer-events-none">
+                      <span className="tabular-nums text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#C83717] text-white shadow-sm">
+                        -{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%
+                      </span>
+                    </div>
+                    <div className="absolute bottom-2 left-2 z-20 pointer-events-none">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-[#F5A623] text-[#0D1117] border border-[#FDE68A] shadow-[0_4px_14px_rgba(245,166,35,0.45)]">
+                        <Clock size={12} aria-hidden="true" />
+                        <span>Nạp chờ</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="px-1.5 pt-3 pb-1 flex flex-col flex-1 gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0 text-xs font-medium text-[#6B7280]">
+                      <img src="/game-icons/zingspeed-mobile.jpg" alt="" className="w-4 h-4 rounded object-cover shrink-0" />
+                      <span className="truncate">Zingspeed Mobile</span>
+                    </div>
+                    <h4
+                      className="text-[14.5px] font-bold text-[#0D1117] line-clamp-2 cursor-pointer group-hover:text-[#0A58CA] transition-colors duration-150 leading-snug"
+                      onClick={() => {
+                        setCurrentView('napgame');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    >
+                      Nạp Zingspeed Mobile Giá Rẻ (-{DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}%)
+                    </h4>
+                    <p className="text-xs text-[#4B5563] leading-relaxed">
+                      Chỉ hỗ trợ tài khoản Zing và nhập full dãy số ID nhân vật.
+                    </p>
+                    <div className="mt-auto pt-2 flex flex-col gap-2.5">
+                      <div className="bg-[#EEF1F5]/75 border border-[#E2E6ED] rounded-xl px-3 py-2 flex flex-col gap-0.5">
+                        <span className="text-xs sm:text-[13px] font-bold text-[#C83717]">
+                          Giảm thẳng {DEFAULT_GAME_TOPUP_DISCOUNT_PERCENT}% mọi mệnh giá nạp
+                        </span>
+                        <span className="text-[11px] font-medium text-[#4B5563]">
+                          Gói nạp chờ — xử lý theo thứ tự
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentView('napgame');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="w-full btn-ember-commerce rounded-full text-xs sm:text-sm py-2.5 px-3"
+                      >
+                        Nạp Zingspeed Mobile
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {mixedItems.length === 0 && !showZingTopupCard && (
                 <div className="col-span-full py-12 text-center bg-white border border-[#E2E6ED] rounded-2xl shadow-sm">
                   <p className="text-sm text-[#4B5563] mb-3">
                     {searchNormalized
